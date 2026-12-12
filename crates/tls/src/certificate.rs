@@ -1,10 +1,14 @@
-use elisx_config::Certificate;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use elisx_config::CertificateFiles;
 use rustls::{
     RootCertStore,
     crypto::aws_lc_rs::default_provider,
-    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+    pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject},
     sign::CertifiedKey,
 };
+use webpki::EndEntityCert;
+use x509_parser::parse_x509_certificate;
 
 /// The root certificates of the operating system. Unreadable entries are left
 /// out, which can only lead to more warnings, never to fewer.
@@ -15,9 +19,32 @@ pub fn system_roots() -> RootCertStore {
 }
 
 /// Reads a chain and its key and makes sure that they belong together.
-pub fn load_certificate(certificate: &Certificate) -> Result<CertifiedKey, String> {
-    let chain = read_chain(&certificate.chain)?;
-    with_key(chain, &certificate.key)
+pub fn load_certificate(files: &CertificateFiles) -> Result<CertifiedKey, String> {
+    let chain = read_chain(&files.chain)?;
+    with_key(chain, &files.key)
+}
+
+/// Whether clients accept the certificate for this host, apart from its issuer.
+pub fn covers(certificate: &CertifiedKey, host: &str) -> bool {
+    let Ok(leaf) = certificate.end_entity_cert() else {
+        return false;
+    };
+    let (Ok(leaf), Ok(host)) = (EndEntityCert::try_from(leaf), ServerName::try_from(host)) else {
+        return false;
+    };
+    leaf.verify_is_valid_for_subject_name(&host).is_ok()
+}
+
+/// Start and end of the validity of a certificate.
+pub fn validity(certificate: &CertifiedKey) -> Option<(SystemTime, SystemTime)> {
+    let leaf = certificate.end_entity_cert().ok()?;
+    let (_, parsed) = parse_x509_certificate(leaf).ok()?;
+    let time = |seconds| Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).ok()?));
+    let validity = parsed.validity();
+    Some((
+        time(validity.not_before.timestamp())?,
+        time(validity.not_after.timestamp())?,
+    ))
 }
 
 pub(crate) fn read_chain(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {

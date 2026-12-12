@@ -13,6 +13,7 @@ name = "3lisx"
 path = "src/main.rs"
 
 [dependencies]
+elisx-certs = { path = "../certs" }
 elisx-config = { path = "../config" }
 elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }

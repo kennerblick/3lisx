@@ -5,8 +5,8 @@ default, offers post-quantum key exchange out of the box, and can be run from a
 web GUI, an API or plain configuration files.
 
 > **Status: early development, not for production.** 3lisx can forward requests
-> to a backend over HTTPS and redirect them. Static files, load balancing with
-> health checks, automatic certificates, API and GUI do not exist yet. The
+> to a backend over HTTPS, redirect them and obtain certificates automatically. Static
+> files, load balancing with health checks, API and GUI do not exist yet. The
 > [roadmap](docs/ROADMAP.md) shows what comes next.
 
 ## Goals
@@ -33,6 +33,9 @@ cargo run --release -- run my-config.toml
 It checks the configuration first and does not start if there are errors. Requests
 are logged as JSON, one line each. `Ctrl+C` lets running requests finish and stops
 the server.
+
+For certificates from Let's Encrypt without manual steps, start with
+[`examples/automatic-certificate.toml`](examples/automatic-certificate.toml).
 
 After a change of the configuration or a certificate, send the process `SIGHUP`:
 

@@ -43,7 +43,7 @@ Both processes come from the same executable.
 | Command line | `crates/cli` | `check` and `run` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding and redirects exist |
-| Certificates and ACME | `crates/certs` | M2 |
+| Automatic certificates (ACME) | `crates/certs` | exists |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
 | Security checks | `crates/scan` | M5 |
@@ -51,7 +51,7 @@ Both processes come from the same executable.
 
 A crate is created together with its first working code, not in advance.
 Dependencies point one way: everything may use `config`, `config` uses none of
-the others. Metrics belong to the module that produces them.
+the others. `certs` uses `proxy` to answer challenges, not the other way round. Metrics belong to the module that produces them.
 
 Repository layout:
 
@@ -84,7 +84,8 @@ erDiagram
 | --- | --- |
 | Listener | Address, protocol and TLS profile |
 | Health | Optional address of the health endpoint |
-| Certificate | Paths of the certificate chain and private key |
+| ACME | Certificate authority for automatic certificates and the agreement to its terms |
+| Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers |
 | Site | Host names on one or more listeners |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
@@ -117,6 +118,28 @@ The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto
 set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
 `X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
 of that proxy; trusted proxies will become configurable.
+
+### Automatic certificates
+
+An example is [`automatic-certificate.toml`](../examples/automatic-certificate.toml),
+the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
+
+- A certificate is requested when none is stored, or when the stored one does not cover
+  all hosts of its sites. Until then, TLS handshakes for hosts without a certificate are
+  refused.
+- It is renewed at the time that the authority suggests. Without a suggestion, after two
+  thirds of its lifetime.
+- After a failure, the next attempt follows in 10 minutes, then at growing intervals of
+  up to 6 hours. The current certificate stays in use. A reload starts an attempt at
+  once.
+- A new certificate is activated with the configuration in force, even if the file has
+  been edited since. Edits still need `SIGHUP`.
+- The log contains `certificate obtained`, `certificates activated` and
+  `certificate failed` with the reason.
+- The authority must reach this server on port 80 for every host.
+
+Everything is stored below `/var/lib/3lisx/acme`, or the directory set as `storage`.
+Other users must not have access to the files, otherwise 3lisx does not use them.
 
 ### Health endpoint
 

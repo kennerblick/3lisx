@@ -1,11 +1,12 @@
 use std::{collections::HashMap, sync::Arc};
 
 use elisx_config::{Config, HostMap, Protocol, TlsProfile};
-use elisx_tls::{load_certificate, server_config};
+use elisx_tls::{covers, load_certificate, server_config};
 use tokio_rustls::TlsAcceptor;
 
 use crate::{
     backend::{self, Upstream},
+    challenges::Challenges,
     limits::Limits,
     routing::{Action, Route, Site},
 };
@@ -15,18 +16,31 @@ pub struct Listener {
     pub name: String,
     pub tls: Option<TlsAcceptor>,
     pub sites: HostMap<Arc<Site>>,
+    pub challenges: Challenges,
 }
 
 impl Listener {
     pub fn scheme(&self) -> &'static str {
         if self.tls.is_some() { "https" } else { "http" }
     }
+
+    /// Certificate authorities only ask over HTTP.
+    pub fn challenge_answer(&self, path: &str) -> Option<String> {
+        match self.tls {
+            Some(_) => None,
+            None => self.challenges.get(path),
+        }
+    }
 }
 
 type Upstreams = HashMap<String, Arc<Upstream>>;
 
 /// Builds all listeners of a checked configuration, in its order.
-pub fn listeners(config: &Config, limits: &Limits) -> Result<Vec<Listener>, String> {
+pub fn listeners(
+    config: &Config,
+    limits: &Limits,
+    challenges: &Challenges,
+) -> Result<Vec<Listener>, String> {
     let client = backend::client(limits)?;
     let upstreams = config
         .upstreams
@@ -53,6 +67,7 @@ pub fn listeners(config: &Config, limits: &Limits) -> Result<Vec<Listener>, Stri
                     .flat_map(|(i, s)| s.hosts.iter().map(move |h| (i, h)))
                     .map(|(i, host)| (host.clone(), sites[i].clone()))
                     .collect(),
+                challenges: challenges.clone(),
             })
         })
         .collect()
@@ -101,8 +116,21 @@ fn tls_acceptor(config: &Config, listener: &elisx_config::Listener) -> Result<Tl
             .iter()
             .find(|c| c.name == name)
             .ok_or_else(|| format!("unknown certificate {name:?}"))?;
-        let loaded = Arc::new(load_certificate(certificate)?);
-        certificates.extend(site.hosts.iter().map(|h| (h.clone(), loaded.clone())));
+        let files = config
+            .files_of(certificate)
+            .ok_or_else(|| format!("incomplete certificate {name:?}"))?;
+        let loaded = match load_certificate(&files) {
+            Ok(loaded) => Arc::new(loaded),
+            // Not obtained yet. Handshakes for these hosts are refused until then.
+            Err(_) if certificate.acme => continue,
+            Err(message) => return Err(message),
+        };
+        let hosts = site.hosts.iter();
+        certificates.extend(
+            hosts
+                .filter(|host| !certificate.acme || covers(&loaded, host))
+                .map(|host| (host.clone(), loaded.clone())),
+        );
     }
     let profile = listener.tls_profile.unwrap_or(TlsProfile::Modern);
     let mut tls = server_config(profile, certificates.into_iter().collect())

@@ -29,6 +29,15 @@ fn exit_codes() {
 }
 
 #[test]
+fn automatic_certificates_are_complete_without_files() {
+    let example = EXAMPLE.replace("reverse-proxy", "automatic-certificate");
+    let out = run(&["check", &example]);
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("no certificate yet"), "{text}");
+}
+
+#[test]
 fn success_names_what_was_not_checked() {
     let out = run(&["check", "--no-files", EXAMPLE]);
     let stdout = String::from_utf8(out.stdout).unwrap();

@@ -7,6 +7,7 @@
 
 mod activity;
 mod backend;
+mod challenges;
 mod connection;
 mod endpoint;
 mod handler;
@@ -18,8 +19,9 @@ mod log;
 mod routing;
 mod server;
 
+pub use challenges::{Challenges, PublishedAnswer};
 pub use limits::Limits;
-pub use log::event;
+pub use log::{event, with_causes};
 pub use server::Server;
 
 /// For the targets in `fuzz/`, which only see public items.

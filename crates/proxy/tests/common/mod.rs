@@ -103,6 +103,10 @@ impl Proxy {
         Self::start(&plain_config(backend), limits)
     }
 
+    pub fn challenges(&self) -> &elisx_proxy::Challenges {
+        self.server.challenges()
+    }
+
     pub async fn connect(&self) -> TcpStream {
         TcpStream::connect(self.addresses[0]).await.unwrap()
     }

@@ -1,4 +1,5 @@
 use std::{
+    error::Error,
     io::Write,
     net::IpAddr,
     pin::Pin,
@@ -23,6 +24,17 @@ pub fn event(event: &str, detail: impl std::fmt::Display) {
         "event": event,
         "detail": detail.to_string(),
     }));
+}
+
+/// The message of an error followed by those of its causes.
+pub fn with_causes(error: &dyn Error) -> String {
+    let mut message = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        message = format!("{message}: {inner}");
+        cause = inner.source();
+    }
+    message
 }
 
 /// One log line per request, written when the record is dropped. This way
