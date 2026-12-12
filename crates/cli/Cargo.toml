@@ -14,7 +14,14 @@ path = "src/main.rs"
 
 [dependencies]
 elisx-config = { path = "../config" }
+elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }
+
+tokio = { version = "1", features = ["rt-multi-thread", "signal"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+serde_json = "1"
 
 [lints]
 workspace = true

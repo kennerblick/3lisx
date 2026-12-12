@@ -363,20 +363,27 @@ fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Nam
         if let Some(root) = &route.root {
             check_absolute(report, format!("{at}.root"), root);
         }
-        if let Some(target) = &route.redirect {
-            // Uri rejects control characters, so no header injection.
-            let valid = target.parse::<Uri>().is_ok_and(|u| {
-                matches!(u.scheme_str(), Some("http" | "https"))
-                    && u.host().is_some_and(|h| !h.is_empty())
-            });
-            if !valid {
-                report.error(
-                    format!("{at}.redirect"),
-                    format!("{target:?} is not an absolute http(s) URL"),
-                );
-            }
+        if let Some(target) = &route.redirect
+            && !is_redirect_target(target)
+        {
+            report.error(
+                format!("{at}.redirect"),
+                format!("{target:?} is not an absolute http(s) URL"),
+            );
         }
     }
+}
+
+fn is_redirect_target(target: &str) -> bool {
+    let example = target
+        .replace("{host}", "example.com")
+        .replace("{uri}", "/");
+    // Uri rejects control characters, so no header injection.
+    !example.contains(['{', '}'])
+        && example.parse::<Uri>().is_ok_and(|uri| {
+            matches!(uri.scheme_str(), Some("http" | "https"))
+                && uri.host().is_some_and(|host| !host.is_empty())
+        })
 }
 
 /// Only paths that are already in normal form, so that a route can never

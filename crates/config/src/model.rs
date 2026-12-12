@@ -81,6 +81,7 @@ pub struct Route {
     pub upstream: Option<String>,
     /// Directory with static files.
     pub root: Option<String>,
-    /// Absolute `http(s)://` URL.
+    /// Absolute `http(s)://` URL. `{host}` and `{uri}` stand for the requested
+    /// host and the requested path with query.
     pub redirect: Option<String>,
 }

@@ -43,7 +43,7 @@ fn single_mistakes() {
     let certificate = "certificate = \"example\"";
     let upstream = "upstream = \"app\"";
     let address = "\"0.0.0.0:443\"";
-    let redirect = "https://example.com/";
+    let redirect = "https://{host}{uri}";
 
     error("version = 1", "version = 2", "unsupported schema version");
     error(
@@ -67,6 +67,8 @@ fn single_mistakes() {
     error(address, "\"0.0.0.0:0\"", "port 0");
     error("chain = \"/", "chain = \"", "not an absolute path");
     error(redirect, "/relative", "absolute http(s) URL");
+    error(redirect, "https://{uri}", "absolute http(s) URL");
+    error(redirect, "https://a/{path}", "absolute http(s) URL");
     error(redirect, "javascript:alert(1)", "absolute http(s) URL");
     error(redirect, "https://a/\\r\\nX: y", "absolute http(s) URL");
 }
@@ -77,7 +79,7 @@ fn weak_choices_warn() {
     warn("\"modern\"", "\"compatibility\"", "TLS 1.2");
     warn("\"modern\"", "\"strict\"", "locks out");
     warn(
-        "redirect = \"https://example.com/\"",
+        "redirect = \"https://{host}{uri}\"",
         "upstream = \"app\"",
         "unencrypted",
     );

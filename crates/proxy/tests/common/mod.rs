@@ -1,0 +1,171 @@
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    convert::Infallible,
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use elisx_proxy::{Limits, Server};
+use http_body_util::{BodyExt, Full};
+use hyper::{
+    Request, Response, body::Bytes, body::Incoming, server::conn::http1, service::service_fn,
+};
+use hyper_util::rt::TokioIo;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::oneshot,
+    task::JoinHandle,
+    time::timeout,
+};
+
+pub const BIG: usize = 20 * 1024 * 1024;
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A backend that describes each request in its response.
+pub struct Backend {
+    pub address: SocketAddr,
+    requests: Arc<AtomicUsize>,
+}
+
+impl Backend {
+    pub async fn start() -> Self {
+        let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = socket.local_addr().unwrap();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counter = requests.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = socket.accept().await {
+                let counter = counter.clone();
+                let service = service_fn(move |request| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    answer(request)
+                });
+                tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+            }
+        });
+        Self { address, requests }
+    }
+
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+}
+
+async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
+    match request.uri().path() {
+        "/silent" => std::future::pending().await,
+        "/slow" => tokio::time::sleep(Duration::from_millis(500)).await,
+        "/big" => return Ok(Response::new(Full::from(vec![b'x'; BIG]))),
+        _ => {}
+    }
+    let mut text = format!("{} {}\n", request.method(), request.uri());
+    for (name, value) in request.headers() {
+        text += &format!("{name}: {}\n", value.to_str().unwrap());
+    }
+    let body = request.into_body().collect().await;
+    text += &match body {
+        Ok(body) => format!("body: {} bytes\n", body.to_bytes().len()),
+        Err(_) => "body: broken\n".into(),
+    };
+    let response = Response::builder()
+        .header("connection", "x-internal")
+        .header("x-internal", "secret")
+        .body(Full::from(text));
+    Ok(response.unwrap())
+}
+
+/// A running 3lisx.
+pub struct Proxy {
+    pub addresses: Vec<SocketAddr>,
+    stop: oneshot::Sender<()>,
+    server: JoinHandle<()>,
+}
+
+impl Proxy {
+    pub fn start(config: &str, limits: Limits) -> Self {
+        let config = elisx_config::parse(config).unwrap();
+        let server = Server::bind(&config, limits).unwrap();
+        let addresses = server.addresses().unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let server = tokio::spawn(server.run(async {
+            let _ = stopped.await;
+        }));
+        Self {
+            addresses,
+            stop,
+            server,
+        }
+    }
+
+    /// Serves `example.com` over HTTP and forwards everything to the backend.
+    pub fn plain(backend: SocketAddr, limits: Limits) -> Self {
+        Self::start(&plain_config(backend), limits)
+    }
+
+    pub async fn connect(&self) -> TcpStream {
+        TcpStream::connect(self.addresses[0]).await.unwrap()
+    }
+
+    /// Sends raw bytes and returns everything until the connection is closed.
+    pub async fn exchange(&self, request: &str) -> String {
+        let mut stream = self.connect().await;
+        stream.write_all(request.as_bytes()).await.unwrap();
+        read_all(&mut stream).await
+    }
+
+    pub async fn get(&self, path: &str) -> String {
+        self.exchange(&get(path)).await
+    }
+
+    pub async fn stop(self) {
+        self.stop.send(()).unwrap();
+        timeout(PATIENCE, self.server).await.unwrap().unwrap();
+    }
+}
+
+pub fn get(path: &str) -> String {
+    format!("GET {path} HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+}
+
+pub fn plain_config(backend: SocketAddr) -> String {
+    format!(
+        r#"
+        version = 1
+        [[listener]]
+        name = "http"
+        address = "127.0.0.1:0"
+        protocol = "http"
+        [[upstream]]
+        name = "app"
+        servers = ["http://{backend}"]
+        [[site]]
+        hosts = ["example.com"]
+        listeners = ["http"]
+        [[site.route]]
+        path = "/"
+        upstream = "app"
+        [[site.route]]
+        path = "/old"
+        redirect = "https://{{host}}/new{{uri}}"
+        "#
+    )
+}
+
+pub async fn read_all(stream: &mut TcpStream) -> String {
+    let mut response = Vec::new();
+    timeout(PATIENCE, stream.read_to_end(&mut response))
+        .await
+        .expect("connection stayed open")
+        .unwrap_or_default();
+    String::from_utf8_lossy(&response).into_owned()
+}
+
+pub fn status(response: &str) -> &str {
+    response.split(' ').nth(1).unwrap_or("none")
+}

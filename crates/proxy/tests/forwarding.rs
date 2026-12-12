@@ -1,0 +1,123 @@
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use common::{BIG, Backend, Proxy, read_all, status};
+use elisx_proxy::Limits;
+use tokio::{io::AsyncWriteExt, net::TcpListener};
+
+#[tokio::test]
+async fn request_and_response_are_passed_on() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    let response = proxy
+        .exchange(
+            "POST /a%20b?q=1 HTTP/1.1\r\nHost: example.com\r\nX-Forwarded-For: 6.6.6.6\r\n\
+             Content-Length: 5\r\nConnection: close\r\n\r\nhello",
+        )
+        .await;
+
+    assert_eq!(status(&response), "200");
+    for expected in [
+        "POST /a%20b?q=1\n",
+        "host: example.com\n",
+        "x-forwarded-for: 127.0.0.1\n",
+        "x-forwarded-proto: http\n",
+        "body: 5 bytes\n",
+    ] {
+        assert!(response.contains(expected), "{expected:?} in {response}");
+    }
+    assert!(!response.contains("6.6.6.6"));
+    assert!(!response.contains("x-internal"));
+}
+
+#[tokio::test]
+async fn large_bodies_are_streamed() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    assert!(proxy.get("/big").await.len() > BIG);
+
+    let mut stream = proxy.connect().await;
+    let head = format!(
+        "POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: {BIG}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(&vec![b'x'; BIG]).await.unwrap();
+    let response = read_all(&mut stream).await;
+    assert!(response.contains(&format!("body: {BIG} bytes")));
+}
+
+#[tokio::test]
+async fn redirect_keeps_host_and_uri() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    let response = proxy.get("/old/x?q=1").await;
+
+    assert_eq!(status(&response), "307");
+    assert!(response.contains("location: https://example.com/new/old/x?q=1\r\n"));
+    assert_eq!(backend.requests(), 0);
+}
+
+#[tokio::test]
+async fn unsuitable_requests_never_reach_the_backend() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    for (head, expected) in [
+        ("GET / HTTP/1.1\r\nHost: other.com", "421"),
+        ("GET / HTTP/1.1\r\nHost: 127.0.0.1", "421"),
+        ("GET / HTTP/1.1\r\nAccept: */*", "400"),
+        (
+            "GET / HTTP/1.1\r\nHost: example.com\r\nHost: example.com",
+            "400",
+        ),
+        ("GET http://other.com/ HTTP/1.1\r\nHost: example.com", "400"),
+        ("GET /a/../b HTTP/1.1\r\nHost: example.com", "400"),
+        ("TRACE / HTTP/1.1\r\nHost: example.com", "501"),
+        (
+            "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443",
+            "501",
+        ),
+    ] {
+        let response = proxy
+            .exchange(&format!("{head}\r\nConnection: close\r\n\r\n"))
+            .await;
+        assert_eq!(status(&response), expected, "{head}");
+    }
+    assert_eq!(backend.requests(), 0);
+}
+
+#[tokio::test]
+async fn unreachable_backend_gives_502() {
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = unused.local_addr().unwrap();
+    drop(unused);
+    let proxy = Proxy::plain(address, Limits::default());
+
+    let response = proxy.get("/").await;
+
+    assert_eq!(status(&response), "502");
+    assert!(!response.contains(&address.to_string()), "{response}");
+}
+
+#[tokio::test]
+async fn servers_are_used_in_turn() {
+    let (first, second) = (Backend::start().await, Backend::start().await);
+    let config = common::plain_config(first.address).replace(
+        &format!("\"http://{}\"", first.address),
+        &format!(
+            "\"http://{}\", \"http://{}\"",
+            first.address, second.address
+        ),
+    );
+    let proxy = Proxy::start(&config, Limits::default());
+
+    for _ in 0..4 {
+        proxy.get("/").await;
+    }
+
+    assert_eq!((first.requests(), second.requests()), (2, 2));
+}

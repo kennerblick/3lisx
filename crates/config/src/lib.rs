@@ -3,9 +3,11 @@
 //! [`parse`] and [`validate`] are pure: no file system, no network. Everything
 //! that looks at the host lives in [`check_files`].
 
+mod host_map;
 mod model;
 mod validate;
 
+pub use host_map::HostMap;
 pub use model::*;
 pub use validate::{Problem, Severity, check_files, validate};
 

@@ -4,8 +4,9 @@
 default, offers post-quantum key exchange out of the box, and can be run from a
 web GUI, an API or plain configuration files.
 
-> **Status: early development, not usable as a server yet.** The only working
-> feature is the configuration checker described below. The
+> **Status: early development, not for production.** 3lisx can forward requests
+> to a backend over HTTPS and redirect them. Static files, load balancing with
+> health checks, automatic certificates, API and GUI do not exist yet. The
 > [roadmap](docs/ROADMAP.md) shows what comes next.
 
 ## Goals
@@ -19,7 +20,21 @@ web GUI, an API or plain configuration files.
 - **Easy migration.** Importers for NGINX, Traefik, Caddy, Apache and HAProxy
   that report everything they cannot translate.
 
-## Try the configuration checker
+## Try it
+
+Copy [`examples/reverse-proxy.toml`](examples/reverse-proxy.toml), adapt it to
+your host names, certificates and backend, and remove the route with `root`. Then
+start the server:
+
+```console
+cargo run --release -- run my-config.toml
+```
+
+It checks the configuration first and does not start if there are errors. Requests
+are logged as JSON, one line each. `Ctrl+C` lets running requests finish and stops
+the server.
+
+## Check a configuration
 
 You need [rustup](https://rustup.rs) and a C compiler (`build-essential` on Debian
 and Ubuntu).

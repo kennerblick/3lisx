@@ -14,8 +14,8 @@ cargo deny check        # needs: cargo install cargo-deny
 
 The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`.
 Tests for file permissions only run on Linux and other Unix systems. The TLS tests
-need the `openssl` command, version 3.5 or later. They fail without it and are not
-skipped.
+need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
+HTTP/2. They fail without them and are not skipped.
 
 ## Test levels
 
@@ -25,8 +25,8 @@ skipped.
 | Command line | Exit codes and messages of the real executable | now |
 | Examples | Every file in `examples/` is valid | now |
 | TLS | Every profile against OpenSSL, allowed and forbidden combinations; one test per certificate check | now |
-| Protocol | Request smuggling, malformed messages, limits, timeouts | M1 |
-| Integration | Server with real clients and backends in one test process | M1 |
+| Protocol | Request smuggling, malformed messages, limits, timeouts | now |
+| Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Fuzzing | Configuration, request mapping, later the importers | M1 |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed package and container, ACME with the Pebble test server | M2 |
@@ -44,7 +44,7 @@ without a change here.
 | Required check | Status |
 | --- | --- |
 | Build, format, lint, unit tests | configured |
-| Integration tests | configured for the command line and TLS handshakes; server from M1 |
+| Integration tests | configured |
 | Dependency audit | configured: advisories, licences, sources |
 | Security checks | partly: no `unsafe`, strict lints, audit. CodeQL and fuzzing from M1 |
 | Documentation | configured: API documentation builds, links inside the repository work |
