@@ -1,7 +1,8 @@
 # Architecture decisions
 
-One section per decision. The maintainer accepted ADR-0001 to ADR-0010 on 2026-12-12.
-Proposed decisions are not implemented before they are accepted. Accepted decisions are not rewritten; a new one replaces them.
+One section per decision. The maintainer accepted all decisions below on 2026-12-12.
+Proposed decisions are not implemented before they are accepted. Accepted decisions are
+not rewritten; a new one replaces them.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
@@ -15,9 +16,9 @@ Proposed decisions are not implemented before they are accepted. Accepted decisi
 | [0008](#adr-0008-sqlite-for-management-data) | SQLite, no PostgreSQL for now | Accepted |
 | [0009](#adr-0009-http3-comes-late) | HTTP/3 late and optional | Accepted |
 | [0010](#adr-0010-english-as-project-language) | English as project language | Accepted |
-| [0011](#adr-0011-acme-library) | `instant-acme` for automatic certificates | Proposed |
-| [0012](#adr-0012-storage-of-acme-keys) | ACME keys in files that only the core can read | Proposed |
-| [0013](#adr-0013-proof-of-domain-control) | HTTP-01 first, no wildcards | Proposed |
+| [0011](#adr-0011-acme-library) | `instant-acme` for automatic certificates | Accepted |
+| [0012](#adr-0012-storage-of-acme-keys) | ACME keys in files that only the core can read | Accepted |
+| [0013](#adr-0013-proof-of-domain-control) | HTTP-01 first, no wildcards | Accepted |
 
 ## ADR-0001: Rust
 
@@ -200,7 +201,7 @@ is available; DNS-01 with provider APIs is only reconsidered if that fails.
 - HTTP listeners answer a challenge before routing, but only for a token that 3lisx is
   waiting for. All other requests are routed as usual.
 - The check reports an error if a certificate with a wildcard host is to be obtained
-  automatically, and a warning if none of its sites has an HTTP listener on port 80.
+  automatically, and a warning if there is no HTTP listener on port 80.
 - ACME is off by default. The configuration names the ACME directory and contains an
   explicit agreement to the CA's terms. 3lisx never agrees on its own.
 
