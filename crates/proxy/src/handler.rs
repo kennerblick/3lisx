@@ -1,0 +1,161 @@
+use std::{convert::Infallible, net::IpAddr, sync::Arc};
+
+use http_body_util::{Either, Full};
+use hyper::{
+    Method, Request, Response, StatusCode,
+    body::{Bytes, Incoming},
+    header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, TRANSFER_ENCODING},
+};
+
+use crate::{
+    activity::Activity,
+    headers::prepare_for_backend,
+    listener::Listener,
+    log::{LoggedBody, Record},
+    routing::{Action, Route, RoutePath, requested_authority},
+};
+
+type Body = Either<Full<Bytes>, Incoming>;
+
+/// What is known about a request from its connection.
+pub struct Origin {
+    pub listener: Arc<Listener>,
+    pub client: IpAddr,
+    /// The name the client asked for in the TLS handshake.
+    pub server_name: Option<String>,
+    pub activity: Arc<Activity>,
+}
+
+/// A request that 3lisx answers with an error. The reason is only logged.
+pub struct Refusal {
+    status: StatusCode,
+    reason: String,
+}
+
+impl Refusal {
+    pub fn new(status: StatusCode, reason: impl Into<String>) -> Self {
+        Self {
+            status,
+            reason: reason.into(),
+        }
+    }
+
+    pub fn bad_request(reason: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, reason)
+    }
+
+    fn misdirected(reason: &str) -> Self {
+        Self::new(StatusCode::MISDIRECTED_REQUEST, reason)
+    }
+}
+
+pub async fn handle(
+    origin: Arc<Origin>,
+    request: Request<Incoming>,
+) -> Result<Response<LoggedBody<Body>>, Infallible> {
+    let activity = Activity::new(Some(origin.activity.clone()));
+    let mut record = Record::new(&request, origin.client, &origin.listener.name);
+    let is_head = request.method() == Method::HEAD;
+    let is_chunked = request.headers().contains_key(TRANSFER_ENCODING);
+
+    let mut response = match respond(&origin, request, &activity, &mut record).await {
+        Ok(response) => response,
+        Err(refusal) => {
+            record.error = Some(refusal.reason);
+            error_page(refusal.status, is_head)
+        }
+    };
+    record.status = Some(response.status().as_u16());
+    if is_chunked {
+        // A proxy in front of 3lisx might see another end of this request, so
+        // nothing that follows on the connection can be trusted.
+        let close = HeaderValue::from_static("close");
+        response.headers_mut().insert(CONNECTION, close);
+    }
+    Ok(response.map(|body| LoggedBody::new(body, activity, record)))
+}
+
+async fn respond(
+    origin: &Origin,
+    request: Request<Incoming>,
+    activity: &Arc<Activity>,
+    record: &mut Record,
+) -> Result<Response<Body>, Refusal> {
+    if matches!(*request.method(), Method::CONNECT | Method::TRACE) {
+        return Err(Refusal::new(
+            StatusCode::NOT_IMPLEMENTED,
+            "method not supported",
+        ));
+    }
+    let authority = requested_authority(&request)
+        .ok_or_else(|| Refusal::bad_request("missing or ambiguous host"))?;
+    let host = authority.host().to_ascii_lowercase();
+    record.host = Some(host.clone());
+
+    match &find_route(origin, &host, request.uri().path())?.action {
+        Action::Redirect(target) => redirect(target, &host, &request),
+        Action::Forward(upstream) => {
+            record.upstream = Some(upstream.name().into());
+            let request = for_backend(request, origin, authority.as_str())?;
+            let response = upstream.forward(request, activity.clone()).await?;
+            Ok(response.map(Either::Right))
+        }
+    }
+}
+
+fn find_route<'a>(origin: &'a Origin, host: &str, path: &str) -> Result<&'a Route, Refusal> {
+    if origin.server_name.as_ref().is_some_and(|name| name != host) {
+        return Err(Refusal::misdirected("host differs from TLS server name"));
+    }
+    let site = origin.listener.sites.get(host);
+    let site = site.ok_or_else(|| Refusal::misdirected("unknown host"))?;
+    let path = RoutePath::parse(path).ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
+    site.route(&path)
+        .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))
+}
+
+fn for_backend(
+    mut request: Request<Incoming>,
+    origin: &Origin,
+    host: &str,
+) -> Result<Request<Incoming>, Refusal> {
+    let host = header_value(host)?;
+    let scheme = origin.listener.scheme();
+    prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
+    Ok(request)
+}
+
+fn header_value(text: &str) -> Result<HeaderValue, Refusal> {
+    HeaderValue::from_str(text).map_err(|e| Refusal::bad_request(e.to_string()))
+}
+
+/// Temporary, because browsers keep permanent redirects even after a mistake has
+/// been corrected.
+fn redirect<B>(target: &str, host: &str, request: &Request<B>) -> Result<Response<Body>, Refusal> {
+    let uri = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |uri| uri.as_str());
+    let location = target.replace("{host}", host).replace("{uri}", uri);
+    let mut response = Response::new(Either::Left(Full::default()));
+    *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
+    response
+        .headers_mut()
+        .insert(LOCATION, header_value(&location)?);
+    Ok(response)
+}
+
+fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
+    let text = if is_head {
+        String::new()
+    } else {
+        format!("{status}\n")
+    };
+    let mut response = Response::new(Either::Left(Full::from(text)));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    response
+}

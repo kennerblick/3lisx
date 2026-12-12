@@ -29,7 +29,8 @@ fn config(profile: TlsProfile, key: &KeyPair) -> Arc<ServerConfig> {
     let key = PrivateKeyDer::try_from(key.serialize_der()).unwrap();
     let certified =
         CertifiedKey::from_der(vec![certificate.der().clone()], key, &default_provider()).unwrap();
-    Arc::new(elisx_tls::server_config(profile, certified).unwrap())
+    let certificates = [("localhost".to_owned(), Arc::new(certified))];
+    Arc::new(elisx_tls::server_config(profile, certificates.into_iter().collect()).unwrap())
 }
 
 fn p384() -> KeyPair {
@@ -63,7 +64,7 @@ fn handshake(config: &Arc<ServerConfig>, client: &[&str]) -> Option<String> {
         Some(format!("{version:?} {group:?} {cipher:?}"))
     });
     let output = Command::new("openssl")
-        .args(["s_client", "-connect", &address])
+        .args(["s_client", "-connect", &address, "-servername", "localhost"])
         .args(client)
         .stdin(Stdio::null())
         .output()

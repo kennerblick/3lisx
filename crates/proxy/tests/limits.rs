@@ -1,0 +1,145 @@
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::{Backend, Proxy, get, read_all, status};
+use elisx_proxy::Limits;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    time::{sleep, timeout},
+};
+
+const SHORT: Duration = Duration::from_millis(300);
+
+#[tokio::test]
+async fn slow_request_header_ends_the_connection() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        request_header: SHORT,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    proxy.exchange("GET / HTTP/1.1\r\nHost: exam").await;
+
+    assert_eq!(backend.requests(), 0);
+}
+
+#[tokio::test]
+async fn stalled_upload_ends_the_connection() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        idle: SHORT,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    let response = proxy
+        .exchange("POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 9\r\n\r\nabc")
+        .await;
+
+    assert_ne!(status(&response), "200");
+}
+
+#[tokio::test]
+async fn slow_but_steady_upload_succeeds() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        idle: SHORT,
+        backend_response: SHORT,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    let mut stream = proxy.connect().await;
+    let head =
+        "POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 8\r\nConnection: close\r\n\r\n";
+    stream.write_all(head.as_bytes()).await.unwrap();
+    for _ in 0..8 {
+        sleep(SHORT / 3).await;
+        stream.write_all(b"x").await.unwrap();
+    }
+
+    assert!(read_all(&mut stream).await.contains("body: 8 bytes"));
+}
+
+#[tokio::test]
+async fn silent_backend_gives_504() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        backend_response: SHORT,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    assert_eq!(status(&proxy.get("/silent").await), "504");
+}
+
+#[tokio::test]
+async fn client_that_stops_reading_is_disconnected() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        idle: SHORT,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    let mut stream = proxy.connect().await;
+    stream.write_all(get("/big").as_bytes()).await.unwrap();
+    // The server gives a stalled connection five more seconds to say goodbye.
+    sleep(SHORT + Duration::from_secs(6)).await;
+
+    assert!(read_all(&mut stream).await.len() < common::BIG);
+}
+
+#[tokio::test]
+async fn oversized_header_is_refused() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    let filler = "x".repeat(70 * 1024);
+    let request = format!("GET / HTTP/1.1\r\nHost: example.com\r\nX-Big: {filler}\r\n\r\n");
+    let mut stream = proxy.connect().await;
+    // The server may close before it has read everything.
+    let _ = stream.write_all(request.as_bytes()).await;
+    read_all(&mut stream).await;
+
+    assert_eq!(backend.requests(), 0);
+}
+
+#[tokio::test]
+async fn connections_beyond_the_limit_wait() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        connections: 1,
+        ..Limits::default()
+    };
+    let proxy = Proxy::plain(backend.address, limits);
+
+    let first = proxy.connect().await;
+    sleep(SHORT).await;
+    let mut second = proxy.connect().await;
+    second.write_all(get("/").as_bytes()).await.unwrap();
+    let mut byte = [0];
+    assert!(timeout(SHORT, second.read(&mut byte)).await.is_err());
+
+    drop(first);
+    assert!(read_all(&mut second).await.contains("GET /\n"));
+}
+
+#[tokio::test]
+async fn running_requests_finish_on_shutdown() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+
+    let mut idle = proxy.connect().await;
+    let mut busy = proxy.connect().await;
+    busy.write_all(get("/slow").as_bytes()).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    proxy.stop().await;
+
+    assert_eq!(status(&read_all(&mut busy).await), "200");
+    assert_eq!(read_all(&mut idle).await, "");
+}

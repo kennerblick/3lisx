@@ -29,9 +29,9 @@ access and the backends.
 
 | Attacker | Attack | Measures |
 | --- | --- | --- |
-| Anyone on the internet | Request smuggling | `hyper` as the only parser; messages with ambiguous length are rejected; requests are rebuilt for the backend, never copied through |
-| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts, limits for connections, headers, bodies and streams, all active by default |
-| | Reading files outside the web root | Normalised paths, no links leading outside, no directory listing |
+| Anyone on the internet | Request smuggling | `hyper` as the only parser; malformed lengths are refused; requests are rebuilt for the backend, never copied through; a connection is closed after every request with `Transfer-Encoding` |
+| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, headers and streams, all active by default ([values](ARCHITECTURE.md#limits)). Not yet: limits per client address and for the size of bodies |
+| | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no directory listing |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
 | | Forged `X-Forwarded-*` headers | Removed and set anew unless the sender is a configured trusted proxy |
 | | Cache poisoning | No caching until M7; then only explicitly cacheable responses, with the full host and path in the key |
@@ -103,12 +103,12 @@ Notes:
   enables it, and the configuration checker already warns about this profile.
 - Hybrid key exchange adds about 1.2 kB to the first client message. Some old
   network devices fail on this. The documentation must cover that case.
+- Connections to HTTPS backends use the algorithms of `modern`.
 - Session resumption stays in server memory. Stateless tickets remain off until
   automatic key rotation exists.
 
 The table is implemented in `crates/tls`. Tests negotiate every group and cipher in
-it with OpenSSL and make sure that others are refused. The profiles are not in use
-yet, because the server itself does not exist.
+it with OpenSSL and make sure that others are refused.
 
 ### Certificates
 

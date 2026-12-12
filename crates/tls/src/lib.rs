@@ -4,4 +4,4 @@ mod certificate;
 mod policy;
 
 pub use certificate::{check_certificates, load_certificate, system_roots};
-pub use policy::server_config;
+pub use policy::{client_config, server_config};

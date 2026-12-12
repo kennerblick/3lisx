@@ -1,0 +1,199 @@
+use std::sync::Arc;
+
+use hyper::{Request, header::HOST, http::uri::Authority};
+
+use crate::backend::Upstream;
+
+pub enum Action {
+    Forward(Arc<Upstream>),
+    Redirect(String),
+}
+
+pub struct Route {
+    prefix: Vec<u8>,
+    pub action: Action,
+}
+
+impl Route {
+    pub fn new(path: &str, action: Action) -> Self {
+        Self {
+            prefix: path.trim_end_matches('/').into(),
+            action,
+        }
+    }
+
+    fn matches(&self, path: &[u8]) -> bool {
+        path.strip_prefix(self.prefix.as_slice())
+            .is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+    }
+}
+
+pub struct Site {
+    routes: Vec<Route>,
+}
+
+impl Site {
+    pub fn new(mut routes: Vec<Route>) -> Self {
+        routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
+        Self { routes }
+    }
+
+    pub fn route(&self, path: &RoutePath) -> Option<&Route> {
+        self.routes.iter().find(|route| route.matches(&path.0))
+    }
+}
+
+/// The host a request is meant for. `None` if it is missing or ambiguous.
+pub fn requested_authority<B>(request: &Request<B>) -> Option<Authority> {
+    let mut headers = request.headers().get_all(HOST).iter();
+    let header = match (headers.next(), headers.next()) {
+        (_, Some(_)) => return None,
+        (Some(value), None) => Some(Authority::try_from(value.as_bytes()).ok()?),
+        (None, None) => None,
+    };
+    let target = request.uri().authority();
+    if let (Some(target), Some(header)) = (target, &header)
+        && target != header
+    {
+        return None;
+    }
+    let authority = target.cloned().or(header)?;
+    (!authority.as_str().contains('@')).then_some(authority)
+}
+
+/// Stands for an encoded slash, which must not separate segments. Real zero
+/// bytes are refused.
+const ENCODED_SLASH: u8 = 0;
+
+/// A request path in the form that routes are compared with: decoded and without
+/// repeated slashes.
+#[derive(Debug, PartialEq)]
+pub struct RoutePath(Vec<u8>);
+
+impl RoutePath {
+    /// `None` for paths that a backend might read differently than 3lisx.
+    pub fn parse(raw: &str) -> Option<Self> {
+        if !raw.starts_with('/') {
+            return None;
+        }
+        let mut path = decode(raw.as_bytes())?;
+        if path.split(is_separator).any(is_dot_segment) {
+            return None;
+        }
+        path.dedup_by(|a, b| *a == b'/' && *b == b'/');
+        Some(Self(path))
+    }
+}
+
+fn decode(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut decoded = Vec::with_capacity(raw.len());
+    let mut bytes = raw.iter();
+    while let Some(&byte) = bytes.next() {
+        if byte != b'%' {
+            decoded.push(byte);
+            continue;
+        }
+        let byte = hex(*bytes.next()?)? << 4 | hex(*bytes.next()?)?;
+        match byte {
+            b'/' => decoded.push(ENCODED_SLASH),
+            _ if byte.is_ascii_control() => return None,
+            _ => decoded.push(byte),
+        }
+    }
+    Some(decoded)
+}
+
+fn hex(digit: u8) -> Option<u8> {
+    char::from(digit)
+        .to_digit(16)
+        .and_then(|value| u8::try_from(value).ok())
+}
+
+fn is_separator(byte: &u8) -> bool {
+    matches!(*byte, b'/' | b'\\' | ENCODED_SLASH)
+}
+
+/// Some backends cut off everything after a semicolon, so `..;x` counts too.
+fn is_dot_segment(segment: &[u8]) -> bool {
+    let name = segment.split(|b| *b == b';').next().unwrap_or_default();
+    name == b"." || name == b".."
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn matched(path: &str) -> Option<String> {
+        let routes = ["/", "/app", "/app/admin"]
+            .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
+        let site = Site::new(routes.into());
+        match &site.route(&RoutePath::parse(path)?)?.action {
+            Action::Redirect(prefix) => Some(prefix.clone()),
+            Action::Forward(_) => None,
+        }
+    }
+
+    #[test]
+    fn longest_prefix_wins_on_whole_segments() {
+        for (path, expected) in [
+            ("/", "/"),
+            ("/apple", "/"),
+            ("/app", "/app"),
+            ("/app/", "/app"),
+            ("/app/x", "/app"),
+            ("/app/admin/x", "/app/admin"),
+        ] {
+            assert_eq!(matched(path).as_deref(), Some(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn disguised_paths_reach_the_same_route() {
+        for path in ["/%61pp/admin", "//app//admin", "/app/%61dmin/"] {
+            assert_eq!(matched(path).as_deref(), Some("/app/admin"), "{path}");
+        }
+        assert_eq!(matched("/app%2Fadmin").as_deref(), Some("/"));
+    }
+
+    #[test]
+    fn ambiguous_paths_are_refused() {
+        for path in [
+            "*",
+            "/a/../b",
+            "/a/..",
+            "/./a",
+            "/a/%2e%2E/b",
+            "/a/..%2fb",
+            "/a\\..\\b",
+            "/a/..;x/b",
+            "/a%00",
+            "/a%0d%0a",
+            "/a%",
+            "/a%2",
+            "/a%zz",
+        ] {
+            assert_eq!(RoutePath::parse(path), None, "{path}");
+        }
+        assert!(RoutePath::parse("/a/...").is_some());
+    }
+
+    #[test]
+    fn host_must_be_unambiguous() {
+        let host = |target: &str, headers: &[&str]| {
+            let mut request = Request::builder().uri(target);
+            for value in headers {
+                request = request.header(HOST, *value);
+            }
+            let authority = requested_authority(&request.body(()).unwrap())?;
+            Some(authority.to_string())
+        };
+        assert_eq!(host("/", &["a.com:8443"]).as_deref(), Some("a.com:8443"));
+        assert_eq!(host("https://a.com/", &[]).as_deref(), Some("a.com"));
+        assert_eq!(host("http://a.com/", &["a.com"]).as_deref(), Some("a.com"));
+        assert_eq!(host("/", &[]), None);
+        assert_eq!(host("/", &["a.com", "b.com"]), None);
+        assert_eq!(host("http://a.com/", &["b.com"]), None);
+        assert_eq!(host("/", &["user@a.com"]), None);
+        assert_eq!(host("/", &["a.com/x"]), None);
+    }
+}

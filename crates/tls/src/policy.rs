@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
-use elisx_config::TlsProfile;
+use elisx_config::{HostMap, TlsProfile};
 use rustls::{
-    Error, ServerConfig, SupportedCipherSuite, SupportedProtocolVersion,
+    ClientConfig, Error, RootCertStore, ServerConfig, SupportedCipherSuite,
+    SupportedProtocolVersion,
     crypto::{
         CryptoProvider, SupportedKxGroup,
         aws_lc_rs::{cipher_suite as suite, default_provider, kx_group},
     },
-    sign::{CertifiedKey, SingleCertAndKey},
+    server::{ClientHello, ResolvesServerCert},
+    sign::CertifiedKey,
     version::{TLS12, TLS13},
 };
 
@@ -51,11 +53,12 @@ const COMPATIBILITY_SUITES: &[SupportedCipherSuite] = &[
     suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 ];
 
-/// Builds the server side of a profile. The certificate must have passed
-/// [`check_certificates`](crate::check_certificates).
+/// Builds the server side of a profile. The certificates must have passed
+/// [`check_certificates`](crate::check_certificates). Clients that ask for another
+/// host, or for none, are refused.
 pub fn server_config(
     profile: TlsProfile,
-    certificate: CertifiedKey,
+    certificates: HostMap<Arc<CertifiedKey>>,
 ) -> Result<ServerConfig, Error> {
     let (versions, groups, suites): (&[&SupportedProtocolVersion], _, _) = match profile {
         TlsProfile::Strict => (&[&TLS13], STRICT_GROUPS, STRICT_SUITES),
@@ -66,14 +69,39 @@ pub fn server_config(
             COMPATIBILITY_SUITES,
         ),
     };
-    let provider = CryptoProvider {
+    let config = ServerConfig::builder_with_provider(provider(groups, suites))
+        .with_protocol_versions(versions)?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(ByServerName(certificates)));
+    Ok(config)
+}
+
+/// Builds the client side for connections to backends, with the algorithms of the
+/// `modern` profile.
+pub fn client_config(roots: RootCertStore) -> Result<ClientConfig, Error> {
+    let config = ClientConfig::builder_with_provider(provider(MODERN_GROUPS, MODERN_SUITES))
+        .with_protocol_versions(&[&TLS13])?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(config)
+}
+
+fn provider(
+    groups: &[&'static dyn SupportedKxGroup],
+    suites: &[SupportedCipherSuite],
+) -> Arc<CryptoProvider> {
+    Arc::new(CryptoProvider {
         cipher_suites: suites.to_vec(),
         kx_groups: groups.to_vec(),
         ..default_provider()
-    };
-    let config = ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_protocol_versions(versions)?
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(SingleCertAndKey::from(certificate)));
-    Ok(config)
+    })
+}
+
+#[derive(Debug)]
+struct ByServerName(HostMap<Arc<CertifiedKey>>);
+
+impl ResolvesServerCert for ByServerName {
+    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        self.0.get(hello.server_name()?).cloned()
+    }
 }

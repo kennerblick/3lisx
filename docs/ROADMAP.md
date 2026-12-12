@@ -25,35 +25,30 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: first server
+## Next task: complete M1
 
-**Goal.** `3lisx run <config>` serves the sites of a configuration and forwards
-requests to one backend.
+**Goal.** The server can be monitored, and its handling of untrusted input is tested
+beyond hand-written cases.
 
-**Modules.** New crate `crates/proxy`; `crates/cli` starts it.
+**Modules.** `crates/proxy`, new directory `fuzz/`, CI.
 
 **Implementation.**
 
-1. Run all checks of `3lisx check` and refuse to start on errors.
-2. Bind the listeners, IPv6 sockets IPv6-only, and serve HTTP/1.1 and HTTP/2 with
-   `hyper` and the TLS profiles from `crates/tls`.
-3. Select certificate, site and route by the rules in
-   [ARCHITECTURE.md](ARCHITECTURE.md#data-model). Unknown hosts get status 421.
-4. Support the actions `upstream` and `redirect`. Static files follow in M2, until
-   then `root` is refused at start.
-5. Rebuild requests for the backend: no hop-by-hop headers, fresh `X-Forwarded-*`.
-6. Timeouts and limits with safe defaults, JSON logs, orderly shutdown.
+1. A health endpoint on its own local address, off unless configured. It answers
+   with the status of the process and reveals nothing about sites.
+2. Fuzz targets for configuration parsing and validation, for paths and hosts in
+   `routing.rs` and for `headers.rs`. CI runs them briefly for pull requests and
+   longer every week.
+3. CodeQL for Rust in CI.
 
-**Tests.** Real connections in one test process: routing, redirects, streaming of
-large bodies, timeouts and limits, unreachable backend. Raw sockets for request
-smuggling: conflicting or duplicate lengths, malformed chunks.
+**Tests.** The health endpoint is not reachable through public listeners. Invariants
+for the fuzz targets: no panic, and no accepted path contains a dot segment.
 
-**Finished when** CI passes and `curl` reaches a backend through HTTPS with both
-HTTP versions.
+**Finished when** CI passes and the fuzz targets have run for an hour without a
+finding.
 
-**Open points.** Default values for timeouts and limits have to be chosen and
-documented. How several certificates per listener are selected by server name is
-part of this task, `crates/tls` supports one so far.
+**Open points.** The health endpoint needs an addition to the configuration schema.
+Fuzzing needs a nightly Rust compiler, for this CI job only.
 
 ## Documents that follow with their feature
 

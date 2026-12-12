@@ -1,7 +1,7 @@
 # Architecture
 
-This describes the target. Only the configuration model, the TLS policy and
-`3lisx check` exist today. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
+This describes the target. Today the core process can check a configuration, serve
+it and forward requests. The management process and the control socket do not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Overview
 
@@ -40,9 +40,9 @@ Both processes come from the same executable.
 | Area | Location | Status |
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
-| Command line | `crates/cli` | `check` exists |
+| Command line | `crates/cli` | `check` and `run` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
-| HTTP server, proxy, routing, backends | `crates/proxy` | M1, M2 |
+| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding and redirects exist |
 | Certificates and ACME | `crates/certs` | M2 |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
@@ -87,18 +87,49 @@ erDiagram
 | Site | Host names on one or more listeners |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
-Rules that the core has to implement:
+Rules for requests:
 
 - Exact host names win over wildcards. `*.example.com` covers one label, as in
   certificates.
 - There is no implicit default site. A request for an unknown host gets status
-  421 and reveals no other site.
+  421 and reveals no other site. The same happens if the host differs from the TLS
+  server name.
 - The longest path prefix wins, and only whole segments match: `/app` matches
   `/app/x` but not `/apple`.
-- Paths are normalised before routing. The backend receives the same path that
-  was used for the decision.
+- Routes are compared with the decoded path without repeated slashes, the backend
+  receives the original. Paths that a backend could read differently, for example
+  with `..` segments, are refused with status 400.
+- A redirect is temporary (status 307), so that browsers do not keep a mistake.
+  `{host}` and `{uri}` in its target stand for the requested host and the path
+  with query.
+- The servers of an upstream are used in turn. Failed servers are not skipped yet.
+- HTTPS backends need TLS 1.3 and a certificate that the system trusts.
 - IPv6 listeners are bound IPv6-only. `[::]:443` and `0.0.0.0:443` are two
   listeners.
+
+### Headers for backends
+
+The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto` are
+set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
+`X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
+of that proxy; trusted proxies will become configurable.
+
+### Limits
+
+| Limit | Value |
+| --- | --- |
+| Connections, all listeners together | 10,000; further clients wait |
+| Request header | 64 KiB, 100 fields, 30 seconds |
+| Requests at a time per HTTP/2 connection | 100 |
+| TLS handshake | 10 seconds |
+| Connecting to a backend | 5 seconds |
+| Silence of a backend before its response | 60 seconds |
+| Connection without any progress | 75 seconds |
+| Running requests after a stop signal | 30 seconds |
+
+The values are fixed for now and defined in
+[`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed and have no size
+limit. WebSocket connections are not supported yet.
 
 Users, roles, API tokens and the audit log are not configuration. They live in
 the management database.

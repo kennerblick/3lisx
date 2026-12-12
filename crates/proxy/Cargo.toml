@@ -1,0 +1,30 @@
+[package]
+name = "elisx-proxy"
+description = "HTTP server and reverse proxy of 3lisx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+elisx-config = { path = "../config" }
+elisx-tls = { path = "../tls" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "server-graceful", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio = { version = "1", features = ["io-util", "process", "rt-multi-thread"] }
+
+[lints]
+workspace = true

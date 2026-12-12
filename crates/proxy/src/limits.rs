@@ -1,0 +1,35 @@
+use std::time::Duration;
+
+/// Limits against slow or greedy clients and backends. The defaults are
+/// documented in docs/ARCHITECTURE.md.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub connections: usize,
+    pub header_bytes: usize,
+    pub streams_per_connection: u32,
+    pub tls_handshake: Duration,
+    pub request_header: Duration,
+    pub backend_connect: Duration,
+    /// Longest silence of a backend before its response starts.
+    pub backend_response: Duration,
+    /// Longest time without any progress on a connection.
+    pub idle: Duration,
+    /// Time for running requests to finish after a stop signal.
+    pub shutdown: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connections: 10_000,
+            header_bytes: 64 * 1024,
+            streams_per_connection: 100,
+            tls_handshake: Duration::from_secs(10),
+            request_header: Duration::from_secs(30),
+            backend_connect: Duration::from_secs(5),
+            backend_response: Duration::from_secs(60),
+            idle: Duration::from_secs(75),
+            shutdown: Duration::from_secs(30),
+        }
+    }
+}
