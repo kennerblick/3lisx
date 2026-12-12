@@ -34,6 +34,15 @@ It checks the configuration first and does not start if there are errors. Reques
 are logged as JSON, one line each. `Ctrl+C` lets running requests finish and stops
 the server.
 
+After a change of the configuration or a certificate, send the process `SIGHUP`:
+
+```console
+pkill -HUP 3lisx
+```
+
+The new configuration is checked and then replaces the old one without interrupting
+requests. If it has errors, nothing changes. The log says which of the two happened.
+
 ## Check a configuration
 
 You need [rustup](https://rustup.rs) and a C compiler (`build-essential` on Debian

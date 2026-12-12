@@ -25,29 +25,27 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: activate a configuration without interruption
+## Next task: obtain certificates automatically
 
-**Goal.** A changed configuration replaces the running one without a failed request.
-A faulty one changes nothing. Automatic certificates need this too, so it is the
-first task of M2.
+**Goal.** A site gets and renews its certificate without manual steps.
 
-**Modules.** `crates/proxy`, `crates/cli`.
+**Modules.** New crate `crates/certs`, `crates/config`, `crates/proxy`.
 
-**Implementation.** Steps 1 to 5 of
-[Checking and activating a configuration](ARCHITECTURE.md#checking-and-activating-a-configuration):
+**Implementation.**
 
-1. Read and check the file again when the process receives `SIGHUP`.
-2. Build listeners and routing next to the running ones. Addresses that stay the
-   same keep their socket, new ones are bound first.
-3. Switch atomically. Running requests finish with the old state, removed addresses
-   are closed.
+1. Choose an ACME library and record the decision.
+2. Let a certificate in the configuration name an ACME directory instead of files.
+3. Answer HTTP-01 challenges on HTTP listeners.
+4. Renew at the time that Renewal Information (ARI) suggests and activate the
+   certificate like any other change.
 
-**Tests.** Failure at every step leaves the old state in place. Changes under load
-do not lose a request.
+**Tests.** Issue and renew against the Pebble test server. A failed renewal keeps the
+old certificate and is logged.
 
 **Finished when** these tests pass in CI.
 
-**Open points.** Storing versions and rolling back to them follows as its own task.
+**Open points.** Where account keys are stored and with which rights. What a site
+answers before its first certificate exists.
 
 ## Documents that follow with their feature
 

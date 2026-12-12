@@ -9,6 +9,7 @@ use hyper::{
 
 use crate::{
     activity::Activity,
+    endpoint::Current,
     headers::prepare_for_backend,
     listener::Listener,
     log::{LoggedBody, Record},
@@ -19,7 +20,7 @@ type Body = Either<Full<Bytes>, Incoming>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
-    pub listener: Arc<Listener>,
+    pub current: Current,
     pub client: IpAddr,
     /// The name the client asked for in the TLS handshake.
     pub server_name: Option<String>,
@@ -54,11 +55,12 @@ pub async fn handle(
     request: Request<Incoming>,
 ) -> Result<Response<LoggedBody<Body>>, Infallible> {
     let activity = Activity::new(Some(origin.activity.clone()));
-    let mut record = Record::new(&request, origin.client, &origin.listener.name);
+    let listener = origin.current.get();
+    let mut record = Record::new(&request, origin.client, &listener.name);
     let is_head = request.method() == Method::HEAD;
     let is_chunked = request.headers().contains_key(TRANSFER_ENCODING);
 
-    let mut response = match respond(&origin, request, &activity, &mut record).await {
+    let mut response = match respond(&origin, &listener, request, &activity, &mut record).await {
         Ok(response) => response,
         Err(refusal) => {
             record.error = Some(refusal.reason);
@@ -77,7 +79,8 @@ pub async fn handle(
 
 async fn respond(
     origin: &Origin,
-    request: Request<Incoming>,
+    listener: &Listener,
+    mut request: Request<Incoming>,
     activity: &Arc<Activity>,
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
@@ -92,37 +95,36 @@ async fn respond(
     let host = authority.host().to_ascii_lowercase();
     record.host = Some(host.clone());
 
-    match &find_route(origin, &host, request.uri().path())?.action {
+    if origin
+        .server_name
+        .as_ref()
+        .is_some_and(|name| *name != host)
+    {
+        return Err(Refusal::misdirected("host differs from TLS server name"));
+    }
+    match &find_route(listener, &host, request.uri().path())?.action {
         Action::Redirect(target) => redirect(target, &host, &request),
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
-            let request = for_backend(request, origin, authority.as_str())?;
+            let host = header_value(authority.as_str())?;
+            prepare_for_backend(
+                request.headers_mut(),
+                &host,
+                origin.client,
+                listener.scheme(),
+            );
             let response = upstream.forward(request, activity.clone()).await?;
             Ok(response.map(Either::Right))
         }
     }
 }
 
-fn find_route<'a>(origin: &'a Origin, host: &str, path: &str) -> Result<&'a Route, Refusal> {
-    if origin.server_name.as_ref().is_some_and(|name| name != host) {
-        return Err(Refusal::misdirected("host differs from TLS server name"));
-    }
-    let site = origin.listener.sites.get(host);
+fn find_route<'a>(listener: &'a Listener, host: &str, path: &str) -> Result<&'a Route, Refusal> {
+    let site = listener.sites.get(host);
     let site = site.ok_or_else(|| Refusal::misdirected("unknown host"))?;
     let path = RoutePath::parse(path).ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
     site.route(&path)
         .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))
-}
-
-fn for_backend(
-    mut request: Request<Incoming>,
-    origin: &Origin,
-    host: &str,
-) -> Result<Request<Incoming>, Refusal> {
-    let host = header_value(host)?;
-    let scheme = origin.listener.scheme();
-    prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
-    Ok(request)
 }
 
 fn header_value(text: &str) -> Result<HeaderValue, Refusal> {

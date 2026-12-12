@@ -4,14 +4,17 @@ use elisx_config::Config;
 use elisx_proxy::{Limits, Server, event};
 use tokio::runtime::Runtime;
 
-use crate::check::load;
+use crate::{
+    check::load,
+    signals::{Signal, Signals},
+};
 
 pub fn run(path: &str) -> ExitCode {
     let config = match load(path, true) {
         Ok(config) => config,
         Err(code) => return code,
     };
-    match serve(&config) {
+    match serve(path, &config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("error: {message}");
@@ -20,36 +23,34 @@ pub fn run(path: &str) -> ExitCode {
     }
 }
 
-fn serve(config: &Config) -> Result<(), String> {
+fn serve(path: &str, config: &Config) -> Result<(), String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
-        let shutdown = stop_signal().map_err(|e| e.to_string())?;
-        let server = Server::bind(config, Limits::default())?;
-        for address in server.addresses().map_err(|e| e.to_string())? {
-            event("listening", address);
+        let mut signals = Signals::new().map_err(|e| e.to_string())?;
+        let mut server = Server::start(config, Limits::default())?;
+        log_addresses(&server);
+        while signals.next().await == Signal::Reload {
+            match reload(path, &mut server) {
+                Ok(()) => {
+                    event("reloaded", path);
+                    log_addresses(&server);
+                }
+                Err(message) => event("reload failed, nothing changed", message),
+            }
         }
-        server.run(shutdown).await;
+        server.stop().await;
         event("stopped", "all connections closed");
         Ok(())
     })
 }
 
-#[cfg(unix)]
-fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    Ok(async move {
-        tokio::select! {
-            _ = terminate.recv() => {}
-            _ = interrupt.recv() => {}
-        }
-    })
+fn reload(path: &str, server: &mut Server) -> Result<(), String> {
+    let config = load(path, true).map_err(|_| format!("{path} has errors, see standard error"))?;
+    server.activate(&config)
 }
 
-#[cfg(not(unix))]
-fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
-    Ok(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
+fn log_addresses(server: &Server) {
+    for address in server.addresses().unwrap_or_default() {
+        event("listening", address);
+    }
 }

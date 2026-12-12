@@ -19,8 +19,6 @@ use hyper_util::rt::TokioIo;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::oneshot,
-    task::JoinHandle,
     time::timeout,
 };
 
@@ -83,24 +81,21 @@ async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Inf
 /// A running 3lisx.
 pub struct Proxy {
     pub addresses: Vec<SocketAddr>,
-    stop: oneshot::Sender<()>,
-    server: JoinHandle<()>,
+    server: Server,
 }
 
 impl Proxy {
     pub fn start(config: &str, limits: Limits) -> Self {
         let config = elisx_config::parse(config).unwrap();
-        let server = Server::bind(&config, limits).unwrap();
+        let server = Server::start(&config, limits).unwrap();
         let addresses = server.addresses().unwrap();
-        let (stop, stopped) = oneshot::channel::<()>();
-        let server = tokio::spawn(server.run(async {
-            let _ = stopped.await;
-        }));
-        Self {
-            addresses,
-            stop,
-            server,
-        }
+        Self { addresses, server }
+    }
+
+    pub fn activate(&mut self, config: &str) -> Result<(), String> {
+        let result = self.server.activate(&elisx_config::parse(config).unwrap());
+        self.addresses = self.server.addresses().unwrap();
+        result
     }
 
     /// Serves `example.com` over HTTP and forwards everything to the backend.
@@ -124,8 +119,7 @@ impl Proxy {
     }
 
     pub async fn stop(self) {
-        self.stop.send(()).unwrap();
-        timeout(PATIENCE, self.server).await.unwrap().unwrap();
+        timeout(PATIENCE, self.server.stop()).await.unwrap();
     }
 }
 

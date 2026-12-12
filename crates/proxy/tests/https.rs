@@ -3,9 +3,12 @@
 
 mod common;
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use common::{Backend, Proxy};
+use common::{Backend, Proxy, read_all, status};
 use elisx_proxy::Limits;
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
 use tokio::process::Command;
@@ -13,6 +16,7 @@ use tokio::process::Command;
 struct Https {
     proxy: Proxy,
     directory: PathBuf,
+    config: String,
 }
 
 impl Https {
@@ -35,23 +39,13 @@ impl Https {
             backend.address
         );
         for host in ["a.example", "b.example"] {
-            let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
-            let certificate = CertificateParams::new(vec![host.into()])
-                .unwrap()
-                .self_signed(&key)
-                .unwrap();
-            let (chain, key_file) = (
-                directory.join(host),
-                directory.join(format!("{host}.private")),
-            );
-            fs::write(&chain, certificate.pem()).unwrap();
-            fs::write(&key_file, key.serialize_pem()).unwrap();
+            let (chain, key) = create_certificate(&directory, host);
             config += &format!(
                 r#"
                 [[certificate]]
                 name = "{host}"
                 chain = {chain:?}
-                key = {key_file:?}
+                key = {key:?}
                 [[site]]
                 hosts = ["{host}"]
                 listeners = ["https"]
@@ -65,6 +59,7 @@ impl Https {
         Self {
             proxy: Proxy::start(&config, Limits::default()),
             directory,
+            config,
         }
     }
 
@@ -85,6 +80,22 @@ impl Https {
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
         (output.status.success(), text)
     }
+}
+
+/// Replaces existing files.
+fn create_certificate(directory: &Path, host: &str) -> (PathBuf, PathBuf) {
+    let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+    let certificate = CertificateParams::new(vec![host.into()])
+        .unwrap()
+        .self_signed(&key)
+        .unwrap();
+    let (chain_file, key_file) = (
+        directory.join(host),
+        directory.join(format!("{host}.private")),
+    );
+    fs::write(&chain_file, certificate.pem()).unwrap();
+    fs::write(&key_file, key.serialize_pem()).unwrap();
+    (chain_file, key_file)
 }
 
 impl Drop for Https {
@@ -136,4 +147,36 @@ async fn host_must_match_the_server_name() {
         assert!(output.ends_with(" 421"), "{output}");
     }
     assert_eq!(backend.requests(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn activation_loads_renewed_certificates() {
+    let backend = Backend::start().await;
+    let mut https = Https::start(&backend);
+
+    create_certificate(&https.directory, "a.example");
+    assert!(!https.curl("a.example", "a.example", &[]).await.0);
+    https.proxy.activate(&https.config).unwrap();
+    assert!(https.curl("a.example", "a.example", &[]).await.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_do_not_survive_a_change_of_protocol() {
+    let backend = Backend::start().await;
+    let mut https = Https::start(&backend);
+    let address = https.proxy.addresses[0];
+    let plain = https
+        .config
+        .replace("\"https\"\n            [[up", "\"http\"\n            [[up");
+    assert_ne!(plain, https.config);
+
+    https.proxy.activate(&plain).unwrap();
+    assert_eq!(https.proxy.addresses[0], address);
+    let mut idle = https.proxy.connect().await;
+    let request = "GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n";
+    assert_eq!(status(&https.proxy.exchange(request).await), "200");
+
+    https.proxy.activate(&https.config).unwrap();
+    assert_eq!(read_all(&mut idle).await, "");
+    assert!(https.curl("a.example", "a.example", &[]).await.0);
 }

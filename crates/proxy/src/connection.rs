@@ -11,30 +11,27 @@ use hyper_util::{
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
-    sync::watch,
     time::timeout,
 };
 
 use crate::{
     activity::Activity,
+    endpoint::Current,
     handler::{Origin, handle},
     limits::Limits,
-    listener::Listener,
 };
 
 const GOODBYE: Duration = Duration::from_secs(5);
 
 pub struct Connection {
     pub client: SocketAddr,
-    pub listener: Arc<Listener>,
+    pub current: Current,
     pub limits: Arc<Limits>,
-    /// Becomes true when the server stops.
-    pub stop: watch::Receiver<bool>,
 }
 
 impl Connection {
     pub async fn serve(self, stream: TcpStream) {
-        let Some(acceptor) = self.listener.tls.clone() else {
+        let Some(acceptor) = self.current.get().tls.clone() else {
             return self.serve_http1(stream, None).await;
         };
         let handshake = timeout(self.limits.tls_handshake, acceptor.accept(stream));
@@ -88,23 +85,23 @@ impl Connection {
 
     fn origin(&self, server_name: Option<String>) -> Arc<Origin> {
         Arc::new(Origin {
-            listener: self.listener.clone(),
+            current: self.current.clone(),
             client: self.client.ip(),
             server_name,
             activity: Activity::new(None),
         })
     }
 
-    /// Runs the connection until it ends, stalls or the server stops.
+    /// Runs the connection until it ends, stalls or its address is closed.
     async fn drive(mut self, connection: impl GracefulConnection, activity: &Activity) {
         let mut connection = pin!(connection);
-        let stopping = tokio::select! {
+        let closing = tokio::select! {
             _ = connection.as_mut() => return,
             () = activity.stalled(self.limits.idle) => false,
-            _ = self.stop.wait_for(|stop| *stop) => true,
+            () = self.current.closed() => true,
         };
         connection.as_mut().graceful_shutdown();
-        let patience = if stopping {
+        let patience = if closing {
             self.limits.shutdown
         } else {
             GOODBYE

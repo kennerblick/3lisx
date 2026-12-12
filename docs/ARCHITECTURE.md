@@ -1,7 +1,7 @@
 # Architecture
 
 This describes the target. Today the core process can check a configuration, serve
-it and forward requests. The management process and the control socket do not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
+it, replace it without interruption and forward requests. The management process and the control socket do not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Overview
 
@@ -164,11 +164,24 @@ Checking never changes anything. Activating always includes checking.
    backends are a warning, because a backend may start later.
 4. **Prepare.** Load certificates, bind new listeners, build the routing table
    next to the running one.
-5. **Switch.** One atomic pointer swap. Running requests finish on the old state.
+5. **Switch.** Each listener gets its new state in one atomic step. Running requests
+   finish on the old state, connections stay open.
 6. **Record.** Store the version as active.
 
 A failure in steps 1 to 4 leaves the running configuration untouched. A failure
 in step 6 switches back.
+
+Steps 1 to 5 exist: `3lisx run` performs them at the start and whenever it receives
+`SIGHUP`. Until the control socket exists, the result is only visible in the log.
+Details of the switch:
+
+- Addresses that stay the same keep their socket, so no connection is refused.
+- A removed address is closed. Its running requests have 30 seconds to finish.
+- If the protocol or TLS profile of an address changes, its connections end in the
+  same way, because they were negotiated under the old rules.
+- An address that overlaps with one still in use, for example `127.0.0.1:80` in place
+  of `0.0.0.0:80`, cannot be opened while running. The activation fails and changes
+  nothing; such a change needs a restart.
 
 Every activated configuration is kept as a read-only file named after its
 SHA-256 hash, with time, user and comment. Activation names the version it was
