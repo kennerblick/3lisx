@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use crate::{Listener, Protocol, TlsProfile, problem::Report};
 
 pub(super) fn check_listeners(report: &mut Report, listeners: &[Listener]) {
@@ -9,7 +11,7 @@ pub(super) fn check_listeners(report: &mut Report, listeners: &[Listener]) {
             report.error(format!("listener[{i}].address"), "port 0 is not allowed");
         }
         for (j, other) in listeners[..i].iter().enumerate() {
-            if overlaps(listener, other) {
+            if overlaps(listener.address, other.address) {
                 report.error(
                     format!("listener[{i}].address"),
                     format!(
@@ -39,10 +41,10 @@ pub(super) fn check_listeners(report: &mut Report, listeners: &[Listener]) {
 
 /// Same port and same or wildcard address. IPv6 sockets are to be bound
 /// v6-only (docs/ARCHITECTURE.md), so `[::]` and `0.0.0.0` do not collide.
-pub(super) fn overlaps(a: &Listener, b: &Listener) -> bool {
+pub(super) fn overlaps(a: SocketAddr, b: SocketAddr) -> bool {
     // `::ffff:a.b.c.d` is the IPv4 address it wraps.
-    let (x, y) = (a.address.ip().to_canonical(), b.address.ip().to_canonical());
-    a.address.port() == b.address.port()
+    let (x, y) = (a.ip().to_canonical(), b.ip().to_canonical());
+    a.port() == b.port()
         && x.is_ipv4() == y.is_ipv4()
         && (x == y || x.is_unspecified() || y.is_unspecified())
 }

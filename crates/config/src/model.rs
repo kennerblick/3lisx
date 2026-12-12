@@ -6,6 +6,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
+    pub health: Option<Health>,
     #[serde(default, rename = "listener")]
     pub listeners: Vec<Listener>,
     #[serde(default, rename = "certificate")]
@@ -14,6 +15,13 @@ pub struct Config {
     pub upstreams: Vec<Upstream>,
     #[serde(default, rename = "site")]
     pub sites: Vec<Site>,
+}
+
+/// Answers `GET /health` for monitoring. Off when absent.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Health {
+    pub address: SocketAddr,
 }
 
 #[derive(Debug, Clone, Deserialize)]

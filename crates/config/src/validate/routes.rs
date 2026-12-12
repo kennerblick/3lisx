@@ -46,7 +46,7 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
         {
             report.error(
                 format!("{at}.redirect"),
-                format!("{target:?} is not an absolute http(s) URL"),
+                format!("{target:?} is not an absolute http(s) URL in ASCII characters"),
             );
         }
     }
@@ -56,8 +56,10 @@ fn is_redirect_target(target: &str) -> bool {
     let example = target
         .replace("{host}", "example.com")
         .replace("{uri}", "/");
-    // Uri rejects control characters, so no header injection.
-    !example.contains(['{', '}'])
+    // Uri rejects control characters, so no header injection. Other characters
+    // than ASCII cannot be sent in a header.
+    target.is_ascii()
+        && !example.contains(['{', '}'])
         && example.parse::<Uri>().is_ok_and(|uri| {
             matches!(uri.scheme_str(), Some("http" | "https"))
                 && uri.host().is_some_and(|host| !host.is_empty())

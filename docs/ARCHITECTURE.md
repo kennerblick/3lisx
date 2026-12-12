@@ -58,6 +58,7 @@ Repository layout:
 ```text
 crates/      Rust workspace, one directory per module
 docs/        documentation
+fuzz/        fuzz targets, separate because they need nightly Rust
 examples/    configurations that tests verify
 .github/     CI
 packaging/   systemd unit, Dockerfile, packages (from M2)
@@ -82,6 +83,7 @@ erDiagram
 | Object | Meaning |
 | --- | --- |
 | Listener | Address, protocol and TLS profile |
+| Health | Optional address of the health endpoint |
 | Certificate | Paths of the certificate chain and private key |
 | Upstream | A named group of backend servers |
 | Site | Host names on one or more listeners |
@@ -94,6 +96,8 @@ Rules for requests:
 - There is no implicit default site. A request for an unknown host gets status
   421 and reveals no other site. The same happens if the host differs from the TLS
   server name.
+- The requested host must be a plain name or IP address with an optional port.
+  Anything else, or two different hosts, is refused with status 400.
 - The longest path prefix wins, and only whole segments match: `/app` matches
   `/app/x` but not `/apple`.
 - Routes are compared with the decoded path without repeated slashes, the backend
@@ -113,6 +117,21 @@ The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto
 set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
 `X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
 of that proxy; trusted proxies will become configurable.
+
+### Health endpoint
+
+Off unless configured:
+
+```toml
+[health]
+address = "127.0.0.1:9090"
+```
+
+`GET /health` on this address answers with status 200 and `ok` while the process
+accepts connections. It stops answering as soon as a shutdown begins. It says
+nothing about sites, backends or the version, and is not logged. Public listeners
+treat `/health` like any other path. An address that other machines can reach is
+allowed, because container platforms need it, but leads to a warning.
 
 ### Limits
 

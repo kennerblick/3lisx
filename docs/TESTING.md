@@ -17,6 +17,19 @@ Tests for file permissions only run on Linux and other Unix systems. The TLS tes
 need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
 HTTP/2. They fail without them and are not skipped.
 
+### Fuzzing
+
+Needs nightly Rust, a C++ compiler and `cargo install cargo-fuzz`. The targets are
+in `fuzz/fuzz_targets/`, each begins with the property it checks.
+
+```console
+cargo +nightly fuzz run route_path -- -max_total_time=60
+mkdir -p fuzz/corpus/config
+cargo +nightly fuzz run config fuzz/corpus/config examples -- -max_total_time=60
+```
+
+A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then fix it.
+
 ## Test levels
 
 | Level | Purpose | From |
@@ -27,7 +40,7 @@ HTTP/2. They fail without them and are not skipped.
 | TLS | Every profile against OpenSSL, allowed and forbidden combinations; one test per certificate check | now |
 | Protocol | Request smuggling, malformed messages, limits, timeouts | now |
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
-| Fuzzing | Configuration, request mapping, later the importers | M1 |
+| Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed package and container, ACME with the Pebble test server | M2 |
 | API and GUI | OpenAPI conformance, roles, browser tests | M3, M4 |
@@ -37,16 +50,17 @@ Performance numbers are only published with the method and raw data.
 
 ## CI
 
-Defined in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). It runs for
-pull requests, for `main` and weekly, because new vulnerabilities are published
-without a change here.
+Defined in [`.github/workflows/`](../.github/workflows). The checks run for pull
+requests, for `main` and weekly, because new vulnerabilities are published without a
+change here. Fuzzing takes a minute per target for pull requests and an hour every
+week.
 
 | Required check | Status |
 | --- | --- |
 | Build, format, lint, unit tests | configured |
 | Integration tests | configured |
 | Dependency audit | configured: advisories, licences, sources |
-| Security checks | partly: no `unsafe`, strict lints, audit. CodeQL and fuzzing from M1 |
+| Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | M2, with the first server |
 | Software bill of materials, signatures | M8, with the first release |

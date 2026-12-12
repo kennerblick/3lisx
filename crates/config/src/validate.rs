@@ -1,3 +1,4 @@
+mod health;
 mod hosts;
 mod listeners;
 mod routes;
@@ -8,6 +9,7 @@ mod tests;
 use std::collections::HashMap;
 
 use self::{
+    health::check_health,
     hosts::{check_hosts, check_site_listeners},
     listeners::check_listeners,
     routes::check_routes,
@@ -50,6 +52,9 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     );
 
     check_listeners(&mut report, &config.listeners);
+    if let Some(health) = &config.health {
+        check_health(&mut report, health, &config.listeners);
+    }
     for (i, certificate) in config.certificates.iter().enumerate() {
         for (field, path) in [("chain", &certificate.chain), ("key", &certificate.key)] {
             check_absolute(&mut report, format!("certificate[{i}].{field}"), path);
