@@ -11,20 +11,24 @@ use std::{
 
 use crate::common::{Running, create_certificate, free_port};
 
-const LIFETIME_SECONDS: u32 = 24;
+const DAY: u32 = 24 * 3600;
 
-struct Pebble(Child);
+struct Pebble {
+    process: Child,
+    management_port: u16,
+}
 
 impl Pebble {
     /// Uses the certificate that 3lisx trusts.
-    fn start(directory: &Path, port: u16, challenge_port: u16) -> Self {
+    fn start(directory: &Path, port: u16, challenge_port: u16, lifetime: u32) -> Self {
+        let management_port = free_port();
         let (chain, key) = (
             directory.join("localhost"),
             directory.join("localhost.private"),
         );
         let config = serde_json::json!({ "pebble": {
             "listenAddress": format!("127.0.0.1:{port}"),
-            "managementListenAddress": format!("127.0.0.1:{}", free_port()),
+            "managementListenAddress": format!("127.0.0.1:{management_port}"),
             "certificate": chain,
             "privateKey": key,
             "httpPort": challenge_port,
@@ -32,7 +36,7 @@ impl Pebble {
             "retryAfter": { "authz": 1, "order": 1 },
             "keyAlgorithm": "ecdsa",
             "profiles": {
-                "default": { "description": "", "validityPeriod": LIFETIME_SECONDS }
+                "default": { "description": "", "validityPeriod": lifetime }
             }
         }});
         let file = directory.join("pebble.json");
@@ -45,14 +49,31 @@ impl Pebble {
             .spawn();
         assert!(process.is_ok(), "pebble is missing, see docs/TESTING.md");
         sleep(Duration::from_secs(1));
-        Self(process.unwrap())
+        Self {
+            process: process.unwrap(),
+            management_port,
+        }
+    }
+
+    /// From now on, the authority advises to renew this certificate at once.
+    fn advise_renewal(&self, certificate: &str) {
+        let window = r#"{"suggestedWindow":
+            {"start": "2020-01-01T00:00:00Z", "end": "2020-01-02T00:00:00Z"}}"#;
+        let body = serde_json::json!({ "Certificate": certificate, "ARIResponse": window });
+        let port = self.management_port;
+        let status = Command::new("curl")
+            .args(["--silent", "--fail", "--insecure", "--data"])
+            .arg(body.to_string())
+            .arg(format!("https://localhost:{port}/set-renewal-info/"))
+            .status();
+        assert!(status.unwrap().success());
     }
 }
 
 impl Drop for Pebble {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.process.kill();
+        let _ = self.process.wait();
     }
 }
 
@@ -127,6 +148,16 @@ fn config(storage: &Path, authority: u16, http: u16, https: u16) -> String {
     )
 }
 
+/// The server certificate without its issuers.
+fn stored_certificate(storage: &Path) -> String {
+    let home = fs::read_dir(storage).unwrap().next().unwrap().unwrap();
+    let pem = fs::read_to_string(home.path().join("certificates/site.pem")).unwrap();
+    let end = "-----END CERTIFICATE-----\n";
+    let start = pem.find("-----BEGIN CERTIFICATE-----").unwrap();
+    let length = pem[start..].find(end).unwrap() + end.len();
+    pem[start..start + length].into()
+}
+
 /// No other user can read anything below the directory.
 fn assert_private(directory: &Path) {
     for entry in fs::read_dir(directory).unwrap() {
@@ -153,7 +184,7 @@ fn certificate_is_obtained_renewed_and_kept() {
     let mut site = Site::start(authority);
     site.server.wait_for("certificate failed");
     let directory = site.server.directory.clone();
-    let pebble = Pebble::start(&directory, authority, site.http);
+    let pebble = Pebble::start(&directory, authority, site.http, 24);
 
     // A reload does not wait for the next attempt.
     site.server.signal("HUP");
@@ -169,4 +200,22 @@ fn certificate_is_obtained_renewed_and_kept() {
     drop(pebble);
     site.server.wait_for("certificate failed");
     assert_eq!(site.certificate(), Some(second));
+}
+
+#[test]
+fn advice_of_the_authority_is_followed() {
+    let authority = free_port();
+    let mut site = Site::start(authority);
+    site.server.wait_for("certificate failed");
+    let directory = site.server.directory.clone();
+    let pebble = Pebble::start(&directory, authority, site.http, 90 * DAY);
+    site.server.signal("HUP");
+    site.server.wait_for("certificates activated");
+
+    // Without advice, this certificate would be renewed after 60 days.
+    let first = stored_certificate(&directory.join("storage"));
+    pebble.advise_renewal(&first);
+    site.server.signal("HUP");
+    site.server.wait_for("certificates activated");
+    assert_ne!(stored_certificate(&directory.join("storage")), first);
 }

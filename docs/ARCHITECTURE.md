@@ -128,7 +128,7 @@ the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
   all hosts of its sites. Until then, TLS handshakes for hosts without a certificate are
   refused.
 - It is renewed at the time that the authority suggests. Without a suggestion, after two
-  thirds of its lifetime.
+  thirds of its lifetime. In any case, before the last tenth of it.
 - After a failure, the next attempt follows in 10 minutes, then at growing intervals of
   up to 6 hours. The current certificate stays in use. A reload starts an attempt at
   once.

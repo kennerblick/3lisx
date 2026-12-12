@@ -23,12 +23,14 @@ impl Period {
 }
 
 /// When to renew: at a point in the window that the authority suggests, or after
-/// two thirds of the lifetime. `position` between 0 and 1 spreads the load.
+/// two thirds of the lifetime. `position` between 0 and 1 spreads the load. Never so
+/// late that there is no time left for another attempt.
 pub fn renewal_time(validity: Period, suggested: Option<Period>, position: f64) -> SystemTime {
-    match suggested {
+    let time = match suggested {
         Some(window) => window.at(position),
         None => validity.at(2.0 / 3.0),
-    }
+    };
+    time.min(validity.at(0.9))
 }
 
 /// When to ask the authority again whether its suggestion has changed.
@@ -76,6 +78,8 @@ mod tests {
         assert_eq!(renewal_time(validity, suggested, 0.0), day(40));
         assert_eq!(renewal_time(validity, suggested, 0.5), day(42));
         assert_eq!(renewal_time(validity, suggested, 1.0), day(44));
+        let too_late = Some(period(88, 200));
+        assert_eq!(renewal_time(validity, too_late, 0.5), day(81));
     }
 
     #[test]
