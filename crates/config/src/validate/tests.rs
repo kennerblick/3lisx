@@ -75,6 +75,7 @@ fn single_mistakes() {
 fn weak_choices_warn() {
     let warn = |from, to, message| expect(from, to, Severity::Warning, message);
     warn("\"modern\"", "\"compatibility\"", "TLS 1.2");
+    warn("\"modern\"", "\"strict\"", "locks out");
     warn(
         "redirect = \"https://example.com/\"",
         "upstream = \"app\"",

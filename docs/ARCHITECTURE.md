@@ -1,7 +1,7 @@
 # Architecture
 
-This describes the target. Only the configuration model and `3lisx check` exist
-today. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
+This describes the target. Only the configuration model, the TLS policy and
+`3lisx check` exist today. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Overview
 
@@ -41,7 +41,7 @@ Both processes come from the same executable.
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
 | Command line | `crates/cli` | `check` exists |
-| TLS and crypto policy | `crates/tls` | M1 |
+| TLS policy and certificate checks | `crates/tls` | exists |
 | HTTP server, proxy, routing, backends | `crates/proxy` | M1, M2 |
 | Certificates and ACME | `crates/certs` | M2 |
 | Management API, users, audit log | `crates/admin` | M3 |

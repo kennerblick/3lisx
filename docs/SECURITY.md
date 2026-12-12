@@ -106,23 +106,30 @@ Notes:
 - Session resumption stays in server memory. Stateless tickets remain off until
   automatic key rotation exists.
 
-A profile entry counts as available only when a test has negotiated it with an
-independent TLS implementation. The table above is the specification for M1.
+The table is implemented in `crates/tls`. Tests negotiate every group and cipher in
+it with OpenSSL and make sure that others are refused. The profiles are not in use
+yet, because the server itself does not exist.
 
 ### Certificates
 
-Checked before every activation:
+`3lisx check` verifies the following. Activation will use the same checks:
 
 - Certificate and key exist, are readable and belong together.
 - The key is not accessible to all users.
 - The chain is complete and in the right order.
-- The certificate is valid now; a warning is given before it expires.
+- All certificates of the chain are valid now. A warning is given when less than a
+  fifth of the lifetime is left.
 - Every host name of the site is covered by a subject alternative name. The
   common name is ignored, as in browsers.
-- Key type and size fit the profile.
+- Key type and size of the server certificate fit the profile. Keys of CA
+  certificates are not judged, because the CA chooses them.
 
-A chain that ends in an unknown root produces a warning, not an error, because
-internal CAs are a supported use case.
+A chain that does not lead to a root trusted by the system produces a warning, not
+an error. Internal CAs are a supported use case, and they cannot be told apart from
+a missing intermediate certificate. Revocation is not checked.
+
+ML-DSA certificates also produce a warning, because most clients do not accept them
+yet.
 
 Automatic certificates use ACME with Renewal Information (ARI), because fixed
 intervals fail with

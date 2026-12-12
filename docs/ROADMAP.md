@@ -25,34 +25,35 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: TLS policy and certificate check
+## Next task: first server
 
-**Goal.** `3lisx check` examines certificates, and the three TLS profiles exist as
-tested code. No network server yet.
+**Goal.** `3lisx run <config>` serves the sites of a configuration and forwards
+requests to one backend.
 
-**Modules.** New crate `crates/tls`; `crates/cli` calls it from `check`.
+**Modules.** New crate `crates/proxy`; `crates/cli` starts it.
 
 **Implementation.**
 
-1. A function turns a profile into a `rustls` crypto provider and protocol
-   versions, exactly as specified in
-   [SECURITY.md](SECURITY.md#profiles).
-2. A function loads a certificate chain and key and performs the checks listed in
-   [SECURITY.md](SECURITY.md#certificates).
-3. `check` reports the results in the existing format and drops "certificate
-   contents" from its "not checked" line.
+1. Run all checks of `3lisx check` and refuse to start on errors.
+2. Bind the listeners, IPv6 sockets IPv6-only, and serve HTTP/1.1 and HTTP/2 with
+   `hyper` and the TLS profiles from `crates/tls`.
+3. Select certificate, site and route by the rules in
+   [ARCHITECTURE.md](ARCHITECTURE.md#data-model). Unknown hosts get status 421.
+4. Support the actions `upstream` and `redirect`. Static files follow in M2, until
+   then `root` is refused at start.
+5. Rebuild requests for the backend: no hop-by-hop headers, fresh `X-Forwarded-*`.
+6. Timeouts and limits with safe defaults, JSON logs, orderly shutdown.
 
-**Tests.** Certificates are generated during the test (`rcgen`), so no keys are in
-the repository. One test per certificate check. For each profile, a handshake with
-the OpenSSL 3.5 command line client for every allowed group and version, and a
-failed handshake for excluded ones, including TLS 1.2 against `modern`.
+**Tests.** Real connections in one test process: routing, redirects, streaming of
+large bodies, timeouts and limits, unreachable backend. Raw sockets for request
+smuggling: conflicting or duplicate lengths, malformed chunks.
 
-**Finished when** CI passes and an example with a wrong, an expired and a
-mismatching certificate each yields one understandable error.
+**Finished when** CI passes and `curl` reaches a backend through HTTPS with both
+HTTP versions.
 
-**Open points.** CI needs OpenSSL 3.5 or later, which the current Ubuntu 24.04
-runner may not include. Licences of the new dependencies (ISC, among others) must
-be added to `deny.toml`.
+**Open points.** Default values for timeouts and limits have to be chosen and
+documented. How several certificates per listener are selected by server name is
+part of this task, `crates/tls` supports one so far.
 
 ## Documents that follow with their feature
 

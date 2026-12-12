@@ -177,6 +177,10 @@ fn check_listeners(report: &mut Report, listeners: &[Listener]) {
                 at,
                 "\"compatibility\" enables TLS 1.2, whose key exchange is never post-quantum safe",
             ),
+            (Protocol::Https, Some(TlsProfile::Strict)) => report.warn(
+                at,
+                "\"strict\" locks out all clients without hybrid post-quantum key exchange",
+            ),
             _ => {}
         }
     }

@@ -32,5 +32,5 @@ fn exit_codes() {
 fn success_names_what_was_not_checked() {
     let out = run(&["check", "--no-files", EXAMPLE]);
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("not checked: certificate contents"));
+    assert!(stdout.contains("not checked: files and certificates"));
 }
