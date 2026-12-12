@@ -3,13 +3,17 @@
 //! [`parse`] and [`validate`] are pure: no file system, no network. Everything
 //! that looks at the host lives in [`check_files`].
 
+mod files;
 mod host_map;
 mod model;
+mod problem;
 mod validate;
 
+pub use files::check_files;
 pub use host_map::HostMap;
 pub use model::*;
-pub use validate::{Problem, Severity, check_files, validate};
+pub use problem::{Problem, Severity};
+pub use validate::validate;
 
 /// The configuration schema version this build understands.
 pub const SCHEMA_VERSION: u32 = 1;

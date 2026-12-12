@@ -1,4 +1,5 @@
-use super::*;
+use super::{hosts::check_host, listeners::overlaps, servers::check_server, validate};
+use crate::{Listener, Problem, Protocol, Severity};
 
 const VALID: &str = include_str!("../../../../examples/reverse-proxy.toml");
 
@@ -166,27 +167,4 @@ fn host_names() {
     ] {
         assert!(check_host(bad).is_err(), "{bad}");
     }
-}
-
-#[test]
-fn missing_files_are_errors() {
-    let found = check_files(&crate::parse(VALID).unwrap());
-    assert_eq!(found.len(), 3, "{found:#?}");
-}
-
-#[cfg(unix)]
-#[test]
-fn world_readable_key_is_an_error() {
-    use std::os::unix::fs::PermissionsExt;
-    let path = std::env::temp_dir().join(format!("elisx-key-{}", std::process::id()));
-    std::fs::write(&path, "").unwrap();
-    let count = |mode| {
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-        let mut report = Report::default();
-        check_file(&mut report, "key".into(), path.to_str().unwrap(), true);
-        report.0.len()
-    };
-    let counts = [count(0o640), count(0o644)];
-    std::fs::remove_file(&path).unwrap();
-    assert_eq!(counts, [0, 1]);
 }
