@@ -190,7 +190,7 @@ fn certificate_is_obtained_renewed_and_kept() {
     site.server.signal("HUP");
     site.server.wait_for("certificates activated");
     let first = site.certificate().unwrap();
-    assert!(first.contains("Pebble"), "{first}");
+    assert!(first.contains("Pebble"));
     assert_private(&directory.join("storage"));
 
     site.server.wait_for("certificates activated");
