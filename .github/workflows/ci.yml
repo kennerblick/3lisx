@@ -37,9 +37,9 @@ jobs:
         run: |
           curl --silent --show-error --fail --location --output pebble.tar.gz "$URL"
           echo "$SHA256  pebble.tar.gz" | sha256sum --check
-          mkdir -p "$HOME/.local/bin"
-          tar --extract --gzip --file pebble.tar.gz --strip-components 3 --directory "$HOME/.local/bin" pebble-linux-amd64/linux/amd64/pebble
-          rm pebble.tar.gz
+          tar --extract --gzip --file pebble.tar.gz --strip-components 3 pebble-linux-amd64/linux/amd64/pebble
+          install -D --mode 755 pebble "$HOME/.local/bin/pebble"
+          rm pebble pebble.tar.gz
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
