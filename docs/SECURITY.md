@@ -1,0 +1,146 @@
+# Security
+
+## Reporting a vulnerability
+
+Please do not open a public issue. Use **Security → Report a vulnerability** in
+the GitHub repository. There is no release yet, so there are no supported
+versions and no security updates.
+
+<!-- The maintainer must enable "Private vulnerability reporting" in the
+repository settings for this to work. -->
+
+The rest of this document is the security design. Unless stated otherwise it is
+planned, not implemented.
+
+## Principles
+
+1. The default is the secure choice. Weaker settings must be requested and
+   produce a warning in CLI, API and GUI.
+2. No own cryptography and no own HTTP or TLS parsers.
+3. An error stops the action. Nothing falls back to a weaker mode.
+4. The public side and the management side are separate processes with separate
+   rights.
+5. `unsafe` Rust is forbidden in this repository by a lint.
+
+## Threat model
+
+Protected assets: private keys, the traffic, the configuration, administrator
+access and the backends.
+
+| Attacker | Attack | Measures |
+| --- | --- | --- |
+| Anyone on the internet | Request smuggling | `hyper` as the only parser; messages with ambiguous length are rejected; requests are rebuilt for the backend, never copied through |
+| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts, limits for connections, headers, bodies and streams, all active by default |
+| | Reading files outside the web root | Normalised paths, no links leading outside, no directory listing |
+| | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
+| | Forged `X-Forwarded-*` headers | Removed and set anew unless the sender is a configured trusted proxy |
+| | Cache poisoning | No caching until M7; then only explicitly cacheable responses, with the full host and path in the key |
+| On the network path | Downgrade or recording for later decryption | TLS 1.3 and hybrid key exchange by default |
+| Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
+| On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, origin check, strict Content Security Policy |
+| Operator with limited rights | Gaining more rights | Roles checked in the API, not in the GUI; audit log |
+| Local user | Reading keys, using the control socket | File permissions, checked at start |
+| Supply chain | Malicious or vulnerable dependency | `cargo-deny`, locked versions, CI actions pinned to commits, few dependencies |
+
+Not covered: an attacker with root rights on the server, and volumetric attacks
+that saturate the network link.
+
+### Management access
+
+- Listens on `127.0.0.1` by default and only speaks HTTPS.
+- Listening on another address must be configured and produces a warning.
+- There is no default password. The first administrator is created on the
+  command line.
+- Multi-factor login follows after the first GUI release.
+
+## TLS and post-quantum policy
+
+### Four separate questions
+
+"Post-quantum TLS" mixes up four mechanisms that protect different things:
+
+| Mechanism | Protects against | Post-quantum today |
+| --- | --- | --- |
+| Key exchange | Recording now, decrypting later | Yes: hybrid ML-KEM |
+| Key in the server certificate | Impersonating the server | ML-DSA keys are implemented in `rustls`, but public CAs do not offer such certificates |
+| Signature of the CA on the certificate | Forged certificates | As above |
+| Signature during the handshake | Impersonating the server in a live connection | Follows from the certificate key |
+
+Hybrid key exchange is the urgent part, because recorded traffic cannot be
+protected afterwards. A classical certificate only becomes a problem once a
+capable quantum computer exists. The GUI will show key exchange and certificate
+status separately and will never call a connection with a classical certificate
+"post-quantum safe" without that qualification.
+
+### Profiles
+
+The profile is set per listener. Within a profile there are no switches for
+single algorithms, so every supported combination can be tested.
+
+| | `strict` | `modern` (default) | `compatibility` |
+| --- | --- | --- | --- |
+| Protocol | TLS 1.3 | TLS 1.3 | TLS 1.3, TLS 1.2 |
+| Hybrid groups | `X25519MLKEM768`, `SecP384r1MLKEM1024` | same | same |
+| Classical groups | none | `X25519`, `P-384` | `X25519`, `P-384`, `P-256` |
+| TLS 1.3 ciphers | AES-256-GCM, ChaCha20-Poly1305 | same, plus AES-128-GCM | as `modern` |
+| TLS 1.2 ciphers | none | none | ECDHE with AES-GCM or ChaCha20-Poly1305 |
+| Certificate keys | ECDSA P-384, ML-DSA-65, ML-DSA-87 | `strict`, plus ECDSA P-256, RSA from 3072 bits | `modern`, plus RSA from 2048 bits |
+| Who is locked out | Clients without hybrid key exchange | Clients without TLS 1.3 | Clients without TLS 1.2 or forward secrecy |
+| Warning shown | Reduced reach | none | Permanently visible |
+
+Excluded everywhere: SSL 2 and 3, TLS 1.0 and 1.1, CBC and RC4 ciphers, 3DES,
+RSA key exchange, SHA-1 signatures, 0-RTT data, and renegotiation.
+
+Notes:
+
+- `modern` prefers hybrid groups but accepts classical ones. Such connections are
+  not protected against later decryption. A metric counts the negotiated groups,
+  which shows whether a switch to `strict` is realistic.
+- `SecP384r1MLKEM1024` is for environments with high requirements. Of the hybrid
+  groups, [RFC 10024](https://datatracker.ietf.org/doc/rfc10024/) marks only
+  `X25519MLKEM768` as recommended.
+- TLS 1.2 has no hybrid key exchange. `compatibility` is the only profile that
+  enables it, and the configuration checker already warns about this profile.
+- Hybrid key exchange adds about 1.2 kB to the first client message. Some old
+  network devices fail on this. The documentation must cover that case.
+- Session resumption stays in server memory. Stateless tickets remain off until
+  automatic key rotation exists.
+
+A profile entry counts as available only when a test has negotiated it with an
+independent TLS implementation. The table above is the specification for M1.
+
+### Certificates
+
+Checked before every activation:
+
+- Certificate and key exist, are readable and belong together.
+- The key is not accessible to all users.
+- The chain is complete and in the right order.
+- The certificate is valid now; a warning is given before it expires.
+- Every host name of the site is covered by a subject alternative name. The
+  common name is ignored, as in browsers.
+- Key type and size fit the profile.
+
+A chain that ends in an unknown root produces a warning, not an error, because
+internal CAs are a supported use case.
+
+Automatic certificates use ACME with Renewal Information (ARI), because fixed
+intervals fail with
+[lifetimes of 64 and later 45 days](https://letsencrypt.org/2026/10/07/64-day-certs.html).
+Let's Encrypt is working on
+[Merkle Tree Certificates](https://letsencrypt.org/2026/12/03/crypto-algorithms)
+as its post-quantum solution. The certificate module must therefore not assume
+that a certificate is always a classic X.509 chain.
+
+## Security checks for users
+
+Planned for M5. The internal check examines the own configuration, certificates
+and file permissions. The external check connects to a site like a client would,
+only for host names that are in the own configuration and that an operator has
+approved. It sends no attack traffic. Every finding states what was observed and
+how to fix it.
+
+## Review
+
+AI-generated reviews do not replace a human one. An independent security review
+by people is a condition for version 1.0.

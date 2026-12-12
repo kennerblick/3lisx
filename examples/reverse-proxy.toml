@@ -1,0 +1,44 @@
+# Reverse proxy for example.com with static files and an HTTP redirect.
+# Check with: 3lisx check --no-files examples/reverse-proxy.toml
+version = 1
+
+[[listener]]
+name = "http"
+address = "0.0.0.0:80"
+protocol = "http"
+
+[[listener]]
+name = "https"
+address = "0.0.0.0:443"
+protocol = "https"
+tls_profile = "modern"
+
+[[certificate]]
+name = "example"
+chain = "/etc/3lisx/certs/example.com/chain.pem"
+key = "/etc/3lisx/certs/example.com/key.pem"
+
+[[upstream]]
+name = "app"
+servers = ["http://10.0.0.10:8080", "http://10.0.0.11:8080"]
+
+[[site]]
+hosts = ["example.com", "*.example.com"]
+listeners = ["https"]
+certificate = "example"
+
+[[site.route]]
+path = "/"
+upstream = "app"
+
+[[site.route]]
+path = "/static"
+root = "/var/www/example.com"
+
+[[site]]
+hosts = ["example.com", "*.example.com"]
+listeners = ["http"]
+
+[[site.route]]
+path = "/"
+redirect = "https://example.com/"

@@ -1,0 +1,17 @@
+[package]
+# Package names cannot start with a digit, hence "elisx" (ADR-0003).
+name = "elisx-config"
+description = "Configuration model and validation for 3lisx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+http = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[lints]
+workspace = true

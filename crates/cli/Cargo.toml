@@ -1,0 +1,18 @@
+[package]
+name = "elisx"
+description = "3lisx command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "3lisx"
+path = "src/main.rs"
+
+[dependencies]
+elisx-config = { path = "../config" }
+
+[lints]
+workspace = true

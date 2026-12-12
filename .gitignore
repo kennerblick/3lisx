@@ -1,0 +1,7 @@
+/target
+
+# Never commit key material or local secrets
+*.key
+*.p12
+*.pfx
+.env
