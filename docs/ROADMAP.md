@@ -33,9 +33,10 @@ when its criterion is met by automated tests and its documentation exists.
 
 **Implementation.**
 
-1. Choose an ACME library and record the decision.
-2. Let a certificate in the configuration name an ACME directory instead of files.
-3. Answer HTTP-01 challenges on HTTP listeners.
+1. Add the library and storage described in ADR-0011 and ADR-0012 of
+   [DECISIONS.md](DECISIONS.md).
+2. Let a certificate in the configuration use ACME instead of files.
+3. Answer HTTP-01 challenges on HTTP listeners (ADR-0013).
 4. Renew at the time that Renewal Information (ARI) suggests and activate the
    certificate like any other change.
 
@@ -43,9 +44,6 @@ when its criterion is met by automated tests and its documentation exists.
 old certificate and is logged.
 
 **Finished when** these tests pass in CI.
-
-**Open points.** Where account keys are stored and with which rights. What a site
-answers before its first certificate exists.
 
 ## Documents that follow with their feature
 

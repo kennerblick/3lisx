@@ -1,7 +1,8 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted all decisions below on 2026-12-12.
-Accepted decisions are not rewritten; a new one replaces them.
+Proposed decisions are not implemented before they are accepted. Accepted decisions are
+not rewritten; a new one replaces them.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
@@ -15,6 +16,9 @@ Accepted decisions are not rewritten; a new one replaces them.
 | [0008](#adr-0008-sqlite-for-management-data) | SQLite, no PostgreSQL for now | Accepted |
 | [0009](#adr-0009-http3-comes-late) | HTTP/3 late and optional | Accepted |
 | [0010](#adr-0010-english-as-project-language) | English as project language | Accepted |
+| [0011](#adr-0011-acme-library) | `instant-acme` for automatic certificates | Accepted |
+| [0012](#adr-0012-storage-of-acme-keys) | ACME keys in files that only the core can read | Accepted |
+| [0013](#adr-0013-proof-of-domain-control) | HTTP-01 first, no wildcards | Accepted |
 
 ## ADR-0001: Rust
 
@@ -126,3 +130,94 @@ socket can be added.
 **Decision.** Code, documentation, issues and commits are in English to reach an
 international community. The GUI will be translatable, with English and German
 first.
+
+## ADR-0011: ACME library
+
+**Context.** Certificates get shorter: public CAs may issue at most 100 days from March
+2027 and 47 days from March 2029
+([Let's Encrypt](https://letsencrypt.org/docs/profiles/)). Renewal must follow the CA's
+suggestion (ARI). Such renewals are also
+[exempt from rate limits](https://letsencrypt.org/docs/rate-limits/).
+
+| Option | Assessment |
+| --- | --- |
+| `instant-acme` 0.8.6 | Protocol only: accounts, orders, ARI, certificate profiles. Works with `aws-lc-rs`, accepts an own HTTP client, tests itself against Pebble. Timing and storage must be built. Account keys only P-256. |
+| `rustls-acme` 0.15.4 | Complete solution with storage and renewal, HTTP-01 and TLS-ALPN-01. No ARI. Brings its own HTTP client. |
+| `tokio-rustls-acme` 0.11.0 | Like `rustls-acme` for Tokio. No ARI, no HTTP-01. |
+| Own implementation | No dependency. Much security-relevant code without a benefit. |
+
+**Decision.** `instant-acme`, without its default HTTP client. Requests to the CA go
+through the client that 3lisx already has, so the TLS policy applies there as well and
+no second way to verify certificates is added.
+
+**Consequence.** When to renew, retry and activate is own code. It is small, but needs
+tests with a controlled clock. Account keys are classical P-256 until the ACME servers
+and the library offer more.
+
+## ADR-0012: Storage of ACME keys
+
+**Context.** Two kinds of private keys arise. The account key can request and revoke
+certificates for all domains of the account. The certificate key lets someone
+impersonate the site. Renewal happens without a person, so the core must be able to
+read both at any time.
+
+| Option | Assessment |
+| --- | --- |
+| Files, readable only by the core | Simple, easy to back up and to inspect. Whoever is `root` or the core can read them. |
+| Encrypted files | Protects copies and backups. The passphrase must lie next to them, or someone must enter it at every start. |
+| SQLite | Belongs to the management process, which must never see keys (ADR-0007). |
+| Hardware or external key store | Best protection, needs extra equipment or services. |
+
+**Decision.** Files below `/var/lib/3lisx/acme/`, owned by the user `elisx`. Directories
+have mode 0700, files 0600. 3lisx refuses to use them if others have access. Files are
+written completely under another name and then renamed, so that a crash leaves either the
+old or the new state.
+
+- One account per ACME directory, created on first use.
+- Every renewal creates a new certificate key, always ECDSA P-384, because all TLS
+  profiles allow it.
+- The previous certificate stays until its successor is active.
+- Keys never appear in logs, the API or the configuration.
+
+**Consequence.** Backups of `/var/lib/3lisx` contain private keys and must be protected
+accordingly. A hardware key store can be added later without changing the files.
+
+## ADR-0013: Proof of domain control
+
+**Context.** The CA checks that the server controls a domain.
+[Let's Encrypt's methods](https://letsencrypt.org/docs/challenge-types/) differ in their
+requirements:
+
+| Option | Assessment |
+| --- | --- |
+| HTTP-01 | Needs port 80, which a redirect to HTTPS usually has open anyway. No wildcards. |
+| TLS-ALPN-01 | Needs only port 443, but a special certificate during the handshake. No wildcards. |
+| DNS-01 | Supports wildcards. Needs access to the DNS provider, each with its own API, and a powerful secret on the server. |
+| DNS-PERSIST-01 | One permanent DNS record instead of access to DNS. [Not in production yet](https://community.letsencrypt.org/t/dns-persist-01-deployment-status-and-timeline/246468) as of June 2026. |
+
+**Decision.** HTTP-01 first. Wildcard certificates come from files until DNS-PERSIST-01
+is available; DNS-01 with provider APIs is only reconsidered if that fails.
+
+- HTTP listeners answer a challenge before routing, but only for a token that 3lisx is
+  waiting for. All other requests are routed as usual.
+- The check reports an error if a certificate with a wildcard host is to be obtained
+  automatically, and a warning if there is no HTTP listener on port 80.
+- ACME is off by default. The configuration names the ACME directory and contains an
+  explicit agreement to the CA's terms. 3lisx never agrees on its own.
+
+**Until the first certificate exists**, TLS handshakes for this site are refused. All other
+sites and HTTP work normally. A self-signed placeholder was rejected, because it teaches
+people to ignore warnings. Not starting at all was rejected, because HTTP-01 needs a
+running server.
+
+Planned configuration, names may still change:
+
+```toml
+[acme]
+directory = "https://acme-v02.api.letsencrypt.org/directory"
+terms_of_service_agreed = true
+
+[[certificate]]
+name = "example"
+acme = true          # instead of chain and key
+```
