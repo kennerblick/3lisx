@@ -21,18 +21,24 @@ web GUI, an API or plain configuration files.
 
 ## Try the configuration checker
 
-You need [rustup](https://rustup.rs) and a C linker (`build-essential` on Debian
+You need [rustup](https://rustup.rs) and a C compiler (`build-essential` on Debian
 and Ubuntu).
 
 ```console
 $ cargo run -- check --no-files examples/reverse-proxy.toml
 examples/reverse-proxy.toml: valid
-not checked: certificate contents, upstream reachability, free ports
-not checked: files (--no-files)
+not checked: upstream reachability, free ports
+not checked: files and certificates (--no-files)
 ```
 
-Without `--no-files`, the checker also verifies that certificates, keys and
-static directories exist and that private keys are not accessible to all users.
+Without `--no-files`, the checker also examines the files on this machine:
+
+- Static directories, certificates and keys exist, and private keys are not
+  accessible to all users.
+- Certificate and key belong together, and the chain is complete and valid.
+- Certificates cover all host names of their sites and fit the TLS profile.
+
+
 It exits with 0 for a valid configuration, 1 for an invalid one, and 2 for usage
 or I/O errors.
 

@@ -1,6 +1,7 @@
-use std::{env, fs, process::ExitCode};
+use std::{env, fs, process::ExitCode, time::SystemTime};
 
 use elisx_config::{Severity, check_files, parse, validate};
+use elisx_tls::{check_certificates, system_roots};
 
 const USAGE: &str = "\
 Usage:
@@ -51,6 +52,11 @@ fn check(path: &str, files: bool) -> ExitCode {
     let mut problems = validate(&config);
     if files {
         problems.extend(check_files(&config));
+        problems.extend(check_certificates(
+            &config,
+            &system_roots(),
+            SystemTime::now(),
+        ));
     }
     for problem in &problems {
         eprintln!("{problem}");
@@ -61,9 +67,9 @@ fn check(path: &str, files: bool) -> ExitCode {
     }
     println!("{path}: valid");
     // "valid" must never claim more than was looked at.
-    println!("not checked: certificate contents, upstream reachability, free ports");
+    println!("not checked: upstream reachability, free ports");
     if !files {
-        println!("not checked: files (--no-files)");
+        println!("not checked: files and certificates (--no-files)");
     }
     ExitCode::SUCCESS
 }

@@ -13,7 +13,9 @@ cargo deny check        # needs: cargo install cargo-deny
 ```
 
 The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`.
-Tests for file permissions only run on Linux and other Unix systems.
+Tests for file permissions only run on Linux and other Unix systems. The TLS tests
+need the `openssl` command, version 3.5 or later. They fail without it and are not
+skipped.
 
 ## Test levels
 
@@ -22,7 +24,7 @@ Tests for file permissions only run on Linux and other Unix systems.
 | Unit | Rules and edge cases, next to the code | now |
 | Command line | Exit codes and messages of the real executable | now |
 | Examples | Every file in `examples/` is valid | now |
-| TLS | Every profile against an independent implementation, allowed and forbidden combinations | M1 |
+| TLS | Every profile against OpenSSL, allowed and forbidden combinations; one test per certificate check | now |
 | Protocol | Request smuggling, malformed messages, limits, timeouts | M1 |
 | Integration | Server with real clients and backends in one test process | M1 |
 | Fuzzing | Configuration, request mapping, later the importers | M1 |
@@ -42,7 +44,7 @@ without a change here.
 | Required check | Status |
 | --- | --- |
 | Build, format, lint, unit tests | configured |
-| Integration tests | configured for the command line; server from M1 |
+| Integration tests | configured for the command line and TLS handshakes; server from M1 |
 | Dependency audit | configured: advisories, licences, sources |
 | Security checks | partly: no `unsafe`, strict lints, audit. CodeQL and fuzzing from M1 |
 | Documentation | configured: API documentation builds, links inside the repository work |
