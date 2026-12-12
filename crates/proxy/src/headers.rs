@@ -40,9 +40,8 @@ pub fn remove_hop_by_hop(headers: &mut HeaderMap) {
     let nominated: Vec<HeaderName> = headers
         .get_all(CONNECTION)
         .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .filter_map(|name| name.trim().parse().ok())
+        .flat_map(|value| value.as_bytes().split(|b| *b == b','))
+        .filter_map(|name| HeaderName::from_bytes(name.trim_ascii()).ok())
         .collect();
     for name in nominated.iter().chain(&HOP_BY_HOP) {
         headers.remove(name);
@@ -127,6 +126,16 @@ mod tests {
         ]);
         assert_eq!(headers.len(), 5, "{headers:?}");
         assert!(headers.contains_key("accept"));
+    }
+
+    #[test]
+    fn unreadable_connection_option_does_not_hide_others() {
+        let mut headers = HeaderMap::new();
+        let options = HeaderValue::from_bytes(b"\xff, x-secret").unwrap();
+        headers.insert(CONNECTION, options);
+        headers.insert("x-secret", HeaderValue::from_static("1"));
+        remove_hop_by_hop(&mut headers);
+        assert!(headers.is_empty(), "{headers:?}");
     }
 
     #[test]

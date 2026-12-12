@@ -6,8 +6,8 @@ when its criterion is met by automated tests and its documentation exists.
 | Milestone | Content | Finished when |
 | --- | --- | --- |
 | **M0 Foundation** (done) | Analysis, architecture, decisions, threat model, configuration model, `3lisx check`, CI | CI passes on GitHub |
-| **M1 Core** (current) | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
-| **M2 Operation** | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
+| **M1 Core** (done) | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint, fuzzing | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
+| **M2 Operation** (current) | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
 | **M3 Management API** | Control socket, REST API, OpenAPI, users and roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
 | **M4 GUI** | Dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
 | **M5 Security tools** | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
@@ -25,30 +25,29 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: complete M1
+## Next task: activate a configuration without interruption
 
-**Goal.** The server can be monitored, and its handling of untrusted input is tested
-beyond hand-written cases.
+**Goal.** A changed configuration replaces the running one without a failed request.
+A faulty one changes nothing. Automatic certificates need this too, so it is the
+first task of M2.
 
-**Modules.** `crates/proxy`, new directory `fuzz/`, CI.
+**Modules.** `crates/proxy`, `crates/cli`.
 
-**Implementation.**
+**Implementation.** Steps 1 to 5 of
+[Checking and activating a configuration](ARCHITECTURE.md#checking-and-activating-a-configuration):
 
-1. A health endpoint on its own local address, off unless configured. It answers
-   with the status of the process and reveals nothing about sites.
-2. Fuzz targets for configuration parsing and validation, for paths and hosts in
-   `routing.rs` and for `headers.rs`. CI runs them briefly for pull requests and
-   longer every week.
-3. CodeQL for Rust in CI.
+1. Read and check the file again when the process receives `SIGHUP`.
+2. Build listeners and routing next to the running ones. Addresses that stay the
+   same keep their socket, new ones are bound first.
+3. Switch atomically. Running requests finish with the old state, removed addresses
+   are closed.
 
-**Tests.** The health endpoint is not reachable through public listeners. Invariants
-for the fuzz targets: no panic, and no accepted path contains a dot segment.
+**Tests.** Failure at every step leaves the old state in place. Changes under load
+do not lose a request.
 
-**Finished when** CI passes and the fuzz targets have run for an hour without a
-finding.
+**Finished when** these tests pass in CI.
 
-**Open points.** The health endpoint needs an addition to the configuration schema.
-Fuzzing needs a nightly Rust compiler, for this CI job only.
+**Open points.** Storing versions and rolling back to them follows as its own task.
 
 ## Documents that follow with their feature
 

@@ -58,7 +58,26 @@ pub fn requested_authority<B>(request: &Request<B>) -> Option<Authority> {
         return None;
     }
     let authority = target.cloned().or(header)?;
-    (!authority.as_str().contains('@')).then_some(authority)
+    is_plain(&authority).then_some(authority)
+}
+
+/// Only a name or IP address with an optional port. Everything else would reach
+/// backends and redirects unchecked.
+fn is_plain(authority: &Authority) -> bool {
+    let host = authority.host();
+    let host_ok = host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_.:[]".contains(&b));
+    let port_ok = match authority.as_str().strip_prefix(host) {
+        Some("") => true,
+        Some(rest) => rest.strip_prefix(':').is_some_and(is_port),
+        None => false,
+    };
+    host_ok && port_ok
+}
+
+fn is_port(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit()) && text.parse::<u16>().is_ok()
 }
 
 /// Stands for an encoded slash, which must not separate segments. Real zero
@@ -193,7 +212,18 @@ mod tests {
         assert_eq!(host("/", &[]), None);
         assert_eq!(host("/", &["a.com", "b.com"]), None);
         assert_eq!(host("http://a.com/", &["b.com"]), None);
-        assert_eq!(host("/", &["user@a.com"]), None);
-        assert_eq!(host("/", &["a.com/x"]), None);
+        assert_eq!(host("/", &["[::1]:80"]).as_deref(), Some("[::1]:80"));
+        for bad in [
+            "user@a.com",
+            "a.com:80@a.com",
+            "a.com/x",
+            "a.com:x",
+            "a.com:+80",
+            "a.com:99999",
+            "a'b.com",
+            "a%2eb.com",
+        ] {
+            assert_eq!(host("/", &[bad]), None, "{bad}");
+        }
     }
 }

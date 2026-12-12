@@ -1,0 +1,46 @@
+[package]
+name = "elisx-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+elisx-config = { path = "../crates/config" }
+elisx-proxy = { path = "../crates/proxy" }
+http = "1"
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "route_path"
+path = "fuzz_targets/route_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "authority"
+path = "fuzz_targets/authority.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "headers"
+path = "fuzz_targets/headers.rs"
+test = false
+doc = false
+bench = false
+
+# Separate from the main workspace, because it needs a nightly compiler.
+[workspace]

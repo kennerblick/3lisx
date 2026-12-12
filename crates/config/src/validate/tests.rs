@@ -1,5 +1,5 @@
 use super::{hosts::check_host, listeners::overlaps, servers::check_server, validate};
-use crate::{Listener, Problem, Protocol, Severity};
+use crate::{Problem, Severity};
 
 const VALID: &str = include_str!("../../../../examples/reverse-proxy.toml");
 
@@ -72,6 +72,7 @@ fn single_mistakes() {
     error(redirect, "https://a/{path}", "absolute http(s) URL");
     error(redirect, "javascript:alert(1)", "absolute http(s) URL");
     error(redirect, "https://a/\\r\\nX: y", "absolute http(s) URL");
+    error(redirect, "https://a/ü", "absolute http(s) URL");
 }
 
 #[test]
@@ -97,14 +98,24 @@ fn duplicate_host_ignores_case_but_not_listener() {
 }
 
 #[test]
+fn health_address() {
+    let check = |address| check(&format!("{VALID}\n[health]\naddress = {address:?}"));
+    assert_eq!(check("127.0.0.1:9090"), []);
+    assert_eq!(check("[::1]:9090"), []);
+    for (address, severity) in [
+        ("127.0.0.1:0", Severity::Error),
+        ("127.0.0.1:443", Severity::Error),
+        ("0.0.0.0:9090", Severity::Warning),
+    ] {
+        let found = check(address);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].severity, severity, "{address}");
+    }
+}
+
+#[test]
 fn listener_overlap() {
-    let listener = |address: &str| Listener {
-        name: "x".into(),
-        address: address.parse().unwrap(),
-        protocol: Protocol::Http,
-        tls_profile: None,
-    };
-    let hit = |a, b| overlaps(&listener(a), &listener(b));
+    let hit = |a: &str, b: &str| overlaps(a.parse().unwrap(), b.parse().unwrap());
     assert!(hit("0.0.0.0:80", "10.0.0.1:80"));
     assert!(hit("[::]:80", "[::1]:80"));
     assert!(hit("[::ffff:10.0.0.1]:80", "10.0.0.1:80"));
