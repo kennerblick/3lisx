@@ -5,10 +5,8 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 all-features = true
 
 [licenses]
-# Permissive licences, compatible with both Apache-2.0 and MPL-2.0 (ADR-0002).
+# Permissive licences that fit Apache-2.0 (ADR-0002).
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
-# Our own crates have no licence until ADR-0002 is accepted.
-private = { ignore = true }
 
 [bans]
 multiple-versions = "warn"

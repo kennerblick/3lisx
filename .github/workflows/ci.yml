@@ -57,5 +57,5 @@ jobs:
       # Offline: checks links inside the repository, so CI does not depend on other sites.
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --include-fragments --no-progress README.md docs
+          args: --offline --include-fragments --no-progress README.md CONTRIBUTING.md docs
           fail: true

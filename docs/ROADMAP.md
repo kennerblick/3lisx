@@ -5,8 +5,8 @@ when its criterion is met by automated tests and its documentation exists.
 
 | Milestone | Content | Finished when |
 | --- | --- | --- |
-| **M0 Foundation** (current) | Analysis, architecture, decisions, threat model, configuration model, `3lisx check`, CI | CI passes on GitHub and the open decisions are approved |
-| **M1 Core** | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
+| **M0 Foundation** (done) | Analysis, architecture, decisions, threat model, configuration model, `3lisx check`, CI | CI passes on GitHub |
+| **M1 Core** (current) | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
 | **M2 Operation** | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
 | **M3 Management API** | Control socket, REST API, OpenAPI, users and roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
 | **M4 GUI** | Dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
@@ -58,4 +58,3 @@ be added to `deny.toml`.
 
 `INSTALLATION.md`, `QUICKSTART.md`, `CONFIGURATION.md`, `API.md`, `MIGRATION.md`,
 `SUPPORT.md` and `CHANGELOG.md` are written when there is something to describe.
-`CONTRIBUTING.md` follows as soon as the licence is decided.

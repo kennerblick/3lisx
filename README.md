@@ -42,14 +42,12 @@ or I/O errors.
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, data model, API, configuration activation |
 | [Security](docs/SECURITY.md) | Reporting vulnerabilities, threat model, TLS and post-quantum policy |
-| [Decisions](docs/DECISIONS.md) | Architecture decision records, including open ones |
+| [Decisions](docs/DECISIONS.md) | Architecture decision records |
 | [Roadmap](docs/ROADMAP.md) | Milestones and the next task |
 | [Testing](docs/TESTING.md) | Test strategy and CI |
 | [Project analysis](docs/PROJECT_ANALYSIS.md) | Starting point of the project |
 
 ## Licence
 
-No licence has been chosen yet, so the usual open-source rights do not apply so
-far. The proposal is Apache-2.0, see
-[ADR-0002](docs/DECISIONS.md#adr-0002-licence). Outside contributions can be
-accepted once that is settled.
+[Apache License 2.0](LICENSE). Contributions are welcome, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
