@@ -7,7 +7,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.95"
 repository = "https://github.com/kennerblick/3lisx"
-# No `license` field yet: the licence is an open decision, see docs/DECISIONS.md (ADR-0002).
+license = "Apache-2.0"
 publish = false
 
 [workspace.lints.rust]

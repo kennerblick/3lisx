@@ -1,20 +1,20 @@
 # Architecture decisions
 
-One section per decision. **Proposed** means the maintainer still has to approve
-it. Accepted decisions are not rewritten; a new one replaces them.
+One section per decision. The maintainer accepted all decisions below on 2026-12-12.
+Accepted decisions are not rewritten; a new one replaces them.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](#adr-0001-rust) | Rust | Proposed, in use |
-| [0002](#adr-0002-licence) | Apache-2.0 | **Proposed, approval needed** |
-| [0003](#adr-0003-technical-name-elisx) | Technical name `elisx` | Proposed, in use |
-| [0004](#adr-0004-http-stack) | `hyper` and Tokio | Proposed |
-| [0005](#adr-0005-tls-stack) | `rustls` with `aws-lc-rs` | Proposed |
-| [0006](#adr-0006-configuration-file-as-source-of-truth) | TOML file as source of truth | Proposed, in use |
-| [0007](#adr-0007-separate-management-process) | Separate management process | Proposed |
-| [0008](#adr-0008-sqlite-for-management-data) | SQLite, no PostgreSQL for now | Proposed |
-| [0009](#adr-0009-http3-comes-late) | HTTP/3 late and optional | Proposed |
-| [0010](#adr-0010-english-as-project-language) | English as project language | Proposed, in use |
+| [0001](#adr-0001-rust) | Rust | Accepted |
+| [0002](#adr-0002-licence) | Apache-2.0 | Accepted |
+| [0003](#adr-0003-technical-name-elisx) | Technical name `elisx` | Accepted |
+| [0004](#adr-0004-http-stack) | `hyper` and Tokio | Accepted |
+| [0005](#adr-0005-tls-stack) | `rustls` with `aws-lc-rs` | Accepted |
+| [0006](#adr-0006-configuration-file-as-source-of-truth) | TOML file as source of truth | Accepted |
+| [0007](#adr-0007-separate-management-process) | Separate management process | Accepted |
+| [0008](#adr-0008-sqlite-for-management-data) | SQLite, no PostgreSQL for now | Accepted |
+| [0009](#adr-0009-http3-comes-late) | HTTP/3 late and optional | Accepted |
+| [0010](#adr-0010-english-as-project-language) | English as project language | Accepted |
 
 ## ADR-0001: Rust
 
@@ -39,13 +39,9 @@ this must be settled before the first outside contribution.
 | MPL-2.0 | Changes to existing files must stay open, combination with closed code is allowed. Less common, slightly more effort for users. |
 | AGPL-3.0 | Strongest protection against closed hosted versions. Many companies forbid it. |
 
-**Recommendation.** Apache-2.0. Infrastructure software depends on wide adoption,
+**Decision.** Apache-2.0. Infrastructure software depends on wide adoption,
 and the patent grant matters for cryptography. MPL-2.0 is the better choice if
 modifications of 3lisx itself should remain open.
-
-**Until approved** there is no `LICENSE` file and packages are marked as not
-publishable. All current dependencies are permissively licensed and fit both
-options.
 
 ## ADR-0003: Technical name elisx
 
