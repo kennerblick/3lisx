@@ -199,7 +199,7 @@ fn certificate_is_obtained_renewed_and_kept() {
 
     drop(pebble);
     site.server.wait_for("certificate failed");
-    assert_eq!(site.certificate(), Some(second));
+    assert!(site.certificate() == Some(second));
 }
 
 #[test]
