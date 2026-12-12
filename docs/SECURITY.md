@@ -112,7 +112,7 @@ it with OpenSSL and make sure that others are refused.
 
 ### Certificates
 
-`3lisx check` verifies the following. Activation will use the same checks:
+`3lisx check` verifies the following. Starting and reloading use the same checks:
 
 - Certificate and key exist, are readable and belong together.
 - The key is not accessible to all users.

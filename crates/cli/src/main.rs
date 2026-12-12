@@ -1,5 +1,6 @@
 mod check;
 mod run;
+mod signals;
 
 use std::{env, process::ExitCode};
 

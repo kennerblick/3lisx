@@ -1,139 +1,163 @@
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{io, net::SocketAddr, sync::Arc};
 
-use elisx_config::Config;
+use elisx_config::{Config, Health};
 use socket2::{Domain, Socket, Type};
-use tokio::{
-    net::{TcpListener, TcpStream},
-    sync::{Semaphore, watch},
-    task::JoinSet,
-    time::sleep,
-};
+use tokio::{net::TcpListener, sync::Semaphore, task::JoinSet};
 
 use crate::{
-    connection::Connection,
+    endpoint::Endpoint,
     health,
     limits::Limits,
     listener::{Listener, listeners},
-    log,
 };
 
 const BACKLOG: i32 = 1024;
-const PAUSE_AFTER_ACCEPT_ERROR: Duration = Duration::from_millis(100);
 
-/// A server whose addresses are bound but which does not answer yet.
+/// A running server. Dropping it ends all connections at once, [`Server::stop`]
+/// lets running requests finish.
 pub struct Server {
-    sockets: Vec<(TcpListener, Arc<Listener>)>,
-    health: Option<TcpListener>,
     limits: Arc<Limits>,
+    slots: Arc<Semaphore>,
+    endpoints: Vec<Endpoint>,
+    health: Option<HealthEndpoint>,
+    /// Serve the endpoints, including removed ones with running requests.
+    tasks: JoinSet<()>,
+}
+
+struct HealthEndpoint {
+    configured: SocketAddr,
+    socket: Arc<TcpListener>,
+    /// Ends when this is dropped.
+    _task: JoinSet<()>,
+}
+
+/// Everything a configuration needs, ready to be switched to.
+struct Prepared {
+    listeners: Vec<(elisx_config::Listener, Listener, Arc<TcpListener>)>,
+    health: Option<(SocketAddr, Arc<TcpListener>)>,
 }
 
 impl Server {
     /// Expects a configuration that passed all checks. Must be called inside a
     /// Tokio runtime.
-    pub fn bind(config: &Config, limits: Limits) -> Result<Self, String> {
-        let mut sockets = Vec::new();
-        for (settings, listener) in config.listeners.iter().zip(listeners(config, &limits)?) {
-            sockets.push((bind(settings.address)?, Arc::new(listener)));
-        }
-        let health = config.health.as_ref();
-        Ok(Self {
-            sockets,
-            health: health.map(|health| bind(health.address)).transpose()?,
+    pub fn start(config: &Config, limits: Limits) -> Result<Self, String> {
+        let mut server = Self {
+            slots: Arc::new(Semaphore::new(limits.connections)),
             limits: Arc::new(limits),
-        })
+            endpoints: Vec::new(),
+            health: None,
+            tasks: JoinSet::new(),
+        };
+        server.activate(config)?;
+        Ok(server)
+    }
+
+    /// Replaces the running configuration. Running requests finish with the old
+    /// one. After an error, the old configuration stays in force unchanged.
+    pub fn activate(&mut self, config: &Config) -> Result<(), String> {
+        let prepared = self.prepare(config)?;
+        self.switch_to(prepared);
+        Ok(())
     }
 
     /// All listeners in the order of the configuration, then the health endpoint.
     pub fn addresses(&self) -> io::Result<Vec<SocketAddr>> {
-        let listeners = self.sockets.iter().map(|(socket, _)| socket);
+        let listeners = self.endpoints.iter().map(Endpoint::socket);
+        let health = self.health.iter().map(|health| &health.socket);
         listeners
-            .chain(&self.health)
-            .map(TcpListener::local_addr)
+            .chain(health)
+            .map(|socket| socket.local_addr())
             .collect()
     }
 
-    /// Answers requests until `shutdown` completes, then lets running requests
-    /// finish.
-    pub async fn run(self, shutdown: impl Future<Output = ()>) {
-        let (stop, stopped) = watch::channel(false);
-        let slots = Arc::new(Semaphore::new(self.limits.connections));
-        let mut loops = JoinSet::new();
-        for (socket, listener) in self.sockets {
-            let acceptor = Acceptor {
-                listener,
-                limits: self.limits.clone(),
-                slots: slots.clone(),
-                stop: stopped.clone(),
-            };
-            loops.spawn(acceptor.run(socket));
-        }
-        if let Some(socket) = self.health {
-            loops.spawn(health::serve(socket, stopped));
-        }
-        shutdown.await;
-        let _ = stop.send(true);
-        loops.join_all().await;
-    }
-}
-
-struct Acceptor {
-    listener: Arc<Listener>,
-    limits: Arc<Limits>,
-    slots: Arc<Semaphore>,
-    stop: watch::Receiver<bool>,
-}
-
-impl Acceptor {
-    async fn run(self, socket: TcpListener) {
-        let mut connections = JoinSet::new();
-        let mut stop = self.stop.clone();
-        loop {
-            tokio::select! {
-                _ = stop.wait_for(|stop| *stop) => break,
-                _ = connections.join_next(), if !connections.is_empty() => {}
-                connection = self.accept(&socket) => {
-                    connections.spawn(connection);
-                }
-            }
-        }
-        drop(socket);
-        connections.join_all().await;
+    pub async fn stop(mut self) {
+        self.health = None;
+        self.endpoints.clear();
+        self.tasks.join_all().await;
     }
 
-    /// Waits for a free slot and a client, and returns the task that serves it.
-    async fn accept(&self, socket: &TcpListener) -> impl Future<Output = ()> + use<> {
-        let slot = self.slots.clone().acquire_owned().await;
-        let (stream, client) = accept(socket).await;
-        let connection = Connection {
-            client,
-            listener: self.listener.clone(),
-            limits: self.limits.clone(),
-            stop: self.stop.clone(),
+    fn prepare(&self, config: &Config) -> Result<Prepared, String> {
+        let mut prepared = Vec::new();
+        for (settings, listener) in config
+            .listeners
+            .iter()
+            .zip(listeners(config, &self.limits)?)
+        {
+            let socket = self.listener_socket(settings.address)?;
+            prepared.push((settings.clone(), listener, socket));
+        }
+        let health = match &config.health {
+            Some(Health { address }) => Some((*address, self.health_socket(*address)?)),
+            None => None,
         };
-        async move {
-            let _slot = slot;
-            connection.serve(stream).await;
+        Ok(Prepared {
+            listeners: prepared,
+            health,
+        })
+    }
+
+    /// Must not fail, because there is no way back.
+    fn switch_to(&mut self, prepared: Prepared) {
+        let mut old = std::mem::take(&mut self.endpoints);
+        for (settings, listener, socket) in prepared.listeners {
+            let unchanged = old.iter().position(|endpoint| endpoint.fits(&settings));
+            let endpoint = if let Some(index) = unchanged {
+                let endpoint = old.swap_remove(index);
+                endpoint.update(listener);
+                endpoint
+            } else {
+                let (endpoint, acceptor) = Endpoint::new(
+                    settings,
+                    listener,
+                    socket,
+                    self.limits.clone(),
+                    self.slots.clone(),
+                );
+                self.tasks.spawn(acceptor.run());
+                endpoint
+            };
+            self.endpoints.push(endpoint);
+        }
+        self.switch_health_to(prepared.health);
+        while self.tasks.try_join_next().is_some() {}
+    }
+
+    fn switch_health_to(&mut self, health: Option<(SocketAddr, Arc<TcpListener>)>) {
+        let configured = health.as_ref().map(|(address, _)| *address);
+        if self.health.as_ref().map(|health| health.configured) == configured {
+            return;
+        }
+        self.health = health.map(|(configured, socket)| {
+            let mut task = JoinSet::new();
+            task.spawn(health::serve(socket.clone()));
+            HealthEndpoint {
+                configured,
+                socket,
+                _task: task,
+            }
+        });
+    }
+
+    fn listener_socket(&self, address: SocketAddr) -> Result<Arc<TcpListener>, String> {
+        let mut endpoints = self.endpoints.iter();
+        match endpoints.find(|endpoint| endpoint.address() == address) {
+            Some(endpoint) => Ok(endpoint.socket().clone()),
+            None => bind(address),
+        }
+    }
+
+    fn health_socket(&self, address: SocketAddr) -> Result<Arc<TcpListener>, String> {
+        match &self.health {
+            Some(health) if health.configured == address => Ok(health.socket.clone()),
+            _ => bind(address),
         }
     }
 }
 
-pub async fn accept(socket: &TcpListener) -> (TcpStream, SocketAddr) {
-    loop {
-        match socket.accept().await {
-            Ok((stream, client)) => {
-                let _ = stream.set_nodelay(true);
-                return (stream, client);
-            }
-            Err(e) => {
-                log::event("accept failed", e);
-                sleep(PAUSE_AFTER_ACCEPT_ERROR).await;
-            }
-        }
-    }
-}
-
-fn bind(address: SocketAddr) -> Result<TcpListener, String> {
-    open(address).map_err(|e| format!("cannot listen on {address}: {e}"))
+fn bind(address: SocketAddr) -> Result<Arc<TcpListener>, String> {
+    open(address)
+        .map(Arc::new)
+        .map_err(|e| format!("cannot listen on {address}: {e}"))
 }
 
 fn open(address: SocketAddr) -> io::Result<TcpListener> {

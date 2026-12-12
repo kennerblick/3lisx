@@ -1,4 +1,4 @@
-use std::{convert::Infallible, time::Duration};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use http_body_util::Full;
 use hyper::{
@@ -7,24 +7,22 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::watch,
     task::JoinSet,
     time::timeout,
 };
 
-use crate::server::accept;
+use crate::endpoint::accept;
 
 const PATH: &str = "/health";
 const CONNECTIONS: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// Answers health checks until the server stops. Independent of the limits for
+/// Answers health checks. Independent of the limits for
 /// clients, so that a busy server still counts as healthy.
-pub async fn serve(socket: TcpListener, mut stop: watch::Receiver<bool>) {
+pub async fn serve(socket: Arc<TcpListener>) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            _ = stop.wait_for(|stop| *stop) => break,
             _ = connections.join_next(), if !connections.is_empty() => {}
             (stream, _) = accept(&socket), if connections.len() < CONNECTIONS => {
                 connections.spawn(timeout(PATIENCE, answer_one(stream)));
