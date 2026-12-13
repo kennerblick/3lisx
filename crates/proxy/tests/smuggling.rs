@@ -72,3 +72,29 @@ async fn valid_chunks_are_accepted() {
     let (response, _) = send(headers, "5\r\nhello\r\n0\r\n\r\n").await;
     assert!(response.contains("body: 5 bytes"), "{response}");
 }
+
+/// CVE-2022-22720 (Apache): the rest of a failed request was read as the next one.
+#[tokio::test]
+async fn body_of_a_failed_request_is_not_the_next_request() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+    let smuggled = "GET /smuggled HTTP/1.1\r\nHost: example.com\r\n\r\n";
+    let length = format!("Content-Length: {}", smuggled.len());
+    let chunked = "Transfer-Encoding: chunked";
+    for (start, length) in [
+        ("POST / HTTP/1.1\r\nHost: other.com", length.as_str()),
+        ("POST /../ HTTP/1.1\r\nHost: example.com", &length),
+        ("POST /old HTTP/1.1\r\nHost: example.com", &length),
+        ("TRACE / HTTP/1.1\r\nHost: example.com", &length),
+        ("POST / HTTP/1.1\r\nHost: example.com", chunked),
+        ("POST / HTTP/1.1\r\nHost: other.com", chunked),
+    ] {
+        let request = format!(
+            "{start}\r\n{length}\r\n\r\n{smuggled}{}",
+            common::get("/next")
+        );
+        let response = proxy.exchange(&request).await;
+        assert_ne!(status(&response), "200", "{start}");
+        assert!(!response.contains("/smuggled"), "{start}: {response}");
+    }
+}

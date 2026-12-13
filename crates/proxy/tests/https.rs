@@ -3,111 +3,20 @@
 
 mod common;
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
+use std::process::Stdio;
+
+use common::{
+    Backend,
+    https::{Https, create_certificate},
+    read_all, status,
 };
-
-use common::{Backend, Proxy, read_all, status};
 use elisx_proxy::Limits;
-use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
-use tokio::process::Command;
-
-struct Https {
-    proxy: Proxy,
-    directory: PathBuf,
-    config: String,
-}
-
-impl Https {
-    /// `a.example` and `b.example` each have their own certificate.
-    fn start(backend: &Backend) -> Self {
-        let port = backend.address.port();
-        let directory = std::env::temp_dir().join(format!("elisx-https-{port}"));
-        fs::create_dir(&directory).unwrap();
-        let mut config = format!(
-            r#"
-            version = 1
-            [[listener]]
-            name = "https"
-            address = "127.0.0.1:0"
-            protocol = "https"
-            [[upstream]]
-            name = "app"
-            servers = ["http://{}"]
-            "#,
-            backend.address
-        );
-        for host in ["a.example", "b.example"] {
-            let (chain, key) = create_certificate(&directory, host);
-            config += &format!(
-                r#"
-                [[certificate]]
-                name = "{host}"
-                chain = {chain:?}
-                key = {key:?}
-                [[site]]
-                hosts = ["{host}"]
-                listeners = ["https"]
-                certificate = "{host}"
-                [[site.route]]
-                path = "/"
-                upstream = "app"
-                "#
-            );
-        }
-        Self {
-            proxy: Proxy::start(&config, Limits::default()),
-            directory,
-            config,
-        }
-    }
-
-    /// Returns curl's success and its output: body, HTTP version and status.
-    async fn curl(&self, host: &str, trusted: &str, options: &[&str]) -> (bool, String) {
-        let port = self.proxy.addresses[0].port();
-        let output = Command::new("curl")
-            .args(["--silent", "--max-time", "20"])
-            .args(["--write-out", "HTTP/%{http_version} %{http_code}"])
-            .args(["--resolve", &format!("{host}:{port}:127.0.0.1")])
-            .arg("--cacert")
-            .arg(self.directory.join(trusted))
-            .args(options)
-            .arg(format!("https://{host}:{port}/path"))
-            .output()
-            .await
-            .unwrap();
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
-        (output.status.success(), text)
-    }
-}
-
-/// Replaces existing files.
-fn create_certificate(directory: &Path, host: &str) -> (PathBuf, PathBuf) {
-    let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
-    let certificate = CertificateParams::new(vec![host.into()])
-        .unwrap()
-        .self_signed(&key)
-        .unwrap();
-    let (chain_file, key_file) = (
-        directory.join(host),
-        directory.join(format!("{host}.private")),
-    );
-    fs::write(&chain_file, certificate.pem()).unwrap();
-    fs::write(&key_file, key.serialize_pem()).unwrap();
-    (chain_file, key_file)
-}
-
-impl Drop for Https {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
-    }
-}
+use tokio::{io::AsyncWriteExt, process::Command};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn both_http_versions_reach_the_backend() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend);
+    let https = Https::start(&backend, Limits::default());
 
     for (option, version) in [("--http1.1", "HTTP/1.1 200"), ("--http2", "HTTP/2 200")] {
         let options = [option, "--data", "hello"];
@@ -122,7 +31,7 @@ async fn both_http_versions_reach_the_backend() {
 #[tokio::test(flavor = "multi_thread")]
 async fn certificate_follows_the_server_name() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend);
+    let https = Https::start(&backend, Limits::default());
 
     for host in ["a.example", "b.example"] {
         assert!(https.curl(host, host, &[]).await.0, "{host}");
@@ -139,7 +48,7 @@ async fn certificate_follows_the_server_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn host_must_match_the_server_name() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend);
+    let https = Https::start(&backend, Limits::default());
 
     for option in ["--http1.1", "--http2"] {
         let options = [option, "--header", "Host: b.example"];
@@ -152,7 +61,7 @@ async fn host_must_match_the_server_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn activation_loads_renewed_certificates() {
     let backend = Backend::start().await;
-    let mut https = Https::start(&backend);
+    let mut https = Https::start(&backend, Limits::default());
 
     create_certificate(&https.directory, "a.example");
     assert!(!https.curl("a.example", "a.example", &[]).await.0);
@@ -163,7 +72,7 @@ async fn activation_loads_renewed_certificates() {
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_do_not_survive_a_change_of_protocol() {
     let backend = Backend::start().await;
-    let mut https = Https::start(&backend);
+    let mut https = Https::start(&backend, Limits::default());
     let address = https.proxy.addresses[0];
     let plain = https
         .config
@@ -179,4 +88,42 @@ async fn connections_do_not_survive_a_change_of_protocol() {
     https.proxy.activate(&https.config).unwrap();
     assert_eq!(read_all(&mut idle).await, "");
     assert!(https.curl("a.example", "a.example", &[]).await.0);
+}
+
+/// Asks `host` with OpenSSL, storing (`-sess_out`) or offering (`-sess_in`) a session.
+async fn openssl(https: &Https, host: &str, session: &str) -> String {
+    let mut client = Command::new("openssl")
+        .args(["s_client", "-ign_eof", "-servername", host, "-connect"])
+        .arg(https.proxy.addresses[0].to_string())
+        .arg(session)
+        .arg(https.directory.join("session"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let mut input = client.stdin.take().unwrap();
+    input.write_all(request.as_bytes()).await.unwrap();
+    let output = client.wait_with_output().await.unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// As in CVE-2025-23419 (NGINX) and CVE-2025-23048 (Apache).
+#[tokio::test(flavor = "multi_thread")]
+async fn session_of_one_site_is_worthless_for_another() {
+    let backend = Backend::start().await;
+    let https = Https::start(&backend, Limits::default());
+
+    let first = openssl(&https, "a.example", "-sess_out").await;
+    assert!(first.contains("New, TLSv1.3"), "{first}");
+    assert!(first.contains("Max Early Data: 0"), "{first}");
+
+    let same_site = openssl(&https, "a.example", "-sess_in").await;
+    assert!(same_site.contains("Reused, TLSv1.3"), "{same_site}");
+
+    // A session can only be used once, so this needs a new one.
+    openssl(&https, "a.example", "-sess_out").await;
+    let other_site = openssl(&https, "b.example", "-sess_in").await;
+    assert!(other_site.contains("New, TLSv1.3"), "{other_site}");
 }
