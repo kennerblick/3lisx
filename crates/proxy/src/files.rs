@@ -6,7 +6,7 @@ use std::{fs::File, path::PathBuf};
 
 use http_body_util::{Either, Full};
 use hyper::{
-    Method, Request, Response, StatusCode, Uri,
+    HeaderMap, Method, Request, Response, StatusCode, Uri,
     header::{
         ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderName,
         LAST_MODIFIED, LOCATION, X_CONTENT_TYPE_OPTIONS,
@@ -49,18 +49,21 @@ impl Files {
             return Ok(response);
         }
         let name = file_name(path).ok_or_else(|| not_found("not a public name"))?;
-        let found = {
-            let (root, name) = (self.root.clone(), name.clone());
-            spawn_blocking(move || open(&root, &name))
-                .await
-                .map_err(|e| failure(e.to_string()))??
-        };
-        match found {
-            Found::File(file) => answer(request, &name, file),
-            Found::Directory if request.uri().path().ends_with('/') => {
+        let root = self.root.clone();
+        let is_head = request.method() == Method::HEAD;
+        let headers = request.headers().clone();
+        // One task for everything, because each change of the thread costs more than
+        // reading a small file.
+        let response = spawn_blocking(move || match open(&root, &name)? {
+            Found::File(file) => answer(is_head, &headers, &name, file).map(Some),
+            Found::Directory => Ok(None),
+        });
+        match response.await.map_err(|e| failure(e.to_string()))?? {
+            Some(response) => Ok(response),
+            None if request.uri().path().ends_with('/') => {
                 Err(not_found("the index is a directory"))
             }
-            Found::Directory => add_slash(request.uri()),
+            None => add_slash(request.uri()),
         }
     }
 }
@@ -79,23 +82,27 @@ fn file_name(path: &RoutePath) -> Option<String> {
     Some(format!("{path}{}", if is_directory { INDEX } else { "" }))
 }
 
-fn answer<B>(request: &Request<B>, name: &str, file: File) -> Result<Response<Body>, Refusal> {
+fn answer(
+    is_head: bool,
+    headers: &HeaderMap,
+    name: &str,
+    file: File,
+) -> Result<Response<Body>, Refusal> {
     let metadata = file.metadata().map_err(|e| failure(e.to_string()))?;
     let version = Version::of(&metadata);
     let mut response = Response::new(Either::Left(Full::default()));
     set(&mut response, ETAG, &version.tag)?;
     set(&mut response, LAST_MODIFIED, &version.modified())?;
-    if is_unmodified(request.headers(), &version) {
+    if is_unmodified(headers, &version) {
         *response.status_mut() = StatusCode::NOT_MODIFIED;
         return Ok(response);
     }
 
     let size = metadata.len();
-    let is_head = request.method() == Method::HEAD;
     let selection = if is_head {
         Selection::Everything
     } else {
-        select(request.headers(), &version, size)
+        select(headers, &version, size)
     };
     let part = match selection {
         Selection::Everything => 0..size,
