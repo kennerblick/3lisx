@@ -49,6 +49,6 @@ links as well.
 
 ## Known gaps
 
-- There is no limit per client address. One client can use all connections, see
-  [Limits](ARCHITECTURE.md#limits).
+- The number of connections per client is limited ([Limits](ARCHITECTURE.md#limits)), the
+  number of requests is not. An attack from many addresses can still use all connections.
 - Memory use under attack is not measured.

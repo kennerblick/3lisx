@@ -84,6 +84,7 @@ erDiagram
 | --- | --- |
 | Listener | Address, protocol and TLS profile |
 | Health | Optional address of the health endpoint |
+| Limits | Connections per client |
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
@@ -187,6 +188,7 @@ allowed, because container platforms need it, but leads to a warning.
 | Limit | Value |
 | --- | --- |
 | Connections, all listeners together | 10,000; further clients wait |
+| Connections per client | 200, configurable; further ones are closed at once |
 | Request header | 64 KiB, 100 fields, 30 seconds |
 | Requests at a time per HTTP/2 connection | 100 |
 | TLS handshake | 10 seconds |
@@ -196,7 +198,19 @@ allowed, because container platforms need it, but leads to a warning.
 | Connection without any progress | 75 seconds |
 | Running requests after a stop signal | 30 seconds |
 
-The values are fixed for now and defined in
+The limit per client applies to all listeners together. IPv6 addresses of the same /64
+network count as one client. If another proxy or a load balancer runs in front of
+3lisx, all connections come from its address, so it needs a higher limit:
+
+```toml
+[limits]
+connections_per_client = 5000
+```
+
+The log contains `connections refused` with the address, at most once a minute. The
+limit does not help against an attack from many addresses.
+
+The other values are fixed for now and defined in
 [`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed and have no size
 limit. WebSocket connections are not supported yet.
 

@@ -158,6 +158,17 @@ fn health_address() {
 }
 
 #[test]
+fn connections_per_client() {
+    let check = |limit| {
+        check(&format!(
+            "{VALID}\n[limits]\nconnections_per_client = {limit}"
+        ))
+    };
+    assert_eq!(check(1), []);
+    assert_eq!(check(0).len(), 1);
+}
+
+#[test]
 fn listener_overlap() {
     let hit = |a: &str, b: &str| overlaps(a.parse().unwrap(), b.parse().unwrap());
     assert!(hit("0.0.0.0:80", "10.0.0.1:80"));

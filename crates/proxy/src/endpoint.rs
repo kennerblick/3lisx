@@ -7,7 +7,7 @@ use tokio::{
     time::sleep,
 };
 
-use crate::{connection::Connection, limits::Limits, listener::Listener, log};
+use crate::{clients::Clients, connection::Connection, limits::Limits, listener::Listener, log};
 
 const PAUSE_AFTER_ACCEPT_ERROR: Duration = Duration::from_millis(100);
 
@@ -26,6 +26,7 @@ impl Endpoint {
         socket: Arc<TcpListener>,
         limits: Arc<Limits>,
         slots: Arc<Semaphore>,
+        clients: Clients,
     ) -> (Self, Acceptor) {
         let (current, receiver) = watch::channel(Arc::new(listener));
         let acceptor = Acceptor {
@@ -33,6 +34,7 @@ impl Endpoint {
             current: Current(receiver),
             limits,
             slots,
+            clients,
         };
         let endpoint = Self {
             settings,
@@ -84,6 +86,7 @@ pub struct Acceptor {
     current: Current,
     limits: Arc<Limits>,
     slots: Arc<Semaphore>,
+    clients: Clients,
 }
 
 impl Acceptor {
@@ -105,16 +108,22 @@ impl Acceptor {
     }
 
     /// Waits for a free slot and a client, and returns the task that serves it.
+    /// Clients with too many connections are turned away before TLS costs anything.
     async fn next_connection(&self) -> impl Future<Output = ()> + use<> {
         let slot = self.slots.clone().acquire_owned().await;
-        let (stream, client) = accept(&self.socket).await;
+        let (stream, client, admission) = loop {
+            let (stream, client) = accept(&self.socket).await;
+            if let Some(admission) = self.clients.admit(client.ip()) {
+                break (stream, client, admission);
+            }
+        };
         let connection = Connection {
             client,
             current: self.current.clone(),
             limits: self.limits.clone(),
         };
         async move {
-            let _slot = slot;
+            let _counted = (slot, admission);
             connection.serve(stream).await;
         }
     }
