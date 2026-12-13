@@ -34,7 +34,10 @@ mod tests {
     async fn status(api: &Api, method: &Method, path: &str, token: &str) -> StatusCode {
         let request = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{}", path.replace("{id}", "0")))
+            .uri(format!(
+                "/api/v1{}",
+                path.replace("{id}", "0").replace("{name}", "0")
+            ))
             .header("authorization", format!("Bearer {token}"))
             .body(String::new());
         api.call(request.unwrap()).await.unwrap().status()

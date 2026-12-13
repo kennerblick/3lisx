@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Acme;
 
@@ -164,28 +164,35 @@ impl Check {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
+    /// Only needed to change the site with the API.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub hosts: Vec<String>,
     /// Names of the listeners that serve this site.
     pub listeners: Vec<String>,
     /// Required when any listener is `https`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<String>,
     #[serde(default, rename = "route")]
     pub routes: Vec<Route>,
 }
 
 /// Exactly one of `upstream`, `root` and `redirect` must be set.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Route {
     /// Path prefix, matched on segment boundaries.
     pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
     /// Directory with static files. The whole requested path is appended to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
     /// Absolute `http(s)://` URL. `{host}` and `{uri}` stand for the requested
     /// host and the requested path with query.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect: Option<String>,
 }

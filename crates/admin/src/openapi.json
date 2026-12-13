@@ -59,13 +59,7 @@
         "responses": {
           "200": {
             "description": "The configuration.",
-            "headers": {
-              "ETag": {
-                "description": "Version of the configuration in quotes, needed to change it.",
-                "required": true,
-                "schema": { "type": "string" }
-              }
-            },
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
             "content": { "application/toml": { "schema": { "type": "string" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
@@ -186,6 +180,101 @@
         }
       }
     },
+    "/sites": {
+      "get": {
+        "operationId": "listSites",
+        "summary": "All sites of the active configuration",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The sites in the order of the file, also those without a name.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Site" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/sites/{name}": {
+      "parameters": [{ "$ref": "#/components/parameters/Site" }],
+      "get": {
+        "operationId": "getSite",
+        "summary": "One site of the active configuration",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The site.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Site" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NoSite" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "put": {
+        "operationId": "putSite",
+        "summary": "Replace a site or add it",
+        "description": "Creates a new configuration with this site, checks and activates it. Comments and all other parts of the file stay as they are.",
+        "security": [{ "token": ["operator"] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Base" },
+          { "$ref": "#/components/parameters/Comment" }
+        ],
+        "requestBody": {
+          "description": "The complete site. Its name may be missing.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/Site" } }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Activated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/FileEdited" },
+          "412": { "$ref": "#/components/responses/OtherBase" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/Refused" },
+          "428": { "$ref": "#/components/responses/BaseMissing" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSite",
+        "summary": "Remove a site",
+        "description": "Creates a new configuration without this site, checks and activates it.",
+        "security": [{ "token": ["operator"] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Base" },
+          { "$ref": "#/components/parameters/Comment" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Activated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NoSite" },
+          "409": { "$ref": "#/components/responses/FileEdited" },
+          "412": { "$ref": "#/components/responses/OtherBase" },
+          "422": { "$ref": "#/components/responses/Refused" },
+          "428": { "$ref": "#/components/responses/BaseMissing" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/audit": {
       "get": {
         "operationId": "listAuditLog",
@@ -227,7 +316,21 @@
         "description": "Created with `3lisx token create <name> <role> <days>`."
       }
     },
+    "headers": {
+      "Version": {
+        "description": "Version of the configuration in quotes, needed to change it.",
+        "required": true,
+        "schema": { "type": "string" }
+      }
+    },
     "parameters": {
+      "Site": {
+        "name": "name",
+        "in": "path",
+        "required": true,
+        "description": "Name of the site in the configuration.",
+        "schema": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" }
+      },
       "Version": {
         "name": "id",
         "in": "path",
@@ -277,6 +380,10 @@
       },
       "NoVersion": {
         "description": "There is no such version, or several begin like this.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "NoSite": {
+        "description": "There is no site with this name.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "FileEdited": {
@@ -346,6 +453,29 @@
           "version": { "type": "string", "description": "SHA-256 hash of the configuration." },
           "user": { "type": "string", "description": "Name of the token. Empty if the file was changed." },
           "comment": { "type": "string" }
+        }
+      },
+      "Site": {
+        "type": "object",
+        "description": "The same as a [[site]] in the configuration file.",
+        "required": ["hosts", "listeners", "route"],
+        "properties": {
+          "name": { "type": "string", "description": "Needed to address the site here." },
+          "hosts": { "type": "array", "items": { "type": "string" } },
+          "listeners": { "type": "array", "items": { "type": "string" } },
+          "certificate": { "type": "string", "description": "Required if a listener uses HTTPS." },
+          "route": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "description": "Exactly one of upstream, root and redirect must be set.",
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "description": "Beginning of the path, whole segments." },
+          "upstream": { "type": "string" },
+          "root": { "type": "string", "description": "Directory with static files." },
+          "redirect": { "type": "string", "description": "May contain `{host}` and `{uri}`." }
         }
       },
       "AuditEntry": {

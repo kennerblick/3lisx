@@ -1,3 +1,5 @@
+mod sites;
+
 use std::sync::Arc;
 
 use axum::{
@@ -46,7 +48,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 8] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 10] {
     [
         ("/openapi.json", get(description)),
         ("/status", get(status)),
@@ -55,6 +57,11 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 8] {
         ("/config/versions", get(versions)),
         ("/config/versions/{id}", get(version)),
         ("/config/versions/{id}/activate", post(activate_version)),
+        ("/sites", get(sites::list)),
+        (
+            "/sites/{name}",
+            get(sites::show).put(sites::put).delete(sites::delete),
+        ),
         ("/audit", get(audit)),
     ]
 }

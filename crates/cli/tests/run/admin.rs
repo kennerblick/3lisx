@@ -248,6 +248,62 @@ fn audit_log_shows_changes_and_refusals() {
 }
 
 #[test]
+fn single_sites_are_changed() {
+    let management = Management::start("admin-sites");
+    let access = &management.access("operator");
+    let (base, text) = management.active(access);
+    let text = format!(
+        "{text}\n[[listener]]\nname = \"plain\"\naddress = \"127.0.0.1:{}\"\nprotocol = \"http\"\n",
+        free_port()
+    );
+    let answer = management.ask("PUT", "/config", &[access, &base], &text);
+    assert_eq!(answer.status, 200);
+    let (base, _) = management.active(access);
+    let put = |base: &str, path: &str, site: &Value| {
+        management.ask("PUT", path, &[access, base], &site.to_string())
+    };
+    let json = |path: &str| -> Value {
+        let answer = management.ask("GET", path, &[access], "");
+        assert!(answer.headers.contains("etag: "));
+        serde_json::from_str(&answer.body).unwrap()
+    };
+    let mut site = serde_json::json!({
+        "hosts": ["new.example"],
+        "listeners": ["plain"],
+        "route": [{ "path": "/", "upstream": "back" }],
+    });
+
+    let other_name = serde_json::json!({ "name": "other", "hosts": [], "listeners": [] });
+    for wrong in [
+        &other_name,
+        &Value::Null,
+        &serde_json::json!({ "host": "a" }),
+    ] {
+        assert_eq!(put(&base, "/sites/new", wrong).status, 400);
+    }
+    assert_eq!(put("X-Nothing: 1", "/sites/new", &site).status, 428);
+    assert_eq!(put("If-Match: \"0\"", "/sites/new", &site).status, 412);
+    assert_eq!(put(&base, "/sites/a%20b", &site).status, 422);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), text);
+
+    assert_eq!(put(&base, "/sites/new?comment=first", &site).status, 200);
+    site["name"] = "new".into();
+    assert_eq!(json("/sites/new"), site);
+    assert_eq!(json("/sites").as_array().unwrap().len(), 3);
+
+    let remove = |base: &str, path| management.ask("DELETE", path, &[access, base], "").status;
+    let (base, with_site) = management.active(access);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), with_site);
+    assert_eq!(remove(&base, "/sites/old"), 404);
+    assert_eq!(remove("If-Match: \"0\"", "/sites/new"), 412);
+    assert_eq!(remove(&base, "/sites/new"), 200);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), text);
+    for path in ["/sites/new", "/sites/%FF"] {
+        assert_eq!(management.ask("GET", path, &[access], "").status, 404);
+    }
+}
+
+#[test]
 fn edits_that_are_not_active_are_not_overwritten() {
     let management = Management::start("admin-edits");
     let access = &management.access("operator");

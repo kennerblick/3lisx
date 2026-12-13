@@ -57,6 +57,28 @@ in the meantime, the answer is 412 and nothing changes: read the configuration a
 repeat your change. The answer 409 means that somebody has edited the file on the server
 without activating it.
 
+## Change a single site
+
+Sites with a `name` in the configuration can be read and changed on their own, as JSON with
+the same names as in the file:
+
+```toml
+[[site]]
+name = "shop"
+hosts = ["shop.example.com"]
+```
+
+```console
+api --dump-header headers $URL/sites/shop > shop.json
+BASE=$(grep -i '^etag:' headers | cut -d' ' -f2 | tr -d '\r')
+jq '.hosts += ["www.shop.example.com"]' shop.json |
+  api --request PUT --header "If-Match: $BASE" --data-binary @- $URL/sites/shop
+```
+
+`PUT` replaces the whole site, or adds it if the name is new. `DELETE` removes it. Both
+create a new version of the configuration, with the same checks. The rest of the file stays
+as it is, including comments. `GET /sites` also lists sites without a name.
+
 ## Return to an earlier version
 
 ```console

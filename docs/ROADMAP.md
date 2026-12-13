@@ -25,17 +25,23 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: editing of single sites
+## Next task: the rest of the command line
 
-**Goal.** Programs and the GUI can change one site without sending the whole configuration.
+**Goal.** Everything that the API can do with the configuration also works on the command
+line of the server, without a token.
 
-**Modules.** `crates/config`, `crates/admin`, `docs`.
+**Modules.** `crates/cli`, `docs`.
 
-**Open decision.** Sites have no name yet, so nothing can address them. The configuration
-schema needs a `name` for sites, and a rule for files without it. This becomes an
-architecture decision before the implementation begins.
+**Implementation.**
 
-After that, M3 still needs the rest of the command line.
+1. Return to an earlier version with one command, with a comment for the history.
+2. Show the differences between a file or version and the active configuration.
+3. A description of all commands in `docs`.
+
+**Tests.** Each command with success, mistake and a server that does not run.
+
+**Finished when** these tests pass in CI. Users with passwords, also part of M3, follow with
+the login of the GUI in M4.
 
 ## Documents that follow with their feature
 
