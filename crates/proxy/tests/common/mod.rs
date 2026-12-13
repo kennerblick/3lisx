@@ -27,7 +27,7 @@ pub const BIG: usize = 20 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A backend that describes each request in its response. Dropping it closes its
-/// address, but lets running requests finish.
+/// address and all connections at once.
 pub struct Backend {
     pub address: SocketAddr,
     pub requests: Arc<AtomicUsize>,
@@ -46,13 +46,15 @@ impl Backend {
         let counter = requests.clone();
         let mut task = JoinSet::new();
         task.spawn(async move {
+            let mut connections = JoinSet::new();
             while let Ok((stream, _)) = socket.accept().await {
                 let counter = counter.clone();
                 let service = service_fn(move |request| {
                     counter.fetch_add(1, Ordering::SeqCst);
                     answer(request)
                 });
-                tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+                connections
+                    .spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
             }
         });
         Self {

@@ -144,8 +144,9 @@ async fn server_fails_and_returns_under_load() {
         sent += result.0;
         failed += result.1;
     }
-    // Only requests that were on their way to the server when it failed.
-    assert!(failed <= CLIENTS, "{failed} of {sent} requests failed");
+    // Requests that were on their way when the server failed. A client can be hit
+    // twice, because the proxy may not have noticed yet that a connection ended.
+    assert!(failed <= 2 * CLIENTS, "{failed} of {sent} requests failed");
     let received = steady.requests() + returned.requests() + before.load(Ordering::SeqCst);
     assert!(
         (sent - failed..=sent).contains(&received),
