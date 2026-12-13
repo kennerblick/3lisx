@@ -1,6 +1,6 @@
 use std::{
     fs, io,
-    io::Seek,
+    io::{Read, Seek},
     ops::Range,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -13,20 +13,32 @@ use tokio::{
 };
 
 const CHUNK: usize = 64 * 1024;
+/// Stays in memory until the client accepts it, so it must not be large.
+const SMALL: u64 = 8 * 1024;
 
 /// A part of a file, read while it is sent.
 pub struct FileBody {
+    /// Already read, but not sent yet. Empty for large parts.
+    beginning: Bytes,
     file: File,
+    /// Without the beginning.
     remaining: u64,
     buffer: Vec<u8>,
 }
 
 impl FileBody {
+    /// Reads small parts at once. May block.
     pub fn new(mut file: fs::File, part: Range<u64>) -> io::Result<Self> {
         file.seek(io::SeekFrom::Start(part.start))?;
+        let size = part.end - part.start;
+        let mut beginning = Vec::new();
+        if size <= SMALL {
+            (&mut file).take(size).read_to_end(&mut beginning)?;
+        }
         Ok(Self {
+            remaining: size - beginning.len() as u64,
+            beginning: beginning.into(),
             file: File::from_std(file),
-            remaining: part.end - part.start,
             buffer: Vec::new(),
         })
     }
@@ -40,6 +52,10 @@ impl Body for FileBody {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<io::Result<Frame<Bytes>>>> {
+        if !self.beginning.is_empty() {
+            let beginning = std::mem::take(&mut self.beginning);
+            return Poll::Ready(Some(Ok(Frame::data(beginning))));
+        }
         if self.remaining == 0 {
             return Poll::Ready(None);
         }
@@ -61,10 +77,10 @@ impl Body for FileBody {
     }
 
     fn is_end_stream(&self) -> bool {
-        self.remaining == 0
+        self.beginning.is_empty() && self.remaining == 0
     }
 
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.remaining)
+        SizeHint::with_exact(self.beginning.len() as u64 + self.remaining)
     }
 }
