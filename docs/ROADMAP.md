@@ -25,21 +25,21 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: WebSocket
+## Next task: run as a service
 
-**Goal.** Applications that use WebSocket work behind 3lisx.
+**Goal.** 3lisx can be installed on a server and runs there without root rights.
 
-**Modules.** `crates/proxy`.
+**Modules.** `packaging/`, `crates/cli`, documentation.
 
 **Implementation.**
 
-1. Pass on the request to switch to WebSocket over HTTP/1.1, and only that one.
-2. Connect both sides only after the backend has agreed. Until then, nothing the client
-   sends may reach the backend unchecked (CVE-2019-17567 in Apache).
-3. Limits for silent connections, and an orderly end on shutdown and reload.
+1. A systemd unit with its own user, only the right to open ports below 1024, and as little
+   access to the system as possible.
+2. A container image without a shell, for a user other than root.
+3. `INSTALLATION.md` with installation, update and removal.
 
-**Tests.** Messages in both directions, a backend that refuses, other protocols, silent
-connections, shutdown.
+**Tests.** Start, reload and stop in both environments, files that must not be accessible,
+image scan.
 
 **Finished when** these tests pass in CI.
 

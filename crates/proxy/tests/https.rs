@@ -16,7 +16,7 @@ use tokio::{io::AsyncWriteExt, process::Command};
 #[tokio::test(flavor = "multi_thread")]
 async fn both_http_versions_reach_the_backend() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
 
     for (option, version) in [("--http1.1", "HTTP/1.1 200"), ("--http2", "HTTP/2 200")] {
         let options = [option, "--data", "hello"];
@@ -31,7 +31,7 @@ async fn both_http_versions_reach_the_backend() {
 #[tokio::test(flavor = "multi_thread")]
 async fn certificate_follows_the_server_name() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
 
     for host in ["a.example", "b.example"] {
         assert!(https.curl(host, host, &[]).await.0, "{host}");
@@ -48,7 +48,7 @@ async fn certificate_follows_the_server_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn host_must_match_the_server_name() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
 
     for option in ["--http1.1", "--http2"] {
         let options = [option, "--header", "Host: b.example"];
@@ -61,7 +61,7 @@ async fn host_must_match_the_server_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn activation_loads_renewed_certificates() {
     let backend = Backend::start().await;
-    let mut https = Https::start(&backend, Limits::default());
+    let mut https = Https::start(backend.address, Limits::default());
 
     create_certificate(&https.directory, "a.example");
     assert!(!https.curl("a.example", "a.example", &[]).await.0);
@@ -72,7 +72,7 @@ async fn activation_loads_renewed_certificates() {
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_do_not_survive_a_change_of_protocol() {
     let backend = Backend::start().await;
-    let mut https = Https::start(&backend, Limits::default());
+    let mut https = Https::start(backend.address, Limits::default());
     let address = https.proxy.addresses[0];
     let plain = https
         .config
@@ -113,7 +113,7 @@ async fn openssl(https: &Https, host: &str, session: &str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn session_of_one_site_is_worthless_for_another() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
 
     let first = openssl(&https, "a.example", "-sess_out").await;
     assert!(first.contains("New, TLSv1.3"), "{first}");

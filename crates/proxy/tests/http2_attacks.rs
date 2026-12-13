@@ -31,7 +31,7 @@ async fn assert_works(https: &Https) {
 /// many of them reached the backend before the server closed the connection.
 async fn requests_before_the_end(what_ends_a_request: impl Fn(u32) -> Vec<u8>) -> usize {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
     let (mut sender, mut receiver) = connect(&https, &[]).await;
     let request = get("/silent");
     let mut attack = Vec::new();
@@ -75,7 +75,7 @@ async fn provoked_resets_end_the_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn endless_header_ends_the_connection() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
     let (mut sender, _receiver) = connect(&https, &[]).await;
     assert!(sender.send(&frame(HEADERS, END_STREAM, 1, &get("/"))).await);
 
@@ -94,7 +94,7 @@ async fn endless_header_ends_the_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn compression_bomb_is_refused() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
     let (mut sender, mut receiver) = connect(&https, &[]).await;
     let mut block = get("/");
     let mut stored = fields(&[("x", &"x".repeat(4000))]);
@@ -117,7 +117,7 @@ async fn client_that_never_accepts_data_is_disconnected() {
         idle: Duration::from_millis(500),
         ..Limits::default()
     };
-    let https = Https::start(&backend, limits);
+    let https = Https::start(backend.address, limits);
     let no_window = [0, 4, 0, 0, 0, 0];
     let (mut sender, mut receiver) = connect(&https, &no_window).await;
     sender.send(&frame(HEADERS, COMPLETE, 1, &get("/"))).await;
@@ -138,7 +138,7 @@ async fn client_that_never_accepts_data_is_disconnected() {
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_that_would_split_never_reach_the_backend() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
     let smuggled = "x\r\n\r\nGET /smuggled HTTP/1.1\r\nhost: a.example\r\n\r\n";
     let in_method = format!("GET / HTTP/1.1\r\nx: {smuggled}");
     let in_path = format!("/ HTTP/1.1\r\nx: {smuggled}");
@@ -184,7 +184,7 @@ async fn requests_that_would_split_never_reach_the_backend() {
 #[tokio::test(flavor = "multi_thread")]
 async fn strange_frames_do_no_harm() {
     let backend = Backend::start().await;
-    let https = Https::start(&backend, Limits::default());
+    let https = Https::start(backend.address, Limits::default());
     let request = |stream| frame(HEADERS, END_HEADERS, stream, &get("/"));
     let reset = |stream| frame(RST_STREAM, 0, stream, &CANCEL);
     let long_method = "G".repeat(15_000);

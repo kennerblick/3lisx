@@ -1,13 +1,15 @@
-use std::{net::SocketAddr, pin::pin, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    pin::{Pin, pin},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use hyper::{
     server::conn::{http1, http2},
     service::service_fn,
 };
-use hyper_util::{
-    rt::{TokioExecutor, TokioIo, TokioTimer},
-    server::graceful::GracefulConnection,
-};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
@@ -19,6 +21,7 @@ use crate::{
     endpoint::Current,
     handler::{Origin, handle},
     limits::Limits,
+    websocket::Tunnel,
 };
 
 const GOODBYE: Duration = Duration::from_secs(5);
@@ -47,7 +50,7 @@ impl Connection {
         }
     }
 
-    async fn serve_http1<S>(self, stream: S, server_name: Option<String>)
+    async fn serve_http1<S>(mut self, stream: S, server_name: Option<String>)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -61,11 +64,16 @@ impl Connection {
             .header_read_timeout(self.limits.request_header)
             .max_header_size(self.limits.header_bytes)
             .max_buf_size(2 * self.limits.header_bytes)
-            .serve_connection(TokioIo::new(stream), service);
-        self.drive(connection, &origin.activity).await;
+            .serve_connection(TokioIo::new(stream), service)
+            .with_upgrades();
+        self.drive(connection, |c| c.graceful_shutdown(), &origin.activity)
+            .await;
+        if let Some(tunnel) = origin.take_tunnel() {
+            self.serve_websocket(tunnel).await;
+        }
     }
 
-    async fn serve_http2<S>(self, stream: S, server_name: Option<String>)
+    async fn serve_http2<S>(mut self, stream: S, server_name: Option<String>)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -80,7 +88,19 @@ impl Connection {
             .max_header_list_size(header_bytes)
             .max_concurrent_streams(self.limits.streams_per_connection)
             .serve_connection(TokioIo::new(stream), service);
-        self.drive(connection, &origin.activity).await;
+        self.drive(connection, |c| c.graceful_shutdown(), &origin.activity)
+            .await;
+    }
+
+    /// Has no natural end to wait for, so it ends at once when the address is
+    /// closed. Clients connect again.
+    async fn serve_websocket(&mut self, tunnel: Tunnel) {
+        let activity = Activity::new(None);
+        tokio::select! {
+            () = tunnel.run(&activity) => {}
+            () = activity.stalled(self.limits.websocket_idle) => {}
+            () = self.current.closed() => {}
+        }
     }
 
     fn origin(&self, server_name: Option<String>) -> Arc<Origin> {
@@ -89,18 +109,24 @@ impl Connection {
             client: self.client.ip(),
             server_name,
             activity: Activity::new(None),
+            tunnel: Mutex::default(),
         })
     }
 
     /// Runs the connection until it ends, stalls or its address is closed.
-    async fn drive(mut self, connection: impl GracefulConnection, activity: &Activity) {
+    async fn drive<C: Future>(
+        &mut self,
+        connection: C,
+        graceful_shutdown: impl FnOnce(Pin<&mut C>),
+        activity: &Activity,
+    ) {
         let mut connection = pin!(connection);
         let closing = tokio::select! {
             _ = connection.as_mut() => return,
             () = activity.stalled(self.limits.idle) => false,
             () = self.current.closed() => true,
         };
-        connection.as_mut().graceful_shutdown();
+        graceful_shutdown(connection.as_mut());
         let patience = if closing {
             self.limits.shutdown
         } else {

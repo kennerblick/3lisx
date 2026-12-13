@@ -15,6 +15,7 @@ review by a person, and 3lisx has never been examined by outsiders.
 | --- | --- | --- | --- |
 | Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs`, `files.rs` |
 | Leaving the directory through links | | Status 404 | `files.rs` |
+| WebSocket connection without the agreement of the backend | CVE-2019-17567 | Nothing is passed on | `websocket.rs` |
 | Many parts of a file at once | CVE-2011-3192 | Answered with the whole file | `files/conditions.rs` |
 | Making the proxy contact another server | CVE-2021-40438, CVE-2021-44224 | Goes to the configured backend or is refused | `forwarding.rs` |
 | A second request hidden in the first | CVE-2021-33193, CVE-2022-22720, CVE-2023-25690 | Refused, the backend sees nothing | `smuggling.rs`, `http2_attacks.rs` |

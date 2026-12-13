@@ -17,12 +17,12 @@ httpdate = "1"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1"] }
 mime_guess = { version = "2", default-features = false }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "server-graceful", "tokio"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6"
 time = { version = "0.3", features = ["formatting"] }
-tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false }
 
 [dev-dependencies]

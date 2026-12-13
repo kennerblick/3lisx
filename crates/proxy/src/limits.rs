@@ -18,6 +18,8 @@ pub struct Limits {
     pub backend_pause: Duration,
     /// Longest time without any progress on a connection.
     pub idle: Duration,
+    /// The same for a WebSocket connection.
+    pub websocket_idle: Duration,
     /// Time for running requests to finish after a stop signal.
     pub shutdown: Duration,
 }
@@ -35,6 +37,7 @@ impl Default for Limits {
             backend_check: Duration::from_secs(5),
             backend_pause: Duration::from_secs(10),
             idle: Duration::from_secs(75),
+            websocket_idle: Duration::from_secs(600),
             shutdown: Duration::from_secs(30),
         }
     }
