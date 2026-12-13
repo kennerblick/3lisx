@@ -75,24 +75,18 @@ an occupied port. The old configuration then stays in force. The log contains th
 sudo 3lisx history
 ```
 
-Save the wanted version under another name, compare and check it:
+Compare the wanted version with the current file, then return to it:
 
 ```console
-sudo 3lisx history 1a2b3c4d5e6f > old.toml
-sudo diff old.toml /etc/3lisx/config.toml
-sudo install --mode 644 old.toml /etc/3lisx/old.toml
-sudo -u elisx 3lisx check /etc/3lisx/old.toml
+sudo 3lisx history 1a2b3c4d5e6f | sudo diff - /etc/3lisx/config.toml
+sudo 3lisx rollback /etc/3lisx/config.toml 1a2b3c4d5e6f "new backend is too slow"
 ```
 
-Then activate it:
+The version is checked like any other configuration. If it is refused, nothing changes. The
+command also refuses if the file contains changes that were never activated, because they
+are not in the history. Certificates are not part of it either, only their paths.
 
-```console
-sudo mv /etc/3lisx/old.toml /etc/3lisx/config.toml
-sudo systemctl reload 3lisx
-```
-
-This replaces the current file. Changes in it that were never activated are not in the
-history. Certificates are not part of it either, only their paths.
+All commands are listed in [`COMMANDS.md`](COMMANDS.md).
 
 ### Management API
 

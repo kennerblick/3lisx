@@ -6,10 +6,10 @@ use serde_json::{Value, json};
 
 /// An error as described in RFC 9457.
 pub struct Problem {
-    status: StatusCode,
+    pub status: StatusCode,
     pub detail: String,
     /// Mistakes in a configuration.
-    problems: Option<Value>,
+    pub problems: Option<Value>,
 }
 
 impl Problem {

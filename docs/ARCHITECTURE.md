@@ -41,7 +41,7 @@ Both processes come from the same executable.
 | Area | Location | Status |
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
-| Command line | `crates/cli` | `check`, `run`, `status`, `reload`, `history`, `admin` and `token` exist |
+| Command line | `crates/cli` | exists, see [`COMMANDS.md`](COMMANDS.md) |
 | TLS policy and certificate checks | `crates/tls` | exists |
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
@@ -336,7 +336,9 @@ active, and for changes with the API also who activated it and why. Nothing is d
 - `3lisx history` lists the activations, `3lisx history <version>` prints a version. The
   beginning of its name is enough. A file that no longer fits its name is refused.
 - Rolling back means activating an older version like any other change, with the same
-  checks. [`INSTALLATION.md`](INSTALLATION.md#return-to-an-older-configuration) shows how.
+  checks, with `3lisx rollback` or the API. Both go the way of
+  [ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file) and lock the directory
+  of the file meanwhile, so they cannot disturb each other.
 - The directory is `versions` below `STATE_DIRECTORY`, which systemd sets, otherwise
   below `/var/lib/3lisx`.
 
