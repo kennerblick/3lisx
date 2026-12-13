@@ -128,7 +128,7 @@ If a program shows a warning instead, compare the fingerprint with the one in
 key with mode 600, then restart the service.
 
 `sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
-access of one at once.
+access of one at once. With the role `administrator`, `GET /audit` shows who changed what.
 
 ### Update
 

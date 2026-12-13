@@ -44,6 +44,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Static files | Attempts to leave the directory, links, hidden files, parts, large files under load | now |
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
+| Audit log and history in the API | Entries after known actions, return to an older version | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
 | History | Return to an older version, changed files, no place to write | now |

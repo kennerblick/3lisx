@@ -8,6 +8,7 @@ use std::{
 
 use aws_lc_rs::digest::{SHA256, digest};
 use elisx_config::replace_file;
+use serde_json::{Value, json};
 
 use crate::service::now;
 
@@ -24,6 +25,16 @@ pub struct History {
 struct Activation {
     time: String,
     version: String,
+    origin: Origin,
+}
+
+/// Who activated a configuration and why, as far as it is known.
+#[derive(Default)]
+pub struct Origin {
+    /// Without spaces.
+    pub user: String,
+    /// One line.
+    pub comment: String,
 }
 
 /// Lists all activations, or prints one version.
@@ -55,24 +66,41 @@ impl History {
     }
 
     /// Records that this configuration is active now, unless it was already.
-    pub fn record(&self, text: &str) -> Result<(), String> {
+    pub fn record(&self, text: &str, origin: &Origin) -> Result<(), String> {
         let version = version_of(text);
         let activations = self.activations()?;
         if activations.last().is_some_and(|a| a.version == version) {
             return Ok(());
         }
         self.keep(&version, text)
-            .and_then(|()| self.append(&version))
+            .and_then(|()| self.append(&version, origin))
             .map_err(|e| format!("cannot write to {:?}: {e}", self.directory))
     }
 
     fn list(&self) -> Result<String, String> {
         let activations = self.activations()?;
-        let line = |a: &Activation| format!("{}  {:.SHORT$}\n", a.time, a.version);
+        let line = |a: &Activation| {
+            let Origin { user, comment } = &a.origin;
+            let line = format!("{}  {:.SHORT$}  {user}  {comment}", a.time, a.version);
+            format!("{}\n", line.trim_end())
+        };
         Ok(activations.iter().map(line).collect())
     }
 
-    fn read(&self, start: &str) -> Result<String, String> {
+    pub fn to_json(&self) -> Result<Value, String> {
+        let describe = |a: &Activation| {
+            json!({
+                "time": a.time,
+                "version": a.version,
+                "user": a.origin.user,
+                "comment": a.origin.comment,
+            })
+        };
+        Ok(self.activations()?.iter().map(describe).collect())
+    }
+
+    /// The version that begins like this.
+    pub fn read(&self, start: &str) -> Result<String, String> {
         let mut versions: Vec<String> =
             self.activations()?.into_iter().map(|a| a.version).collect();
         versions.retain(|version| version.starts_with(start));
@@ -98,10 +126,14 @@ impl History {
             result => result.map_err(|e| format!("cannot read {path:?}: {e}"))?,
         };
         let parse = |line: &str| {
-            let (time, version) = line.split_once(' ')?;
+            let mut parts = line.splitn(4, ' ').map(String::from);
             Some(Activation {
-                time: time.into(),
-                version: version.into(),
+                time: parts.next()?,
+                version: parts.next()?,
+                origin: Origin {
+                    user: parts.next().unwrap_or_default(),
+                    comment: parts.next().unwrap_or_default(),
+                },
             })
         };
         Ok(text.lines().filter_map(parse).collect())
@@ -116,13 +148,15 @@ impl History {
         replace_file(&path, text.as_bytes(), 0o400)
     }
 
-    fn append(&self, version: &str) -> io::Result<()> {
+    fn append(&self, version: &str, origin: &Origin) -> io::Result<()> {
         let now = now().map_err(io::Error::other)?;
         let mut file = private_file()
             .append(true)
             .create(true)
             .open(self.activations_file())?;
-        file.write_all(format!("{now} {version}\n").as_bytes())?;
+        let Origin { user, comment } = origin;
+        let line = format!("{now} {version} {user} {comment}");
+        file.write_all(format!("{}\n", line.trim_end()).as_bytes())?;
         file.sync_all()?;
         // Only Unix can write the change of a directory to disk.
         if cfg!(unix) {

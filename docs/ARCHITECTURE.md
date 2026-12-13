@@ -331,7 +331,7 @@ Details of the switch:
 
 Every activated configuration is kept in `/var/lib/3lisx/versions`, as a read-only file
 named after its SHA-256 hash. The file `activations` lists when which version became
-active. Nothing is deleted automatically.
+active, and for changes with the API also who activated it and why. Nothing is deleted automatically.
 
 - `3lisx history` lists the activations, `3lisx history <version>` prints a version. The
   beginning of its name is enough. A file that no longer fits its name is refused.
@@ -339,8 +339,6 @@ active. Nothing is deleted automatically.
   checks. [`INSTALLATION.md`](INSTALLATION.md#return-to-an-older-configuration) shows how.
 - The directory is `versions` below `STATE_DIRECTORY`, which systemd sets, otherwise
   below `/var/lib/3lisx`.
-
-Planned with the API in M3: user and comment of an activation.
 
 Certificates are referenced by path and are not part of a version. A rollback
 therefore does not restore an old certificate.
@@ -355,12 +353,14 @@ for 3lisx itself and may change with any version.
 | --- | --- |
 | `GET /status` | Version, start, hash of the active configuration |
 | `GET /config` | Active configuration, its quoted hash in `ETag` |
+| `GET /versions`, `GET /versions/{hash}` | History, one version. The beginning of a hash is enough |
 | `POST /check` | Check the configuration in the body, change nothing |
 | `POST /reload` | Activate the changed configuration file |
 | `PUT /config` | Activate the configuration in the body |
 
 - `PUT /config` needs `If-Match` with the quoted hash of the configuration it is based on.
   If another one has become active, the answer is 412 and nothing changes.
+- The headers `3lisx-user` and `3lisx-comment` of `PUT /config` go into the history.
 - `PUT /config` does not change the configuration file. That is up to the caller, see
   [ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file). Until then, a
   restart or reload returns to the file.
@@ -383,8 +383,8 @@ with the implementation. The GUI uses only this public API.
 address = "127.0.0.1:9443"
 ```
 
-`GET /status`, `GET /config`, `POST /config/check`, `PUT /config` and access with tokens
-exist, the rest of this section is planned.
+Status, configuration, versions, the audit log and access with tokens exist, the rest of
+this section is planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
   the address needs a restart of the management process.
@@ -393,7 +393,13 @@ exist, the rest of this section is planned.
 - `PUT /config` is refused with 409 if somebody has edited the configuration file without
   activating it. No edit is lost that way.
 - At most 64 connections, 60 seconds each, 1 MiB per request.
-- Activations and refusals are logged with the name of the token.
+- Activations accept `?comment=`, one line of up to 200 characters. Returning to an older
+  version needs `If-Match` with the active one, like any other change.
+- The audit log contains every activation, every attempt, every request that a role does not
+  allow, and the creation and deletion of tokens. `GET /audit` returns the newest 100
+  entries, `?before=<id>` the ones before. Nothing is deleted automatically.
+- Requests without a valid token are not in the audit log, because anyone could fill the
+  disk with them.
 
 | Method and path | Purpose | Minimum role |
 | --- | --- | --- |

@@ -16,7 +16,7 @@ use crate::{
     api::{App, routes},
     certificate::{fingerprint, load_or_create},
     config_file::ConfigFile,
-    tokens::Tokens,
+    database::Database,
 };
 
 const CONNECTIONS: usize = 64;
@@ -33,7 +33,7 @@ pub async fn serve(
     stop: impl Future<Output = ()>,
 ) -> Result<(), String> {
     let app = App {
-        tokens: Arc::new(Tokens::open(state)?),
+        database: Arc::new(Database::open(state)?),
         file: Arc::new(ConfigFile::new(config.into())),
     };
     let certificate = load_or_create(state)?;

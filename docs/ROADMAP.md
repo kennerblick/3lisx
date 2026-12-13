@@ -25,23 +25,24 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: audit log and history in the API
+## Next task: OpenAPI document
 
-**Goal.** It is visible who changed what and when, and the API can return to an older
-configuration.
+**Goal.** Other people can write programs for the API without reading its source.
 
-**Modules.** `crates/admin`, `crates/cli`.
+**Modules.** `crates/admin`, `docs`.
 
 **Implementation.**
 
-1. Record every change and every refused access with time, token and result in the database.
-2. `GET /audit` for administrators.
-3. `GET /config/versions`, `GET /config/versions/{id}` and
-   `POST /config/versions/{id}/activate`, with user and comment of an activation.
+1. An OpenAPI document with all paths, roles, answers and errors that exist.
+2. `GET /api/v1/openapi.json` returns it.
+3. `docs/API.md` explains the first steps with examples.
 
-**Tests.** Entries after known actions, roles, return to an older version.
+**Tests.** The document is valid, and contains exactly the paths that the API answers.
 
 **Finished when** these tests pass in CI.
+
+After that, M3 still needs editing of single sites, which changes the configuration schema,
+the management process in a container, and the rest of the command line.
 
 ## Documents that follow with their feature
 

@@ -24,7 +24,7 @@ fn history(server: &Running, args: &[&str]) -> Output {
 /// The short names of the versions, oldest first.
 fn versions(server: &Running) -> Vec<String> {
     let list = String::from_utf8(history(server, &[]).stdout).unwrap();
-    let version = |line: &str| line.split_whitespace().last().unwrap().to_owned();
+    let version = |line: &str| line.split_whitespace().nth(1).unwrap().to_owned();
     list.lines().map(version).collect()
 }
 

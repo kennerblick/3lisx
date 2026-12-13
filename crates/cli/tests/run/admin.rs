@@ -156,6 +156,94 @@ fn configuration_is_activated_and_written() {
 }
 
 #[test]
+fn older_version_is_activated_with_the_api() {
+    let management = Management::start("admin-history");
+    let access = &management.access("operator");
+    let (base, original) = management.active(access);
+    let first = base.split('"').nth(1).unwrap().to_owned();
+    let changed = original.replace("example.com", "example.org");
+    let path = "/config?comment=Umzug%20f%C3%BCr%20M%C3%BCller";
+    let answer = management.ask("PUT", path, &[access, &base], &changed);
+    assert_eq!(answer.status, 200);
+
+    let kept = management.ask("GET", &format!("/config/versions/{first}"), &[access], "");
+    assert_eq!((kept.status, kept.body.as_str()), (200, original.as_str()));
+    let back = format!("/config/versions/{}/activate", &first[..12]);
+    let activate = |base: &str| management.ask("POST", &back, &[access, base], "");
+    assert_eq!(activate(&base).status, 412);
+    let (base, _) = management.active(access);
+    assert_eq!(activate(&base).status, 200);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), original);
+
+    let versions = management.ask("GET", "/config/versions", &[access], "");
+    let versions: Value = serde_json::from_str(&versions.body).unwrap();
+    assert_eq!(versions.as_array().unwrap().len(), 3);
+    assert_eq!(versions[0]["user"], "");
+    assert_eq!(versions[1]["user"], "operator");
+    assert_eq!(versions[1]["comment"], "Umzug für Müller");
+    assert_eq!(versions[2]["version"], first.as_str());
+
+    for unknown in ["0000", "..%2Fconfig", "xyz"] {
+        let path = format!("/config/versions/{unknown}");
+        assert_eq!(management.ask("GET", &path, &[access], "").status, 404);
+    }
+}
+
+#[test]
+fn audit_log_shows_changes_and_refusals() {
+    let management = Management::start("admin-audit");
+    let operator = &management.access("operator");
+    let reader = &management.access("read-only");
+    let administrator = &management.access("administrator");
+    let (base, text) = management.active(operator);
+    let put = |access: &str, path: &str, text: &str| {
+        let answer = management.ask("PUT", path, &[access, &base], text);
+        answer.status
+    };
+    assert_eq!(put(operator, "/config?comment=a%0Ab", &text), 400);
+    assert_eq!(
+        put(
+            operator,
+            &format!("/config?comment={}", "a".repeat(201)),
+            &text
+        ),
+        400
+    );
+    assert_eq!(put(reader, "/config", &text), 403);
+    assert_eq!(put(operator, "/config", "nonsense"), 422);
+    assert_eq!(put(operator, "/config?comment=same", &text), 200);
+    assert_eq!(management.ask("GET", "/audit", &[operator], "").status, 403);
+    assert_eq!(management.ask("GET", "/audit", &[], "").status, 401);
+
+    let audit = |path: &str| -> Vec<Value> {
+        let answer = management.ask("GET", path, &[administrator], "");
+        assert_eq!(answer.status, 200);
+        serde_json::from_str(&answer.body).unwrap()
+    };
+    let entries = audit("/audit");
+    let found: Vec<_> = entries
+        .iter()
+        .map(|e| (e["who"].as_str(), e["action"].as_str(), e["done"].as_bool()))
+        .collect();
+    let entry = |who, action, done| (Some(who), Some(action), Some(done));
+    assert_eq!(
+        found,
+        [
+            entry("operator", "GET /audit", false),
+            entry("operator", "PUT /config", true),
+            entry("operator", "PUT /config", false),
+            entry("read-only", "PUT /config", false),
+            entry("command line", "create token administrator", true),
+            entry("command line", "create token read-only", true),
+            entry("command line", "create token operator", true),
+        ]
+    );
+    assert!(entries[1]["detail"].as_str().unwrap().ends_with(" same"));
+    let older = audit(&format!("/audit?before={}", entries[5]["id"]));
+    assert_eq!(older, entries[6..]);
+}
+
+#[test]
 fn edits_that_are_not_active_are_not_overwritten() {
     let management = Management::start("admin-edits");
     let access = &management.access("operator");

@@ -2,34 +2,44 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, FromRequestParts, State, rejection::StringRejection},
+    extract::{
+        DefaultBodyLimit, Path, Query, State,
+        rejection::{QueryRejection, StringRejection},
+    },
     http::{
-        HeaderMap, HeaderValue, StatusCode,
-        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MATCH},
-        request::Parts,
+        HeaderMap, HeaderValue, Request, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MATCH},
     },
     middleware::map_response,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use elisx_proxy::event;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
-    config_file::{ConfigFile, ask_core},
+    audit::Entry,
+    caller::Caller,
+    config_file::{Change, ConfigFile},
+    core,
+    database::Database,
     problem::Problem,
-    tokens::{Role, Token, Tokens},
+    tokens::Role,
 };
 
 const LARGEST_BODY: usize = 1024 * 1024;
+const LONGEST_COMMENT: usize = 200;
 const JSON: &str = "application/json";
 const TOML: &str = "application/toml";
 
 type Answer = Result<Response, Problem>;
 type Body = Result<String, StringRejection>;
+type Options<T> = Result<Query<T>, QueryRejection>;
 
 #[derive(Clone)]
 pub struct App {
-    pub tokens: Arc<Tokens>,
+    pub database: Arc<Database>,
     pub file: Arc<ConfigFile>,
 }
 
@@ -38,7 +48,11 @@ pub fn routes(app: App) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/config", get(config).put(activate))
-        .route("/config/check", post(check));
+        .route("/config/check", post(check))
+        .route("/config/versions", get(versions))
+        .route("/config/versions/{id}", get(version))
+        .route("/config/versions/{id}/activate", post(activate_version))
+        .route("/audit", get(audit));
     Router::new()
         .nest("/api/v1", api)
         .fallback(async || Problem::new(StatusCode::NOT_FOUND, "unknown path"))
@@ -52,43 +66,139 @@ pub fn routes(app: App) -> Router {
 
 async fn status(caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    let status = ask_core("GET", "/status", String::new(), None).await?;
-    Ok(answer(JSON, status))
+    Ok(answer(JSON, core::get("/status").await?))
 }
 
 async fn config(caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    let config = ask_core("GET", "/config", String::new(), None).await?;
-    Ok(answer(TOML, config))
+    Ok(answer(TOML, core::get("/config").await?))
 }
 
 async fn check(caller: Caller, body: Body) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    let result = ask_core("POST", "/check", text(body)?, None).await?;
+    let result = core::send(Request::post("/check"), text(body)?).await?;
     Ok(answer(JSON, result))
+}
+
+async fn versions(caller: Caller) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    Ok(answer(JSON, core::get("/versions").await?))
+}
+
+async fn version(caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    Ok(answer(TOML, kept(&id).await?))
 }
 
 async fn activate(
     State(app): State<App>,
     caller: Caller,
     headers: HeaderMap,
+    options: Options<Comment>,
     body: Body,
 ) -> Answer {
     caller.needs(Role::Operator)?;
-    let (text, base) = (text(body)?, headers.get(IF_MATCH).cloned());
-    // Goes on if the client leaves, otherwise file and server could differ.
-    let change = tokio::spawn(async move { app.file.activate(text, base).await });
-    let result = change.await.map_err(|e| Problem::internal(e.to_string()))?;
-    let outcome = match result {
-        Ok(_) => "configuration activated",
-        Err(_) => "configuration refused",
+    let text = text(body)?;
+    change(app, caller, &headers, options, text).await
+}
+
+async fn activate_version(
+    State(app): State<App>,
+    caller: Caller,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    options: Options<Comment>,
+) -> Answer {
+    caller.needs(Role::Operator)?;
+    let text = kept(&id).await?.into_body();
+    change(app, caller, &headers, options, text).await
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    #[serde(default)]
+    comment: String,
+}
+
+async fn change(
+    app: App,
+    caller: Caller,
+    headers: &HeaderMap,
+    options: Options<Comment>,
+    text: String,
+) -> Answer {
+    let bad = |message: &str| Problem::new(StatusCode::BAD_REQUEST, message);
+    let comment = query(options)?.comment;
+    if comment.chars().count() > LONGEST_COMMENT {
+        return Err(bad("the comment is longer than 200 characters"));
+    }
+    let change = Change {
+        text,
+        base: headers.get(IF_MATCH).cloned(),
+        user: HeaderValue::from_str(&caller.token.name).map_err(|_| bad("invalid name"))?,
+        comment: HeaderValue::from_bytes(comment.as_bytes())
+            .map_err(|_| bad("the comment must be one line"))?,
     };
-    event(outcome, format!("token {:?}", caller.0.name));
+    // Goes on if the client leaves, otherwise file and server could differ.
+    let change = tokio::spawn(async move {
+        let result = app.file.activate(change).await;
+        match &result {
+            Ok(response) => {
+                let active: Value = serde_json::from_str(response.body()).unwrap_or_default();
+                let version = active["configuration"].as_str().unwrap_or_default();
+                caller.record(true, &format!("{version} {comment}"));
+            }
+            Err(problem) => caller.record(false, &problem.detail),
+        }
+        result
+    });
+    let result = change.await.map_err(|e| Problem::internal(e.to_string()))?;
     Ok(answer(JSON, result?))
+}
+
+#[derive(Deserialize)]
+struct Page {
+    before: Option<i64>,
+}
+
+async fn audit(State(app): State<App>, caller: Caller, options: Options<Page>) -> Answer {
+    caller.needs(Role::Administrator)?;
+    let before = query(options)?.before;
+    let entries = app.database.entries(before).map_err(Problem::internal)?;
+    let entries: Vec<Value> = entries.iter().map(describe).collect();
+    let body = format!("{}\n", json!(entries));
+    Ok(([(CONTENT_TYPE, JSON)], body).into_response())
+}
+
+fn describe(entry: &Entry) -> Value {
+    let time = OffsetDateTime::from_unix_timestamp(entry.time).ok();
+    json!({
+        "id": entry.id,
+        "time": time.and_then(|time| time.format(&Rfc3339).ok()),
+        "who": entry.who,
+        "action": entry.action,
+        "done": entry.done,
+        "detail": entry.detail,
+    })
+}
+
+/// A version from the history. The beginning of its hash is enough.
+async fn kept(id: &str) -> Result<axum::http::Response<String>, Problem> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Problem::new(StatusCode::NOT_FOUND, "no such version"));
+    }
+    core::get(&format!("/versions/{id}")).await
 }
 
 fn text(body: Body) -> Result<String, Problem> {
     body.map_err(|e| Problem::new(e.status(), e.body_text()))
+}
+
+fn query<T>(options: Options<T>) -> Result<T, Problem> {
+    match options {
+        Ok(Query(options)) => Ok(options),
+        Err(e) => Err(Problem::new(e.status(), e.body_text())),
+    }
 }
 
 fn answer(kind: &'static str, from_core: axum::http::Response<String>) -> Response {
@@ -104,36 +214,4 @@ async fn forbid_storing(mut response: Response) -> Response {
     let never = HeaderValue::from_static("no-store");
     response.headers_mut().insert(CACHE_CONTROL, never);
     response
-}
-
-/// Whoever sent a valid token.
-struct Caller(Token);
-
-impl Caller {
-    fn needs(&self, role: Role) -> Result<(), Problem> {
-        if self.0.role >= role {
-            return Ok(());
-        }
-        let message = format!("this needs the role {role}");
-        Err(Problem::new(StatusCode::FORBIDDEN, message))
-    }
-}
-
-impl FromRequestParts<App> for Caller {
-    type Rejection = Problem;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Problem> {
-        let token = parts.headers.get(AUTHORIZATION).and_then(bearer);
-        let found = match token {
-            Some(token) => app.tokens.find(token).map_err(Problem::internal)?,
-            None => None,
-        };
-        let missing = || Problem::new(StatusCode::UNAUTHORIZED, "a valid token is missing");
-        found.map(Self).ok_or_else(missing)
-    }
-}
-
-fn bearer(header: &HeaderValue) -> Option<&str> {
-    let (scheme, token) = header.to_str().ok()?.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then_some(token)
 }

@@ -7,7 +7,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
     check::examine,
-    history::{History, version_of},
+    history::{History, Origin, version_of},
 };
 
 /// The server, the configuration in force and the care for its certificates.
@@ -45,7 +45,7 @@ impl Service {
         let mut certificates = Certificates::default();
         certificates.manage(&config, server.challenges());
         log_addresses(&server);
-        record(text);
+        record(text, &Origin::default());
         Ok(Self {
             path: path.into(),
             config,
@@ -62,7 +62,7 @@ impl Service {
         let text =
             fs::read_to_string(&self.path).map_err(|e| format!("cannot read {}: {e}", self.path));
         let result = match text {
-            Ok(text) => self.try_to_activate(&text),
+            Ok(text) => self.try_to_activate(&text, &Origin::default()),
             Err(message) => Err(message.into()),
         };
         self.log("reloaded", "reload failed, nothing changed", result)
@@ -70,8 +70,8 @@ impl Service {
 
     /// Activates a configuration without its file. After a restart, the file counts
     /// again. Returns warnings.
-    pub fn activate(&mut self, text: &str) -> Result<Vec<Problem>, Failure> {
-        let result = self.try_to_activate(text);
+    pub fn activate(&mut self, text: &str, origin: &Origin) -> Result<Vec<Problem>, Failure> {
+        let result = self.try_to_activate(text, origin);
         self.log("activated", "activation failed, nothing changed", result)
     }
 
@@ -91,7 +91,7 @@ impl Service {
         self.server.stop().await;
     }
 
-    fn try_to_activate(&mut self, text: &str) -> Result<Vec<Problem>, Failure> {
+    fn try_to_activate(&mut self, text: &str, origin: &Origin) -> Result<Vec<Problem>, Failure> {
         let (config, problems) = examine(text, true);
         for problem in &problems {
             eprintln!("{problem}");
@@ -106,7 +106,7 @@ impl Service {
         self.config = config;
         self.version = version_of(text);
         self.text = text.into();
-        record(text);
+        record(text, origin);
         Ok(problems)
     }
 
@@ -128,8 +128,8 @@ impl Service {
 }
 
 /// Not a reason to stop: the configuration is in force and works.
-fn record(text: &str) {
-    if let Err(message) = History::open().record(text) {
+fn record(text: &str, origin: &Origin) {
+    if let Err(message) = History::open().record(text, origin) {
         event("configuration not kept", message);
     }
 }
