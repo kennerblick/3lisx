@@ -110,10 +110,10 @@ fn passwords_are_changed() {
         let headers = [access, origin];
         management.ask("PUT", "/session/password", &headers, &content)
     };
-    let second = "grün wie der Wald";
+    let second = &format!("{first} für Müller");
     assert_eq!(change(&one, &first, "too short").status, 400);
     assert_eq!(change(&one, &first, &"a".repeat(1001)).status, 400);
-    assert_eq!(change(&one, "wrong", second).status, 403);
+    assert_eq!(change(&one, &first[1..], second).status, 403);
     let token = &management.access("operator");
     assert_eq!(change(token, &first, second).status, 400);
     assert_eq!(change(&one, &first, second).status, 204);
@@ -152,15 +152,16 @@ fn guessing_is_stopped() {
     assert_eq!(nonsense.status, 400);
     assert!(!nonsense.body.contains(&password));
 
+    let wrong = &password[1..];
     for _ in 0..2 {
-        assert_eq!(management.log_in("kim", "wrong").status, 401);
+        assert_eq!(management.log_in("kim", wrong).status, 401);
     }
     let session = &management.session("kim", &password);
     let unknown = management.log_in("lou", &password);
-    let wrong = management.log_in("kim", &"a".repeat(2000));
-    assert_eq!((unknown.status, unknown.body), (401, wrong.body));
+    let long = management.log_in("kim", &password.repeat(100));
+    assert_eq!((unknown.status, unknown.body), (401, long.body));
     for _ in 0..3 {
-        assert_eq!(management.log_in("kim", "wrong").status, 401);
+        assert_eq!(management.log_in("kim", wrong).status, 401);
     }
     let stopped = management.log_in("kim", &password);
     assert_eq!(stopped.status, 429);

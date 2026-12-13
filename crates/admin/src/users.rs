@@ -116,8 +116,8 @@ mod tests {
         assert!(database.create_token("kim", Role::ReadOnly, 1).is_err());
 
         assert!(database.check_password("kim", &first).unwrap());
-        assert!(!database.check_password("kim", "wrong").unwrap());
-        assert!(!database.check_password("ci", "").unwrap());
+        assert!(!database.check_password("kim", &first[1..]).unwrap());
+        assert!(!database.check_password("ci", &first).unwrap());
         let second = database.reset_password("kim").unwrap().unwrap();
         assert!(!database.check_password("kim", &first).unwrap());
         assert!(database.check_password("kim", &second).unwrap());
