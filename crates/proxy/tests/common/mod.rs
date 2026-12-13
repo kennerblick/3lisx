@@ -1,5 +1,8 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod http2;
+pub mod https;
+
 use std::{
     convert::Infallible,
     net::SocketAddr,

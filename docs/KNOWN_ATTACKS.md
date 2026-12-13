@@ -1,0 +1,54 @@
+# Known attacks
+
+Which kinds of vulnerabilities NGINX and Apache have had since 2021, and whether 3lisx
+is open to the same attacks. As of December 2026, the sources list 55 vulnerabilities of
+[NGINX](https://nginx.org/en/security_advisories.html) and about 125 of
+[Apache](https://httpd.apache.org/security/vulnerabilities_24.html) for this period.
+
+The tests send the attacks to a running 3lisx on the same machine. They show that known
+patterns fail, not that there are no vulnerabilities. They are not a replacement for a
+review by a person, and 3lisx has never been examined by outsiders.
+
+## Tested
+
+| Attack | Examples | 3lisx | Tests |
+| --- | --- | --- | --- |
+| Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs` |
+| Making the proxy contact another server | CVE-2021-40438, CVE-2021-44224 | Goes to the configured backend or is refused | `forwarding.rs` |
+| A second request hidden in the first | CVE-2021-33193, CVE-2022-22720, CVE-2023-25690 | Refused, the backend sees nothing | `smuggling.rs`, `http2_attacks.rs` |
+| Forged client address, or removing it with `Connection` | CVE-2022-31813 | Always set by 3lisx | `headers.rs` |
+| Split or malformed answers of a backend | CVE-2022-37436, CVE-2023-38709, CVE-2024-24795, CVE-2026-33523 | Status 502; an additional answer reaches nobody | `hostile_backend.rs` |
+| Plain text in place of the TLS handshake of a backend | CVE-2026-1642 | Status 502 | `hostile_backend.rs` |
+| Thousands of cancelled requests (HTTP/2) | CVE-2023-44487, CVE-2023-45802, CVE-2025-8671 | Connection ends | `http2_attacks.rs` |
+| Endless header (HTTP/2) | CVE-2024-27316 | Connection ends | `http2_attacks.rs` |
+| Header that grows when unpacked (HTTP/2) | | Connection ends | `http2_attacks.rs` |
+| Client that never accepts data (HTTP/2) | CVE-2023-43622 | Connection ends after the idle limit | `http2_attacks.rs` |
+| Unusual orders of frames (HTTP/2) | CVE-2026-123007, CVE-2026-138782, CVE-2026-141404 | Other clients are not affected | `http2_attacks.rs` |
+| TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
+| Endless attempts to renew a certificate | CVE-2025-55753 | Pauses grow to 6 hours and stay there | `schedule.rs` |
+| Unlimited answers of a certificate authority | CVE-2026-29168 (OCSP) | **Was possible for ACME**, now limited to 1 MiB and 30 seconds | `authority/client.rs` |
+
+## Less likely by design, not tested
+
+- **Memory errors**, the largest group in both lists. 3lisx and most of its libraries are
+  written in Rust, and `unsafe` is forbidden in this repository. Libraries may use it, and
+  the cryptography (`aws-lc`) is written in C and assembly. CI compares all libraries with
+  published vulnerabilities.
+- **Entries in the log with invented lines** (CVE-2024-47252). The log is written as JSON,
+  which escapes control characters.
+
+## Not applicable
+
+3lisx has no HTTP/3, client certificates, early data, regular expressions in routes,
+scripts, WebDAV, mail proxy, MP4 processing, FastCGI, uWSGI, AJP, FTP, password logins or
+`.htaccess`, and is not made for Windows. If one of these is added, its entries in the
+lists belong in the tests.
+
+Static files come next. Then leaving the directory has to be tested with real files and
+links as well.
+
+## Known gaps
+
+- There is no limit per client address. One client can use all connections, see
+  [Limits](ARCHITECTURE.md#limits).
+- Memory use under attack is not measured.

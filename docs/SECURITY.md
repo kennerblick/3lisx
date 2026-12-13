@@ -24,6 +24,9 @@ planned, not implemented.
 
 ## Threat model
 
+Attacks that worked against other servers are listed with their tests in
+[KNOWN_ATTACKS.md](KNOWN_ATTACKS.md).
+
 Protected assets: private keys, the traffic, the configuration, administrator
 access and the backends.
 

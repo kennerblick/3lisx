@@ -115,3 +115,26 @@ async fn servers_are_used_in_turn() {
 
     assert_eq!((first.requests(), second.requests()), (2, 2));
 }
+
+/// CVE-2021-40438 and CVE-2021-44224 (Apache).
+#[tokio::test]
+async fn request_cannot_choose_another_server() {
+    let (backend, internal) = (Backend::start().await, Backend::start().await);
+    let proxy = Proxy::plain(backend.address, Limits::default());
+    let other = internal.address;
+    let filler = "A".repeat(5000);
+
+    for target in [
+        format!("/?unix:{filler}|http://{other}/"),
+        format!("/?unix:|http://{other}/"),
+        format!("/@{other}/"),
+        format!("//{other}/"),
+        format!("/http://{other}/"),
+    ] {
+        let response = proxy.get(&target).await;
+        assert!(response.contains(&target), "{target}");
+    }
+    let request = format!("GET http://{other}/ HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert_eq!(status(&proxy.exchange(&request).await), "421");
+    assert_eq!((backend.requests(), internal.requests()), (5, 0));
+}

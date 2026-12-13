@@ -182,6 +182,9 @@ mod tests {
             "/a/..",
             "/./a",
             "/a/%2e%2E/b",
+            // CVE-2021-41773 and CVE-2021-42013 (Apache)
+            "/cgi-bin/.%2e/.%2e/etc/passwd",
+            "/icons/%%32%65%%32%65/etc/passwd",
             "/a/..%2fb",
             "/a\\..\\b",
             "/a/..;x/b",

@@ -44,6 +44,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
+| Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed package and container | M2 |
