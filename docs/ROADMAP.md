@@ -35,9 +35,6 @@ the check next to the field it belongs to.
 
 **Finished when** a browser test sets up a site and the server answers for it.
 
-Upstreams and certificates get their own paths in the API together with the pages of the GUI
-that need them.
-
 ## Documents that follow with their feature
 
 `QUICKSTART.md`, `CONFIGURATION.md`, `MIGRATION.md`,

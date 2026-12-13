@@ -57,17 +57,18 @@ impl Default for Limits {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Listener {
     pub name: String,
     pub address: SocketAddr,
     pub protocol: Protocol,
     /// Only valid for `https`; `modern` when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tls_profile: Option<TlsProfile>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
     Http,
@@ -75,7 +76,7 @@ pub enum Protocol {
 }
 
 /// Crypto policy profiles. Their contents are specified in docs/SECURITY.md.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TlsProfile {
     Strict,
@@ -84,16 +85,18 @@ pub enum TlsProfile {
 }
 
 /// Either `chain` and `key` or `acme` must be set.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
     pub name: String,
     /// PEM file with the leaf certificate followed by its intermediates.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub chain: Option<String>,
     /// PEM file with the private key.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Obtain and renew the certificate automatically.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub acme: bool,
 }
 
@@ -133,17 +136,18 @@ impl Config {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Upstream {
     pub name: String,
     /// `http://host:port` or `https://host:port`.
     pub servers: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
 }
 
 /// Servers that fail this check get no requests while others work.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Check {
     /// Requested with `GET`, may contain a query.

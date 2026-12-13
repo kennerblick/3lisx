@@ -387,7 +387,7 @@ the implementation, and every answer in the tests of the management process with
 address = "127.0.0.1:9443"
 ```
 
-Status, configuration, versions, sites, the audit log and access with sessions and tokens
+Status, configuration, versions, parts, the audit log and access with sessions and tokens
 exist, the rest of this section is planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
@@ -426,8 +426,8 @@ exist, the rest of this section is planned.
 | `POST /config/versions/{id}/activate` | Roll back | operator |
 | `GET /sites`, `GET /sites/{name}` | Sites of the active configuration | read-only |
 | `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | operator |
-| `GET /upstreams`, `GET /certificates` | Configuration with live state | read-only |
-| `PUT /upstreams/{name}`, `DELETE /upstreams/{name}` | Edit one upstream | operator |
+| `POST /config/edit` | Show the configuration after a change of several parts, activate nothing | read-only |
+| `GET /listeners`, `GET /upstreams`, `GET /certificates` | Parts of the active configuration. Their live state is planned | read-only |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
 | `POST /scans`, `GET /scans/{id}` | Security check | operator |

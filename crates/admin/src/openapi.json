@@ -181,6 +181,35 @@
         }
       }
     },
+    "/config/edit": {
+      "post": {
+        "operationId": "editConfiguration",
+        "summary": "Show the configuration after a change of some parts, change nothing",
+        "description": "Adds, replaces and removes certificates, upstreams and sites in the active configuration. Comments and all other parts stay as they are. Activate the result with PUT /config and the ETag of this answer.",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/Edit" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new configuration and the result of its check, also if it has errors.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Edited" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NoPart" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/config/versions": {
       "get": {
         "operationId": "listVersions",
@@ -243,6 +272,69 @@
           "412": { "$ref": "#/components/responses/OtherBase" },
           "422": { "$ref": "#/components/responses/Refused" },
           "428": { "$ref": "#/components/responses/BaseMissing" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/listeners": {
+      "get": {
+        "operationId": "listListeners",
+        "summary": "Listeners of the active configuration",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "In the order of the configuration.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Listener" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/certificates": {
+      "get": {
+        "operationId": "listCertificates",
+        "summary": "Certificates of the active configuration",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "In the order of the configuration.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Certificate" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/upstreams": {
+      "get": {
+        "operationId": "listUpstreams",
+        "summary": "Upstreams of the active configuration",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "In the order of the configuration.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Upstream" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
           "500": { "$ref": "#/components/responses/Internal" },
           "503": { "$ref": "#/components/responses/Unavailable" }
         }
@@ -470,6 +562,10 @@
         "description": "There is no site with this name.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
+      "NoPart": {
+        "description": "Something to be removed does not exist.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
       "FileEdited": {
         "description": "The configuration file contains changes that are not active. They would be lost.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
@@ -561,6 +657,74 @@
           "version": { "type": "string", "description": "SHA-256 hash of the configuration." },
           "user": { "type": "string", "description": "Name of the user or token. Empty if the file was changed." },
           "comment": { "type": "string" }
+        }
+      },
+      "Edit": {
+        "type": "object",
+        "properties": {
+          "certificate": {
+            "type": "object",
+            "description": "New contents by name, null removes.",
+            "additionalProperties": { "oneOf": [{ "$ref": "#/components/schemas/Certificate" }, { "type": "null" }] }
+          },
+          "upstream": {
+            "type": "object",
+            "description": "New contents by name, null removes.",
+            "additionalProperties": { "oneOf": [{ "$ref": "#/components/schemas/Upstream" }, { "type": "null" }] }
+          },
+          "site": {
+            "type": "object",
+            "description": "New contents by name, null removes.",
+            "additionalProperties": { "oneOf": [{ "$ref": "#/components/schemas/Site" }, { "type": "null" }] }
+          }
+        }
+      },
+      "Edited": {
+        "type": "object",
+        "required": ["configuration", "valid", "problems"],
+        "properties": {
+          "configuration": { "type": "string", "description": "The complete new configuration." },
+          "valid": { "type": "boolean", "description": "Whether there are no errors. Warnings are allowed." },
+          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+        }
+      },
+      "Listener": {
+        "type": "object",
+        "required": ["name", "address", "protocol"],
+        "properties": {
+          "name": { "type": "string" },
+          "address": { "type": "string", "description": "For example `0.0.0.0:443`." },
+          "protocol": { "type": "string", "enum": ["http", "https"] },
+          "tls_profile": { "type": "string", "enum": ["strict", "modern", "compatibility"] }
+        }
+      },
+      "Certificate": {
+        "type": "object",
+        "description": "Either acme, or chain and key.",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "chain": { "type": "string", "description": "File with the certificate." },
+          "key": { "type": "string", "description": "File with the private key. Its content is never shown." },
+          "acme": { "type": "boolean", "description": "Obtained and renewed automatically." }
+        }
+      },
+      "Upstream": {
+        "type": "object",
+        "required": ["name", "servers"],
+        "properties": {
+          "name": { "type": "string" },
+          "servers": { "type": "array", "items": { "type": "string" } },
+          "check": { "$ref": "#/components/schemas/HealthCheck" }
+        }
+      },
+      "HealthCheck": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string" },
+          "status": { "type": "integer" },
+          "interval_seconds": { "type": "integer" }
         }
       },
       "Site": {

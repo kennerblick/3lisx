@@ -1,54 +1,91 @@
-//! Changes single sites in the text of a configuration. Comments and everything else
+//! Changes single parts in the text of a configuration. Comments and everything else
 //! stay as they are.
 
 use std::{error::Error, mem};
 
-use elisx_config::{Config, Site, parse};
+use elisx_config::{Certificate, Config, Site, Upstream, parse};
+use serde::{Serialize, de::DeserializeOwned};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, ser::to_document};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
-const SITES: &str = "site";
 const ROUTES: &str = "route";
 
-/// Replaces the site with this name, or adds it at the end.
-pub fn put_site(text: &str, name: &str, site: &Site) -> Result<String> {
+/// Something with a name, of which a configuration has several.
+pub trait Part: Serialize + DeserializeOwned {
+    const KEY: &str;
+    fn all(config: &Config) -> &[Self];
+    fn name(&self) -> Option<&str>;
+}
+
+impl Part for Certificate {
+    const KEY: &str = "certificate";
+    fn all(config: &Config) -> &[Self] {
+        &config.certificates
+    }
+    fn name(&self) -> Option<&str> {
+        Some(&self.name)
+    }
+}
+
+impl Part for Upstream {
+    const KEY: &str = "upstream";
+    fn all(config: &Config) -> &[Self] {
+        &config.upstreams
+    }
+    fn name(&self) -> Option<&str> {
+        Some(&self.name)
+    }
+}
+
+impl Part for Site {
+    const KEY: &str = "site";
+    fn all(config: &Config) -> &[Self] {
+        &config.sites
+    }
+    fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+}
+
+/// Replaces the part with this name, or adds it at the end.
+pub fn put<T: Part>(text: &str, part: &T) -> Result<String> {
     let config = parse(text)?;
     let mut document: DocumentMut = text.parse()?;
-    let mut sites = take_tables(&mut document, SITES);
-    let new = to_table(site)?;
-    let index = find_site(&config, name);
-    match index.and_then(|i| Some((sites.get_mut(i)?, &config.sites[i]))) {
-        Some((table, old)) => update_site(table, to_table(old)?, new),
+    let mut tables = take_tables(&mut document, T::KEY);
+    let new = to_table(part)?;
+    let index = part.name().and_then(|name| find::<T>(&config, name));
+    match index.and_then(|i| Some((tables.get_mut(i)?, &T::all(&config)[i]))) {
+        Some((table, old)) => update(table, to_table(old)?, new),
         None => {
             let mut table = Table::new();
-            update_site(&mut table, Table::new(), new);
-            sites.push(table);
+            update(&mut table, Table::new(), new);
+            tables.push(table);
         }
     }
-    document.insert(SITES, Item::ArrayOfTables(sites));
+    document.insert(T::KEY, Item::ArrayOfTables(tables));
     Ok(document.to_string())
 }
 
-/// `None` if there is no site with this name.
-pub fn remove_site(text: &str, name: &str) -> Result<Option<String>> {
-    let Some(index) = find_site(&parse(text)?, name) else {
+/// `None` if there is no part with this name.
+pub fn remove<T: Part>(text: &str, name: &str) -> Result<Option<String>> {
+    let Some(index) = find::<T>(&parse(text)?, name) else {
         return Ok(None);
     };
     let mut document: DocumentMut = text.parse()?;
-    let mut sites = take_tables(&mut document, SITES);
-    sites.remove(index);
-    document.insert(SITES, Item::ArrayOfTables(sites));
+    let mut tables = take_tables(&mut document, T::KEY);
+    tables.remove(index);
+    document.insert(T::KEY, Item::ArrayOfTables(tables));
     Ok(Some(document.to_string()))
 }
 
-pub fn find_site(config: &Config, name: &str) -> Option<usize> {
-    let mut names = config.sites.iter().map(|site| site.name.as_deref());
+pub fn find<T: Part>(config: &Config, name: &str) -> Option<usize> {
+    let mut names = T::all(config).iter().map(Part::name);
     names.position(|other| other == Some(name))
 }
 
-/// Changes a site from `old` to `new`. Routes are recognised by their path.
-fn update_site(table: &mut Table, mut old: Table, mut new: Table) {
+/// Changes a table from `old` to `new`. Routes of a site are recognised by their path.
+fn update(table: &mut Table, mut old: Table, mut new: Table) {
     let described = take_tables(&mut old, ROUTES);
     let written = take_tables(table, ROUTES);
     let mut known: Vec<(Table, Table)> = described.into_iter().zip(written).collect();
@@ -89,8 +126,8 @@ fn update_values(table: &mut Table, old: &Table, new: &Table) {
     }
 }
 
-fn to_table(site: &Site) -> Result<Table> {
-    Ok(to_document(site)?.as_table().clone())
+fn to_table(part: &impl Part) -> Result<Table> {
+    Ok(to_document(part)?.as_table().clone())
 }
 
 fn text_of(table: &Table, key: &str) -> Option<String> {
@@ -148,7 +185,7 @@ upstream = "blog"
 
     #[test]
     fn same_content_changes_nothing() {
-        assert_eq!(put_site(TEXT, "shop", &shop()).unwrap(), TEXT);
+        assert_eq!(put(TEXT, &shop()).unwrap(), TEXT);
     }
 
     #[test]
@@ -164,7 +201,7 @@ upstream = "blog"
             )
             .replace("certificate = \"shop\"\n", "")
             .replace(r#""pay" #"#, r#""fast" #"#);
-        assert_eq!(put_site(TEXT, "shop", &shop).unwrap(), expected);
+        assert_eq!(put(TEXT, &shop).unwrap(), expected);
     }
 
     #[test]
@@ -180,14 +217,14 @@ upstream = "blog"
                 { "path": "/pay", "upstream": "pay" },
             ],
         }));
-        let text = put_site(TEXT, "shop", &new).unwrap();
+        let text = put(TEXT, &new).unwrap();
         let sites = parse(&text).unwrap().sites;
         let paths: Vec<_> = sites[0].routes.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(paths, ["/", "/old", "/pay"], "{text}");
         assert_eq!(sites[1].hosts, ["blog.example"]);
         assert!(text.contains("# Payment\n[[site.route]]\npath = \"/pay\""));
 
-        let text = put_site(&text, "shop", &shop()).unwrap();
+        let text = put(&text, &shop()).unwrap();
         assert!(!text.contains("/old"));
     }
 
@@ -199,7 +236,7 @@ upstream = "blog"
             "listeners": ["http"],
             "route": [{ "path": "/", "upstream": "app" }],
         }));
-        let text = put_site(TEXT, "new", &new).unwrap();
+        let text = put(TEXT, &new).unwrap();
         let added = r#"
 [[site]]
 name = "new"
@@ -212,11 +249,46 @@ upstream = "app"
 "#;
         assert!(text.contains(added), "{text}");
         assert_eq!(parse(&text).unwrap().sites.len(), 3);
-        assert_eq!(remove_site(&text, "new").unwrap().unwrap(), TEXT);
-        assert!(remove_site(TEXT, "new").unwrap().is_none());
+        assert_eq!(remove::<Site>(&text, "new").unwrap().unwrap(), TEXT);
+        assert!(remove::<Site>(TEXT, "new").unwrap().is_none());
 
-        let first = put_site("version = 1\n", "new", &new).unwrap();
+        let first = put("version = 1\n", &new).unwrap();
         assert_eq!(parse(&first).unwrap().sites.len(), 1);
+    }
+
+    #[test]
+    fn upstreams_and_certificates_are_changed() {
+        let text = r#"version = 1
+
+[[upstream]] # fast
+name = "app"
+servers = ["http://localhost:1"] # rack 3
+[upstream.check]
+path = "/health" # slow
+
+[[certificate]]
+name = "old"
+chain = "chain.pem"
+key = "key.pem"
+"#;
+        let mut app = parse(text).unwrap().upstreams.remove(0);
+        assert_eq!(put(text, &app).unwrap(), text);
+        app.servers.push("http://localhost:2".into());
+        let expected = text.replace(":1\"]", ":1\", \"http://localhost:2\"]");
+        assert_eq!(put(text, &app).unwrap(), expected);
+
+        app.name = "second".into();
+        let new = json!({ "name": "new", "acme": true });
+        let new: Certificate = serde_json::from_value(new).unwrap();
+        let text = put(&put(text, &app).unwrap(), &new).unwrap();
+        assert!(text.contains("[[certificate]]\nname = \"new\"\nacme = true\n"));
+        let config = parse(&text).unwrap();
+        assert_eq!(config.upstreams[1].check.as_ref().unwrap().path, "/health");
+        let text = remove::<Upstream>(&text, "app").unwrap().unwrap();
+        let text = remove::<Certificate>(&text, "old").unwrap().unwrap();
+        let config = parse(&text).unwrap();
+        assert_eq!(config.upstreams[0].name, "second");
+        assert!(config.certificates[0].acme);
     }
 
     #[test]
@@ -224,7 +296,7 @@ upstream = "app"
         let text = r#"version = 1
 site = [{ name = "shop", hosts = ["a.example"], listeners = ["http"], route = [{ path = "/", root = "/a" }] }]
 "#;
-        let text = put_site(text, "shop", &shop()).unwrap();
+        let text = put(text, &shop()).unwrap();
         let config = parse(&text).unwrap();
         assert_eq!(config.sites[0].hosts, ["shop.example"]);
         assert_eq!(config.sites[0].routes.len(), 2);
