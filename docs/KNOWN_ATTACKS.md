@@ -13,7 +13,9 @@ review by a person, and 3lisx has never been examined by outsiders.
 
 | Attack | Examples | 3lisx | Tests |
 | --- | --- | --- | --- |
-| Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs` |
+| Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs`, `files.rs` |
+| Leaving the directory through links | | Status 404 | `files.rs` |
+| Many parts of a file at once | CVE-2011-3192 | Answered with the whole file | `files/conditions.rs` |
 | Making the proxy contact another server | CVE-2021-40438, CVE-2021-44224 | Goes to the configured backend or is refused | `forwarding.rs` |
 | A second request hidden in the first | CVE-2021-33193, CVE-2022-22720, CVE-2023-25690 | Refused, the backend sees nothing | `smuggling.rs`, `http2_attacks.rs` |
 | Forged client address, or removing it with `Connection` | CVE-2022-31813 | Always set by 3lisx | `headers.rs` |
@@ -43,9 +45,6 @@ review by a person, and 3lisx has never been examined by outsiders.
 scripts, WebDAV, mail proxy, MP4 processing, FastCGI, uWSGI, AJP, FTP, password logins or
 `.htaccess`, and is not made for Windows. If one of these is added, its entries in the
 lists belong in the tests.
-
-Static files come next. Then leaving the directory has to be tested with real files and
-links as well.
 
 ## Known gaps
 

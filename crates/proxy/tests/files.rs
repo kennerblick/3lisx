@@ -1,0 +1,269 @@
+//! Static files, above all what must not be served.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::{fs, os::unix::fs::symlink, path::PathBuf, process::Command, sync::Arc, time::Duration};
+
+use common::{BIG, Proxy, get, plain_config, read_all, status};
+use elisx_proxy::Limits;
+use tokio::{io::AsyncWriteExt, task::JoinSet, time::timeout};
+
+const SECRET: &str = "nobody may read this";
+
+/// `public` is served, `private` next to it is not.
+struct Site {
+    directory: PathBuf,
+    proxy: Proxy,
+}
+
+impl Site {
+    fn start(name: &str) -> Self {
+        let id = std::process::id();
+        let directory = std::env::temp_dir().join(format!("elisx-files-{name}-{id}"));
+        for folder in ["public/docs", "public/static", "public/.git", "private"] {
+            fs::create_dir_all(directory.join(folder)).unwrap();
+        }
+        for (file, content) in [
+            ("public/index.html", "start page"),
+            ("public/docs/index.html", "documentation"),
+            ("public/static/a.txt", "0123456789"),
+            ("public/.git/config", SECRET),
+            ("private/secret.txt", SECRET),
+        ] {
+            fs::write(directory.join(file), content).unwrap();
+        }
+        let root = format!("root = {:?}", directory.join("public"));
+        let config = plain_config(([127, 0, 0, 1], 1).into()).replace("upstream = \"app\"", &root);
+        Self {
+            proxy: Proxy::start(&config, Limits::default()),
+            directory,
+        }
+    }
+
+    fn public(&self, name: &str) -> PathBuf {
+        self.directory.join("public").join(name)
+    }
+
+    async fn ask(&self, method: &str, path: &str, headers: &str) -> String {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: example.com\r\n{headers}Connection: close\r\n\r\n"
+        );
+        self.proxy.exchange(&request).await
+    }
+}
+
+impl Drop for Site {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn header<'a>(response: &'a str, name: &str) -> &'a str {
+    let line = response.lines().find_map(|line| line.strip_prefix(name));
+    line.and_then(|value| value.strip_prefix(": ")).unwrap()
+}
+
+fn body(response: &str) -> &str {
+    response.split_once("\r\n\r\n").unwrap().1
+}
+
+#[tokio::test]
+async fn files_and_indexes_are_served() {
+    let site = Site::start("served");
+
+    for (path, content) in [
+        ("/", "start page"),
+        ("/docs/", "documentation"),
+        ("//static//%61.txt?v=1", "0123456789"),
+    ] {
+        let response = site.proxy.get(path).await;
+        assert_eq!(status(&response), "200", "{path}");
+        assert_eq!(body(&response), content);
+    }
+
+    let response = site.ask("HEAD", "/static/a.txt", "").await;
+    assert_eq!(
+        header(&response, "content-type"),
+        "text/plain; charset=utf-8"
+    );
+    assert_eq!(header(&response, "content-length"), "10");
+    assert_eq!(header(&response, "x-content-type-options"), "nosniff");
+    assert_eq!(body(&response), "");
+}
+
+#[tokio::test]
+async fn directory_without_slash_is_redirected() {
+    let site = Site::start("redirect");
+    let response = site.proxy.get("/docs?q=1").await;
+    assert_eq!(status(&response), "307");
+    assert_eq!(header(&response, "location"), "./docs/?q=1");
+
+    fs::create_dir(site.public("evil.example")).unwrap();
+    let response = site.proxy.get("//evil.example").await;
+    assert_eq!(header(&response, "location"), "./evil.example/");
+}
+
+#[tokio::test]
+async fn other_methods_are_refused() {
+    let site = Site::start("methods");
+    for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
+        let response = site.ask(method, "/", "").await;
+        assert_eq!(status(&response), "405", "{method}");
+        assert_eq!(header(&response, "allow"), "GET, HEAD");
+    }
+}
+
+#[tokio::test]
+async fn nothing_outside_is_served() {
+    let site = Site::start("outside");
+    let secret = site.directory.join("private/secret.txt");
+    symlink(&secret, site.public("absolute.txt")).unwrap();
+    symlink("../private/secret.txt", site.public("relative.txt")).unwrap();
+    symlink("../private", site.public("folder")).unwrap();
+    symlink("absolute.txt", site.public("twice.txt")).unwrap();
+    symlink("loop", site.public("loop")).unwrap();
+    symlink("static/a.txt", site.public("inside.txt")).unwrap();
+
+    for path in [
+        "/absolute.txt",
+        "/relative.txt",
+        "/folder/secret.txt",
+        "/twice.txt",
+        "/loop",
+        "/../private/secret.txt",
+        "/%2e%2e/private/secret.txt",
+        "/..%2fprivate%2fsecret.txt",
+        "/static/%2e%2e%2f%2e%2e/private/secret.txt",
+        "/%252e%252e/private/secret.txt",
+        "/..\\private\\secret.txt",
+        "/%c0%ae%c0%ae/private/secret.txt",
+        "/static/a.txt/../../../private/secret.txt",
+        "/private/secret.txt",
+        "/.git/config",
+        "/%2egit/config",
+        "/static/../.git/config",
+    ] {
+        let response = site.proxy.get(path).await;
+        assert!(
+            ["400", "404", "500"].contains(&status(&response)),
+            "{path}: {response}"
+        );
+        assert!(!response.contains(SECRET), "{path}");
+    }
+    let absolute = format!("/{}", secret.display());
+    assert_eq!(status(&site.proxy.get(&absolute).await), "404");
+
+    assert_eq!(body(&site.proxy.get("/inside.txt").await), "0123456789");
+}
+
+#[tokio::test]
+async fn unsuitable_names_give_404() {
+    let site = Site::start("unsuitable");
+    let pipe = site.public("pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::create_dir_all(site.public("static/index.html")).unwrap();
+    let long = format!("/{}", "x".repeat(5000));
+
+    for path in [
+        "/missing",
+        "/static/a.txt/",
+        "/static/a.txt/x",
+        "/static%2fa.txt",
+        "/pipe",
+        "/static/",
+        &long,
+    ] {
+        let response = timeout(Duration::from_secs(5), site.proxy.get(path)).await;
+        assert_eq!(status(&response.unwrap()), "404", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn parts_and_known_versions() {
+    let site = Site::start("parts");
+    let full = site.proxy.get("/static/a.txt").await;
+    let tag = header(&full, "etag");
+
+    let range = format!("Range: bytes=2-4\r\nIf-Range: {tag}\r\n");
+    let response = site.ask("GET", "/static/a.txt", &range).await;
+    assert_eq!(status(&response), "206");
+    assert_eq!(header(&response, "content-range"), "bytes 2-4/10");
+    assert_eq!(body(&response), "234");
+
+    let response = site
+        .ask("GET", "/static/a.txt", "Range: bytes=10-\r\n")
+        .await;
+    assert_eq!(status(&response), "416");
+    assert_eq!(header(&response, "content-range"), "bytes */10");
+
+    let known = format!("If-None-Match: {tag}\r\n");
+    let response = site.ask("GET", "/static/a.txt", &known).await;
+    assert_eq!((status(&response), body(&response)), ("304", ""));
+
+    fs::write(site.public("static/a.txt"), "changed").unwrap();
+    let response = site.ask("GET", "/static/a.txt", &known).await;
+    assert_eq!((status(&response), body(&response)), ("200", "changed"));
+}
+
+#[tokio::test]
+async fn new_release_replaces_the_root() {
+    let site = Site::start("release");
+    for release in ["one", "two"] {
+        fs::create_dir(site.directory.join(release)).unwrap();
+        fs::write(site.directory.join(release).join("index.html"), release).unwrap();
+    }
+    let root = site.public("");
+    fs::remove_dir_all(&root).unwrap();
+    let root = root.parent().unwrap().join("public");
+
+    for release in ["one", "two"] {
+        let _ = fs::remove_file(&root);
+        symlink(release, &root).unwrap();
+        assert_eq!(body(&site.proxy.get("/").await), release);
+    }
+    fs::remove_file(&root).unwrap();
+    assert_eq!(status(&site.proxy.get("/").await), "500");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn large_files_arrive_complete_under_load() {
+    let site = Site::start("large");
+    let pattern: String = ('a'..='z').cycle().take(BIG).collect();
+    fs::write(site.public("big.txt"), &pattern).unwrap();
+
+    let site = Arc::new(site);
+    let mut downloads = JoinSet::new();
+    for _ in 0..16 {
+        let site = site.clone();
+        downloads.spawn(async move { site.proxy.get("/big.txt").await });
+    }
+    for response in downloads.join_all().await {
+        assert!(body(&response) == pattern);
+    }
+}
+
+#[tokio::test]
+async fn file_that_becomes_shorter_ends_the_connection() {
+    let site = Site::start("shorter");
+    let big = site.public("big.txt");
+    fs::write(&big, vec![b'x'; BIG]).unwrap();
+    let mut stream = site.proxy.connect().await;
+    stream.write_all(get("/big.txt").as_bytes()).await.unwrap();
+    // Wait until the answer has begun and the network buffers are full.
+    stream.readable().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    fs::write(&big, "short").unwrap();
+
+    let response = read_all(&mut stream).await;
+    assert_eq!(header(&response, "content-length"), BIG.to_string());
+    assert!(body(&response).len() < BIG);
+}

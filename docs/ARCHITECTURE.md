@@ -42,7 +42,7 @@ Both processes come from the same executable.
 | Configuration model and validation | `crates/config` | exists |
 | Command line | `crates/cli` | `check` and `run` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
-| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, failover and redirects exist |
+| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, failover, static files and redirects exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
@@ -119,6 +119,32 @@ The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto
 set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
 `X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
 of that proxy; trusted proxies will become configurable.
+
+### Static files
+
+```toml
+[[site.route]]
+path = "/static"
+root = "/var/www/example.com"
+```
+
+- The whole requested path is appended to `root`, as in NGINX and Caddy. Here,
+  `/static/a.css` is the file `/var/www/example.com/static/a.css`.
+- A path that ends with `/` returns the `index.html` of the directory. There is no
+  listing. A directory without the slash is redirected.
+- Only `GET` and `HEAD` are allowed, also for a single part of a file. Browsers can ask
+  whether their copy is still current (`ETag`, `Last-Modified`).
+- Names that begin with a dot are not served, for example `.git` or `.env`. The only
+  exception is `/.well-known`.
+- Symbolic links work if they are relative and stay below `root`. All others give status
+  404. The operating system checks this while opening the file, so a link cannot be
+  exchanged in between.
+- `root` itself may be a link and is opened for every request. A new release can therefore
+  be activated by replacing the link, without a reload.
+- Clients get status 404 for missing and forbidden files alike. The log contains the
+  reason.
+
+Everything else below `root` is public, including backups such as `config.php~`.
 
 ### Failed backends
 

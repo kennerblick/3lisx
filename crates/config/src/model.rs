@@ -171,7 +171,7 @@ pub struct Route {
     /// Path prefix, matched on segment boundaries.
     pub path: String,
     pub upstream: Option<String>,
-    /// Directory with static files.
+    /// Directory with static files. The whole requested path is appended to it.
     pub root: Option<String>,
     /// Absolute `http(s)://` URL. `{host}` and `{uri}` stand for the requested
     /// host and the requested path with query.
