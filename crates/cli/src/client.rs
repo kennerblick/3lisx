@@ -1,10 +1,11 @@
 use std::process::ExitCode;
 
-use hyper::{Method, StatusCode};
+use elisx_control::ask;
+use hyper::{Method, Request, StatusCode};
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
-use crate::{control::ask, history::SHORT};
+use crate::history::SHORT;
 
 /// Shows the state of the running process.
 pub fn status() -> ExitCode {
@@ -23,10 +24,7 @@ pub fn reload() -> ExitCode {
 }
 
 fn request(method: Method, path: &str, show: impl FnOnce(Value)) -> ExitCode {
-    let answer = Runtime::new()
-        .map_err(|e| e.to_string())
-        .and_then(|runtime| runtime.block_on(ask(method, path)));
-    let (status, answer) = match answer {
+    let (status, answer) = match exchange(method, path) {
         Ok(answer) => answer,
         Err(message) => {
             eprintln!("error: {message}");
@@ -43,6 +41,15 @@ fn request(method: Method, path: &str, show: impl FnOnce(Value)) -> ExitCode {
     }
     show(answer);
     ExitCode::SUCCESS
+}
+
+fn exchange(method: Method, path: &str) -> Result<(StatusCode, Value), String> {
+    let request = Request::builder().method(method).uri(path);
+    let request = request.body(String::new()).map_err(|e| e.to_string())?;
+    let runtime = Runtime::new().map_err(|e| e.to_string())?;
+    let response = runtime.block_on(ask(request))?;
+    let answer = serde_json::from_str(response.body()).map_err(|e| e.to_string())?;
+    Ok((response.status(), answer))
 }
 
 fn short(answer: &Value) -> String {

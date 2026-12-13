@@ -1,1 +1,5 @@
 u elisx - "3lisx web server" /var/lib/3lisx
+u elisx-admin - "3lisx management" /var/lib/3lisx-admin
+# Members may use the control socket.
+g elisx-control -
+m elisx-admin elisx-control

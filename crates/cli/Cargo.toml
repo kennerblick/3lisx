@@ -13,14 +13,16 @@ name = "3lisx"
 path = "src/main.rs"
 
 [dependencies]
+elisx-admin = { path = "../admin" }
 elisx-certs = { path = "../certs" }
 elisx-config = { path = "../config" }
+elisx-control = { path = "../control" }
 elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_json = "1"
 time = { version = "0.3", features = ["formatting"] }

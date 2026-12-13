@@ -2,6 +2,9 @@
 # name resolution and the storage for certificates.
 version = 1
 
+[admin]
+address = "127.0.0.1:9443"
+
 [acme]
 directory = "https://localhost:1/directory"
 terms_of_service_agreed = true

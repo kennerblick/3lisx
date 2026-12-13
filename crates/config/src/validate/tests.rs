@@ -159,6 +159,26 @@ fn health_address() {
 }
 
 #[test]
+fn admin_address() {
+    let check = |address| {
+        let health = "[health]\naddress = \"127.0.0.1:9090\"";
+        check(&format!(
+            "{VALID}\n{health}\n[admin]\naddress = {address:?}"
+        ))
+    };
+    assert_eq!(check("127.0.0.1:9443"), []);
+    for (address, severity) in [
+        ("127.0.0.1:443", Severity::Error),
+        ("127.0.0.1:9090", Severity::Error),
+        ("0.0.0.0:9443", Severity::Warning),
+    ] {
+        let found = check(address);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].severity, severity, "{address}");
+    }
+}
+
+#[test]
 fn connections_per_client() {
     let check = |limit| {
         check(&format!(

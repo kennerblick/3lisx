@@ -26,13 +26,13 @@ cargo build --release --locked
 sudo packaging/install.sh
 ```
 
-The script installs the program, creates the user `elisx` and sets up the service. It
-does not start anything.
+The script installs the program, creates the users `elisx` and `elisx-admin` and sets up
+the services. It does not start anything.
 
 **3. Write the configuration.** Start with an example and adapt it:
 
 ```console
-sudo install --mode 640 --group elisx examples/automatic-certificate.toml /etc/3lisx/config.toml
+sudo install --mode 644 examples/automatic-certificate.toml /etc/3lisx/config.toml
 sudoedit /etc/3lisx/config.toml
 sudo -u elisx 3lisx check /etc/3lisx/config.toml
 ```
@@ -80,7 +80,7 @@ Save the wanted version under another name, compare and check it:
 ```console
 sudo 3lisx history 1a2b3c4d5e6f > old.toml
 sudo diff old.toml /etc/3lisx/config.toml
-sudo install --mode 640 --group elisx old.toml /etc/3lisx/old.toml
+sudo install --mode 644 old.toml /etc/3lisx/old.toml
 sudo -u elisx 3lisx check /etc/3lisx/old.toml
 ```
 
@@ -94,6 +94,42 @@ sudo systemctl reload 3lisx
 This replaces the current file. Changes in it that were never activated are not in the
 history. Certificates are not part of it either, only their paths.
 
+### Management API
+
+Optional. The [API](ARCHITECTURE.md#api) can show, check and activate configurations. Add
+its address to the configuration, then start its service:
+
+```toml
+[admin]
+address = "127.0.0.1:9443"
+```
+
+```console
+sudo systemctl reload 3lisx
+sudo systemctl enable --now 3lisx-admin
+sudo -u elisx-admin 3lisx token create laptop operator 90
+```
+
+The last command prints a token, valid for 90 days. Anyone who has it can change the
+configuration, so store it like a password. With the role `read-only` it can only show and
+check configurations.
+
+The service creates its own certificate. Programs on the same machine can use a copy of it:
+
+```console
+sudo cat /var/lib/3lisx-admin/certificate.pem > management.pem
+curl --cacert management.pem --header "Authorization: Bearer <token>" \
+  https://127.0.0.1:9443/api/v1/status
+```
+
+If a program shows a warning instead, compare the fingerprint with the one in
+`sudo journalctl --unit 3lisx-admin`. To use another certificate, replace
+`certificate.pem` and `key.pem` in `/var/lib/3lisx-admin`, owned by `elisx-admin` and the
+key with mode 600, then restart the service.
+
+`sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
+access of one at once.
+
 ### Update
 
 ```console
@@ -102,6 +138,7 @@ cargo build --release --locked
 sudo packaging/install.sh
 sudo -u elisx 3lisx check /etc/3lisx/config.toml
 sudo systemctl restart 3lisx
+sudo systemctl try-restart 3lisx-admin
 ```
 
 The configuration and certificates stay. A restart interrupts the service for a moment.
@@ -109,13 +146,14 @@ The configuration and certificates stay. A restart interrupts the service for a 
 ### Removal
 
 ```console
-sudo systemctl disable --now 3lisx
-sudo rm /etc/systemd/system/3lisx.service /etc/sysusers.d/3lisx.conf /usr/local/bin/3lisx
+sudo systemctl disable --now 3lisx 3lisx-admin
+sudo rm /etc/systemd/system/3lisx.service /etc/systemd/system/3lisx-admin.service \
+  /etc/sysusers.d/3lisx.conf /etc/tmpfiles.d/3lisx.conf /usr/local/bin/3lisx
 sudo systemctl daemon-reload
 ```
 
-`/etc/3lisx` and `/var/lib/3lisx` contain your configuration, certificates and private
-keys. Delete them only if you no longer need them.
+`/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin` contain your configuration,
+certificates and private keys. Delete them only if you no longer need them.
 
 ## Container
 
@@ -135,6 +173,7 @@ docker run --detach --name 3lisx --restart unless-stopped \
 - The volume `3lisx-state` contains automatic certificates, their keys and the history of
   the configuration, shown by `docker exec 3lisx 3lisx history`. Without it, every
   new container requests new certificates and soon reaches the limits of the authority.
+- The container only runs the server. The management API needs the systemd services for now.
 - The image contains no shell. Check a configuration with
   `docker run --rm --volume /etc/3lisx:/etc/3lisx:ro 3lisx check /etc/3lisx/config.toml`.
 - Reload with `docker exec 3lisx 3lisx reload`. It says whether the configuration was

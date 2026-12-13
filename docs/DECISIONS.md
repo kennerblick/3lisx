@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 on 2026-12-13.
+and 0014 to 0017 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -21,6 +21,9 @@ not rewritten; a new one replaces them.
 | [0012](#adr-0012-storage-of-acme-keys) | ACME keys in files that only the core can read | Accepted |
 | [0013](#adr-0013-proof-of-domain-control) | HTTP-01 first, no wildcards | Accepted |
 | [0014](#adr-0014-who-writes-the-configuration-file) | The management process writes the configuration file | Accepted |
+| [0015](#adr-0015-rights-of-the-management-process) | The management process has its own user | Accepted |
+| [0016](#adr-0016-certificate-of-the-management-address) | It creates its own certificate at first | Accepted |
+| [0017](#adr-0017-library-for-the-api) | `axum` for the API | Accepted |
 
 ## ADR-0001: Rust
 
@@ -246,3 +249,47 @@ can only read it.
 with a configuration that the next restart does not use. The management process can notice
 this, because the control socket names the hash of the active configuration. Whoever takes
 over the management process can change the configuration, but still not read private keys.
+
+## ADR-0015: Rights of the management process
+
+| Option | Assessment |
+| --- | --- |
+| Own user | A flaw in the API does not expose private keys. One more user and group to set up. |
+| User of the core | Simplest. Makes the separation from ADR-0007 worthless, because both could read the same files. |
+
+**Decision.** The user `elisx-admin`, set up like this:
+
+- It belongs to the group `elisx-control`, which may use the control socket.
+- The directory `/etc/3lisx` belongs to the group `elisx-admin`, so the management can
+  replace the configuration file. It is not a member of `elisx` and cannot read keys.
+- Database and certificate are in `/var/lib/3lisx-admin`, which the core cannot read.
+
+**Consequence.** The configuration file is readable for all local users. That is acceptable
+because it contains no secrets, only paths to them. Whoever takes over the management can
+also place files and links in `/etc/3lisx`. Root should therefore replace files there with
+`install` or `mv` and not write through existing ones.
+
+## ADR-0016: Certificate of the management address
+
+| Option | Assessment |
+| --- | --- |
+| Created at the first start | Encrypted from the beginning without preparation. Browsers warn at the first visit. |
+| Always a certificate of the user | No warning. Before the first use, people need a certificate for an address that is only reachable locally. |
+| No encryption on `127.0.0.1` | Simple. Other local users could take over the port while the management is not running, and nobody would notice. |
+
+**Decision.** The management creates a certificate at the first start and logs its
+fingerprint. People compare it once. Placing other files in its directory replaces it.
+
+ADR-0013 rejected self-signed certificates for public sites. Here it is acceptable: the
+address is only reachable locally by default, few people use it, and they can read the
+fingerprint on the same machine.
+
+## ADR-0017: Library for the API
+
+| Option | Assessment |
+| --- | --- |
+| `axum` | Built on `hyper` and Tokio, which 3lisx uses already, and maintained by the Tokio project. A few more dependencies. |
+| Only `hyper` | No new dependency. Own code for paths, login and errors, which is where security mistakes happen. |
+| `actix-web` | Mature. Brings its own HTTP implementation, so there would be two. |
+
+**Decision.** `axum`, only in the management process. The core does not use it.

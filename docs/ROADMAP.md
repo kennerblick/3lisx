@@ -25,16 +25,23 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: management process
+## Next task: audit log and history in the API
 
-**Goal.** `3lisx admin` runs as its own user, serves the first part of the REST API over
-HTTPS and writes the configuration file as decided in
-[ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file).
+**Goal.** It is visible who changed what and when, and the API can return to an older
+configuration.
 
-**Modules.** `crates/admin`, `crates/cli`, `packaging`.
+**Modules.** `crates/admin`, `crates/cli`.
 
-**To be decided first.** With which user and rights it runs, which certificate its address
-uses before there is one, and the library for the API.
+**Implementation.**
+
+1. Record every change and every refused access with time, token and result in the database.
+2. `GET /audit` for administrators.
+3. `GET /config/versions`, `GET /config/versions/{id}` and
+   `POST /config/versions/{id}/activate`, with user and comment of an activation.
+
+**Tests.** Entries after known actions, roles, return to an older version.
+
+**Finished when** these tests pass in CI.
 
 ## Documents that follow with their feature
 

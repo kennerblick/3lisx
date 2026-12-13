@@ -1,0 +1,2 @@
+# The directory hands down its group to the control socket (setgid).
+d /run/3lisx 2750 elisx elisx-control

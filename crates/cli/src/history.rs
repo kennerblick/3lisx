@@ -7,6 +7,7 @@ use std::{
 };
 
 use aws_lc_rs::digest::{SHA256, digest};
+use elisx_config::replace_file;
 
 use crate::service::now;
 
@@ -106,30 +107,18 @@ impl History {
         Ok(text.lines().filter_map(parse).collect())
     }
 
-    /// A crash never leaves an incomplete version.
     fn keep(&self, version: &str, text: &str) -> io::Result<()> {
         private_directories().create(&self.directory)?;
         let path = self.file(version);
         if fs::read_to_string(&path).is_ok_and(|kept| kept == text) {
             return Ok(());
         }
-        let new = path.with_extension("new");
-        match fs::remove_file(&new) {
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut file = private_file(0o400)
-            .write(true)
-            .create_new(true)
-            .open(&new)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(new, path)
+        replace_file(&path, text.as_bytes(), 0o400)
     }
 
     fn append(&self, version: &str) -> io::Result<()> {
         let now = now().map_err(io::Error::other)?;
-        let mut file = private_file(0o600)
+        let mut file = private_file()
             .append(true)
             .create(true)
             .open(self.activations_file())?;
@@ -160,11 +149,10 @@ pub fn version_of(text: &str) -> String {
         .collect()
 }
 
-#[cfg_attr(not(unix), allow(unused_variables))]
-fn private_file(mode: u32) -> OpenOptions {
+fn private_file() -> OpenOptions {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options
 }
 

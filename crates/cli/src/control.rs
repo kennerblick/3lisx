@@ -3,7 +3,10 @@
 
 use elisx_config::{Problem, Severity};
 use elisx_proxy::event;
-use hyper::{Method, Request, Response, StatusCode, header::IF_MATCH};
+use hyper::{
+    Method, Request, Response, StatusCode,
+    header::{ETAG, HeaderValue, IF_MATCH},
+};
 use serde_json::{Value, json};
 use tokio::{
     sync::{mpsc, oneshot},
@@ -17,8 +20,6 @@ use crate::{
 
 #[cfg(unix)]
 mod socket;
-#[cfg(unix)]
-pub use socket::ask;
 
 /// Only for development: other systems have no control socket.
 #[cfg(not(unix))]
@@ -27,10 +28,6 @@ mod socket {
         Err(std::io::ErrorKind::Unsupported.into())
     }
     pub async fn serve((): (), _questions: super::mpsc::Sender<super::Question>) {}
-}
-#[cfg(not(unix))]
-pub async fn ask(_method: Method, _path: &str) -> Result<(StatusCode, Value), String> {
-    Err("this system has no control socket".into())
 }
 
 /// The open socket. Dropping it closes all its connections.
@@ -87,6 +84,13 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
                 "configuration": service.version,
             }),
         ),
+        (&Method::GET, "/config") => {
+            let mut response = Response::new(service.text.clone());
+            if let Ok(tag) = HeaderValue::from_str(&tag(service)) {
+                response.headers_mut().insert(ETAG, tag);
+            }
+            response
+        }
         (&Method::POST, "/check") => {
             let problems = examine(text, true).1;
             let valid = !problems.iter().any(|p| p.severity == Severity::Error);

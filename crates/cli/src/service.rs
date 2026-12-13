@@ -18,6 +18,7 @@ pub struct Service {
     pub certificates: Certificates,
     /// Name of the configuration in force, as in the history.
     pub version: String,
+    pub text: String,
     pub started: String,
 }
 
@@ -51,6 +52,7 @@ impl Service {
             server,
             certificates,
             version: version_of(text),
+            text: text.into(),
             started: now()?,
         })
     }
@@ -103,6 +105,7 @@ impl Service {
         self.certificates.manage(&config, self.server.challenges());
         self.config = config;
         self.version = version_of(text);
+        self.text = text.into();
         record(text);
         Ok(problems)
     }

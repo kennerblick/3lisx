@@ -2,7 +2,7 @@
 
 This describes the target. Today the core process can check a configuration, serve
 it, replace it without interruption, forward requests and answer on the control socket.
-The management process does not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
+The management process can show, check and activate configurations. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Overview
 
@@ -41,11 +41,12 @@ Both processes come from the same executable.
 | Area | Location | Status |
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
-| Command line | `crates/cli` | `check`, `run`, `status`, `reload` and `history` exist |
+| Command line | `crates/cli` | `check`, `run`, `status`, `reload`, `history`, `admin` and `token` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
-| Management API, users, audit log | `crates/admin` | M3 |
+| Control socket, client side | `crates/control` | exists |
+| Management API, users, audit log | `crates/admin` | status, configuration and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | M4 |
 | Security checks | `crates/scan` | M5 |
 | Importers | `crates/import` | M6 |
@@ -353,6 +354,7 @@ for 3lisx itself and may change with any version.
 | Request | Purpose |
 | --- | --- |
 | `GET /status` | Version, start, hash of the active configuration |
+| `GET /config` | Active configuration, its quoted hash in `ETag` |
 | `POST /check` | Check the configuration in the body, change nothing |
 | `POST /reload` | Activate the changed configuration file |
 | `PUT /config` | Activate the configuration in the body |
@@ -363,8 +365,9 @@ for 3lisx itself and may change with any version.
   [ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file). Until then, a
   restart or reload returns to the file.
 - A configuration that cannot be activated leads to 422 with all problems.
-- Only the user of the core and root can connect. Whoever can do so controls 3lisx
-  and can let it serve every file that it can read itself.
+- Only the user of the core and root can connect, and the group of the directory if that
+  hands down its group (setgid). Whoever can connect controls 3lisx and can let it serve
+  every file that it can read itself.
 - Without a directory for the socket, 3lisx runs normally and logs
   `control socket not available`.
 
@@ -372,6 +375,25 @@ for 3lisx itself and may change with any version.
 
 REST with JSON below `/api/v1`, described by an OpenAPI document that CI compares
 with the implementation. The GUI uses only this public API.
+
+`3lisx admin` serves it, if the configuration contains an address:
+
+```toml
+[admin]
+address = "127.0.0.1:9443"
+```
+
+`GET /status`, `GET /config`, `POST /config/check`, `PUT /config` and access with tokens
+exist, the rest of this section is planned.
+
+- The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
+  the address needs a restart of the management process.
+- Tokens are created with `3lisx token create <name> <role> <days>` and sent as
+  `Authorization: Bearer`. They are 256 random bits, only their SHA-256 hash is stored.
+- `PUT /config` is refused with 409 if somebody has edited the configuration file without
+  activating it. No edit is lost that way.
+- At most 64 connections, 60 seconds each, 1 MiB per request.
+- Activations and refusals are logged with the name of the token.
 
 | Method and path | Purpose | Minimum role |
 | --- | --- | --- |
@@ -416,12 +438,14 @@ yet. It will be added with the API in M3.
 | --- | --- |
 | `/etc/3lisx/config.toml` | Configuration |
 | `/etc/3lisx/certs/` | Manually managed certificates |
-| `/var/lib/3lisx/` | Versions, ACME data, database |
+| `/var/lib/3lisx/` | Versions, ACME data |
+| `/var/lib/3lisx-admin/` | Database and certificate of the management |
 | `/run/3lisx/control.sock` | Control socket |
 
 [`INSTALLATION.md`](INSTALLATION.md) describes the systemd unit and the container image.
 Both use the same executable and the same paths. Neither runs as root: the service only
 gets `CAP_NET_BIND_SERVICE`, the container no right at all. The service can only write to
-`/var/lib/3lisx`, the image contains neither shell nor package manager. A backup
-consists of `/etc/3lisx` and `/var/lib/3lisx`, with a consistent database copy
+`/var/lib/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
+does not start the management yet and contains neither shell nor package manager. A backup
+consists of `/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin`, with a consistent database copy
 made by SQLite's backup function.

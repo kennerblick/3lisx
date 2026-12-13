@@ -25,8 +25,7 @@ NoNewPrivileges=yes
 # The only places to write to: /var/lib/3lisx, and /run/3lisx for the control socket.
 StateDirectory=3lisx
 StateDirectoryMode=0700
-RuntimeDirectory=3lisx
-RuntimeDirectoryMode=0700
+ReadWritePaths=-/run/3lisx
 UMask=0077
 ProtectSystem=strict
 ProtectHome=yes

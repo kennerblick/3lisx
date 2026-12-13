@@ -1,3 +1,4 @@
+mod admin;
 mod check;
 mod client;
 mod control;
@@ -16,7 +17,13 @@ Usage:
   3lisx reload                             activate its changed configuration file
   3lisx history                            list when which configuration became active
   3lisx history <version>                  print one of these configurations
+  3lisx admin <config.toml>                serve the management API
+  3lisx token create <name> <role> <days>  create a token for this API and print it
+  3lisx token list                         list names, roles and expiry of the tokens
+  3lisx token delete <name>                end the access of a token
   3lisx --version
+
+Roles: read-only, operator, administrator
 
 Exit status: 0 success, 1 invalid configuration or failed start, 2 usage or I/O error";
 
@@ -34,6 +41,10 @@ fn main() -> ExitCode {
         ["reload"] => client::reload(),
         ["history"] => history::show(None),
         ["history", version] if !version.starts_with('-') => history::show(Some(version)),
+        ["admin", path] if !path.starts_with('-') => admin::run(path),
+        ["token", "create", name, role, days] => admin::create_token(name, role, days),
+        ["token", "list"] => admin::list_tokens(),
+        ["token", "delete", name] => admin::delete_token(name),
         ["--version"] => {
             println!("3lisx {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS

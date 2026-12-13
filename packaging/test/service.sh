@@ -8,7 +8,7 @@ if [ "${CI:-}" != true ]; then
     echo "This changes the system and therefore only runs in CI."
     exit 1
 fi
-trap '[ $? = 0 ] || journalctl --unit 3lisx --no-pager --lines 50' EXIT
+trap '[ $? = 0 ] || journalctl --unit 3lisx --unit 3lisx-admin --no-pager --lines 50' EXIT
 
 create_site
 mkdir -p /srv/backend/app
@@ -17,7 +17,7 @@ python3 -m http.server 8081 --bind 127.0.0.1 --directory /srv/backend 2>/dev/nul
 backend=$!
 
 ../install.sh
-install --mode 640 --group elisx config.toml /etc/3lisx/config.toml
+install --mode 644 config.toml /etc/3lisx/config.toml
 systemctl start 3lisx
 eventually answers / 200
 
@@ -29,7 +29,8 @@ process=$(systemctl show --property MainPID --value 3lisx)
 expect "user" elisx "$(stat --format %U "/proc/$process")"
 expect "rights" 0000000000000400 "$(awk '/^CapEff/ {print $2}' "/proc/$process/status")"
 expect "no way to more rights" 1 "$(awk '/^NoNewPrivs/ {print $2}' "/proc/$process/status")"
-expect "control socket" "elisx 600" "$(stat --format '%U %a' /run/3lisx/control.sock)"
+expect "control socket" "elisx elisx-control 660" \
+    "$(stat --format '%U %G %a' /run/3lisx/control.sock)"
 if sudo -u nobody 3lisx status; then
     expect "other users at the control socket" "an error" "success"
 fi
@@ -59,11 +60,40 @@ systemctl reload 3lisx
 eventually answers /app/ 200
 expect "history" 3 "$(3lisx history | wc -l)"
 
+api=https://127.0.0.1:9443/api/v1
+ask() {
+    curl --silent --fail --cacert /var/lib/3lisx-admin/certificate.pem \
+        --header "Authorization: Bearer $token" "$@"
+}
+token=$(sudo -u elisx-admin 3lisx token create test operator 1)
+systemctl start 3lisx-admin
+eventually ask "$api/status"
+base=$(ask --include "$api/config" | tr -d '\r' | sed -n 's/^etag: //p')
+sed 's|path = "/app"|path = "/managed"|' config.toml |
+    ask --request PUT --header "If-Match: $base" --data-binary @- "$api/config"
+expect "change with the API" 404 "$(status /app/)"
+
+process=$(systemctl show --property MainPID --value 3lisx-admin)
+expect "user of the management" elisx-admin "$(stat --format %U "/proc/$process")"
+expect "rights of the management" 0000000000000000 \
+    "$(awk '/^CapEff/ {print $2}' "/proc/$process/status")"
+install -D --mode 640 --group elisx /dev/null /etc/3lisx/certs/key.pem
+for private in /etc/3lisx/certs/key.pem /var/lib/3lisx/acme; do
+    if sudo -u elisx-admin test -r "$private"; then
+        expect "management reads $private" "an error" "success"
+    fi
+done
+systemd-analyze security --no-pager --threshold 20 3lisx-admin.service > /dev/null
+echo "ok: rating of the management by systemd"
+
 ../install.sh > /dev/null
-expect "update keeps the configuration" 1 "$(grep -c '"/app"' /etc/3lisx/config.toml)"
+expect "update keeps the configuration" 1 "$(grep -c '"/managed"' /etc/3lisx/config.toml)"
 systemctl restart 3lisx
 eventually answers / 200
+expect "change with the API after a restart" 404 "$(status /app/)"
 
-systemctl stop 3lisx
-expect "end" success "$(systemctl show --property Result --value 3lisx)"
+systemctl stop 3lisx 3lisx-admin
+for service in 3lisx 3lisx-admin; do
+    expect "end of $service" success "$(systemctl show --property Result --value $service)"
+done
 kill "$backend"
