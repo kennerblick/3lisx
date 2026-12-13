@@ -1,24 +1,20 @@
-use std::{
-    error::Error,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+mod body;
+mod check;
+mod client;
+mod servers;
 
-use elisx_tls::{client_config, system_roots};
+use std::{error::Error, sync::Arc, time::Duration};
+
 use hyper::{
     Request, Response, StatusCode, Uri, Version,
     body::Incoming,
     http::uri::{PathAndQuery, Scheme},
 };
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::{
-    client::legacy::{self, connect::HttpConnector},
-    rt::{TokioExecutor, TokioTimer},
-};
+use hyper_util::client::legacy;
+use tokio::task::JoinSet;
 
+pub use self::client::Clients;
+use self::{body::SharedBody, check::Check, servers::Servers};
 use crate::{
     activity::{ActiveBody, Activity},
     handler::Refusal,
@@ -27,52 +23,37 @@ use crate::{
     log::with_causes,
 };
 
-const IDLE_CONNECTION: Duration = Duration::from_secs(30);
-
-pub type Client = legacy::Client<HttpsConnector<HttpConnector>, ActiveBody<Incoming>>;
-
-pub fn client(limits: &Limits) -> Result<Client, String> {
-    let tls = client_config(system_roots()).map_err(|e| e.to_string())?;
-    let mut tcp = HttpConnector::new();
-    tcp.enforce_http(false);
-    tcp.set_nodelay(true);
-    tcp.set_connect_timeout(Some(limits.backend_connect));
-    let connector = HttpsConnectorBuilder::new()
-        .with_tls_config(tls)
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(tcp);
-    Ok(legacy::Client::builder(TokioExecutor::new())
-        .pool_timer(TokioTimer::new())
-        .pool_idle_timeout(IDLE_CONNECTION)
-        .http1_max_buf_size(limits.header_bytes)
-        .build(connector))
-}
-
-/// A group of equal servers, used in turn.
+/// A group of equal servers, used in turn. Failed ones are skipped.
 pub struct Upstream {
     name: String,
-    servers: Vec<Uri>,
-    next: AtomicUsize,
-    client: Client,
+    servers: Servers,
+    clients: Clients,
     response_timeout: Duration,
+    /// End when this is dropped.
+    _checks: JoinSet<()>,
 }
 
 impl Upstream {
     pub fn new(
         config: &elisx_config::Upstream,
-        client: Client,
+        clients: Clients,
         limits: &Limits,
     ) -> Result<Arc<Self>, String> {
-        let servers = config.servers.iter().map(|server| server.parse());
+        let in_upstream = |e: String| format!("upstream {:?}: {e}", config.name);
+        let servers = Servers::new(config, limits.backend_pause).map_err(in_upstream)?;
+        let mut checks = JoinSet::new();
+        if let Some(settings) = &config.check {
+            let check = Check::new(settings, limits.backend_check).map_err(in_upstream)?;
+            for server in servers.iter() {
+                checks.spawn(check.clone().repeat(server.clone(), clients.checks.clone()));
+            }
+        }
         Ok(Arc::new(Self {
             name: config.name.clone(),
-            servers: servers
-                .collect::<Result<_, _>>()
-                .map_err(|e| format!("upstream {:?}: {e}", config.name))?,
-            next: AtomicUsize::new(0),
-            client,
+            servers,
+            clients,
             response_timeout: limits.backend_response,
+            _checks: checks,
         }))
     }
 
@@ -80,44 +61,63 @@ impl Upstream {
         &self.name
     }
 
-    /// Expects headers that are already prepared for a backend.
+    /// Expects headers that are already prepared for a backend. Another server is
+    /// only tried if there was no connection: otherwise the request may already
+    /// have had an effect.
     pub async fn forward(
         &self,
         request: Request<Incoming>,
         activity: Arc<Activity>,
     ) -> Result<Response<Incoming>, Refusal> {
-        let mut request = request.map(|body| ActiveBody::new(body, activity.clone()));
-        *request.uri_mut() = self.target(request.uri())?;
-        *request.version_mut() = Version::HTTP_11;
+        let (mut head, body) = request.into_parts();
+        let body = SharedBody::new(ActiveBody::new(body, activity.clone()));
+        head.version = Version::HTTP_11;
 
-        let mut response = tokio::select! {
-            response = self.client.request(request) => response.map_err(|e| refusal(&e))?,
-            () = activity.stalled(self.response_timeout) => {
-                return Err(Refusal::new(StatusCode::GATEWAY_TIMEOUT, "backend did not respond"));
+        let mut failure = Refusal::new(StatusCode::BAD_GATEWAY, "upstream has no servers");
+        for server in self.servers.candidates() {
+            head.uri = address(&server.uri, head.uri.path_and_query())
+                .map_err(|e| Refusal::bad_request(e.to_string()))?;
+            let request = Request::from_parts(head.clone(), body.clone());
+            let result = tokio::select! {
+                result = self.clients.requests.request(request) => result,
+                () = activity.stalled(self.response_timeout) => {
+                    return Err(Refusal::new(StatusCode::GATEWAY_TIMEOUT, "backend did not respond"));
+                }
+            };
+            match result {
+                Ok(response) => {
+                    server.answered();
+                    return prepare_for_client(response);
+                }
+                Err(error) if error.is_connect() => {
+                    server.unreachable(&with_causes(&error));
+                    failure = refusal(&error);
+                }
+                Err(error) => return Err(refusal(&error)),
             }
-        };
-        if response.status().is_informational() {
-            return Err(Refusal::new(
-                StatusCode::BAD_GATEWAY,
-                "backend switched protocols without being asked",
-            ));
         }
-        remove_hop_by_hop(response.headers_mut());
-        *response.version_mut() = Version::HTTP_11;
-        Ok(response)
+        Err(failure)
     }
+}
 
-    fn target(&self, requested: &Uri) -> Result<Uri, Refusal> {
-        let turn = self.next.fetch_add(1, Ordering::Relaxed);
-        let server = &self.servers[turn % self.servers.len()];
-        let mut parts = server.clone().into_parts();
-        parts.scheme = parts.scheme.or(Some(Scheme::HTTP));
-        parts.path_and_query = requested
-            .path_and_query()
-            .cloned()
-            .or(Some(PathAndQuery::from_static("/")));
-        Uri::from_parts(parts).map_err(|e| Refusal::bad_request(e.to_string()))
+/// The address of a path on a server.
+fn address(server: &Uri, path: Option<&PathAndQuery>) -> Result<Uri, hyper::http::Error> {
+    let mut parts = server.clone().into_parts();
+    parts.scheme = parts.scheme.or(Some(Scheme::HTTP));
+    parts.path_and_query = path.cloned().or(Some(PathAndQuery::from_static("/")));
+    Ok(Uri::from_parts(parts)?)
+}
+
+fn prepare_for_client(mut response: Response<Incoming>) -> Result<Response<Incoming>, Refusal> {
+    if response.status().is_informational() {
+        return Err(Refusal::new(
+            StatusCode::BAD_GATEWAY,
+            "backend switched protocols without being asked",
+        ));
     }
+    remove_hop_by_hop(response.headers_mut());
+    *response.version_mut() = Version::HTTP_11;
+    Ok(response)
 }
 
 fn refusal(error: &legacy::Error) -> Refusal {

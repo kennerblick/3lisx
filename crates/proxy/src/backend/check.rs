@@ -1,0 +1,48 @@
+use std::{sync::Arc, time::Duration};
+
+use hyper::http::uri::PathAndQuery;
+use tokio::time::{sleep, timeout};
+
+use super::{address, client::CheckClient, servers::Server};
+use crate::log::with_causes;
+
+/// Asks a server regularly whether it is able to work.
+#[derive(Clone)]
+pub struct Check {
+    path: PathAndQuery,
+    status: u16,
+    interval: Duration,
+    timeout: Duration,
+}
+
+impl Check {
+    pub fn new(config: &elisx_config::Check, timeout: Duration) -> Result<Self, String> {
+        Ok(Self {
+            path: config.path.parse().map_err(|e| format!("check: {e}"))?,
+            status: config.status,
+            interval: Duration::from_secs(config.interval_seconds),
+            timeout,
+        })
+    }
+
+    pub async fn repeat(self, server: Arc<Server>, client: CheckClient) {
+        loop {
+            server.checked(self.ask(&server, &client).await);
+            sleep(self.interval).await;
+        }
+    }
+
+    async fn ask(&self, server: &Server, client: &CheckClient) -> Result<(), String> {
+        let uri = address(&server.uri, Some(&self.path)).map_err(|e| e.to_string())?;
+        let response = timeout(self.timeout, client.get(uri))
+            .await
+            .map_err(|_| "check: no answer in time".to_owned())?
+            .map_err(|e| format!("check: {}", with_causes(&e)))?;
+        let status = response.status().as_u16();
+        if status == self.status {
+            Ok(())
+        } else {
+            Err(format!("check: status {status} instead of {}", self.status))
+        }
+    }
+}

@@ -5,7 +5,7 @@ use elisx_tls::{covers, load_certificate, server_config};
 use tokio_rustls::TlsAcceptor;
 
 use crate::{
-    backend::{self, Upstream},
+    backend::{Clients, Upstream},
     challenges::Challenges,
     limits::Limits,
     routing::{Action, Route, Site},
@@ -41,11 +41,11 @@ pub fn listeners(
     limits: &Limits,
     challenges: &Challenges,
 ) -> Result<Vec<Listener>, String> {
-    let client = backend::client(limits)?;
+    let clients = Clients::new(limits)?;
     let upstreams = config
         .upstreams
         .iter()
-        .map(|u| Ok((u.name.clone(), Upstream::new(u, client.clone(), limits)?)))
+        .map(|u| Ok((u.name.clone(), Upstream::new(u, clients.clone(), limits)?)))
         .collect::<Result<Upstreams, String>>()?;
     let sites = config
         .sites

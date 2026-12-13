@@ -66,6 +66,11 @@ fn single_mistakes() {
     error("\"/static\"", "\"/a%2fb\"", "invalid path");
     error(address, "\"127.0.0.1:80\"", "conflicts with");
     error(address, "\"0.0.0.0:0\"", "port 0");
+    error("path = \"/health\"", "path = \"health\"", "invalid path");
+    error("path = \"/health\"", "path = \"/a#b\"", "invalid path");
+    error("path = \"/health\"", "path = \"/a b\"", "invalid path");
+    error("status = 200", "status = 101", "between 200 and 599");
+    error("_seconds = 10", "_seconds = 0", "between 1 and 3600");
     error("chain = \"/", "chain = \"", "not an absolute path");
     error(redirect, "/relative", "absolute http(s) URL");
     error(redirect, "https://{uri}", "absolute http(s) URL");

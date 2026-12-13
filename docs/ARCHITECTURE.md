@@ -42,7 +42,7 @@ Both processes come from the same executable.
 | Configuration model and validation | `crates/config` | exists |
 | Command line | `crates/cli` | `check` and `run` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
-| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding and redirects exist |
+| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, failover and redirects exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
@@ -86,7 +86,7 @@ erDiagram
 | Health | Optional address of the health endpoint |
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
-| Upstream | A named group of backend servers |
+| Upstream | A named group of backend servers with an optional check |
 | Site | Host names on one or more listeners |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
@@ -107,7 +107,7 @@ Rules for requests:
 - A redirect is temporary (status 307), so that browsers do not keep a mistake.
   `{host}` and `{uri}` in its target stand for the requested host and the path
   with query.
-- The servers of an upstream are used in turn. Failed servers are not skipped yet.
+- The servers of an upstream are used in turn, [failed ones are skipped](#failed-backends).
 - HTTPS backends need TLS 1.3 and a certificate that the system trusts.
 - IPv6 listeners are bound IPv6-only. `[::]:443` and `0.0.0.0:443` are two
   listeners.
@@ -118,6 +118,32 @@ The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto
 set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
 `X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
 of that proxy; trusted proxies will become configurable.
+
+### Failed backends
+
+- If no connection to a server is possible, the request goes to the next one, and the
+  failed server is skipped for 10 seconds. Then a single request finds out whether it
+  works again.
+- Once there was a connection, a request is never sent to another server, whatever its
+  method: it may already have had an effect. Requests that are on their way when a server
+  fails therefore get status 502.
+- If all servers have failed, they are tried anyway. An attempt is better than a certain
+  error, and a server that returns is used at once.
+- Error responses and slow answers do not count as failures, because they may concern a
+  single request only. An optional check finds servers that accept connections but do not
+  work:
+
+```toml
+[upstream.check]
+path = "/health"
+status = 200           # default
+interval_seconds = 10  # default
+```
+
+A check is a `GET` request to every server with the address of the server as `Host`.
+A server that does not answer with this status within 5 seconds is skipped until a check
+succeeds. Changes are logged as `backend failed` and `backend works again`, with
+the server and the reason. A reload starts with all servers in use.
 
 ### Automatic certificates
 
@@ -165,7 +191,8 @@ allowed, because container platforms need it, but leads to a warning.
 | Requests at a time per HTTP/2 connection | 100 |
 | TLS handshake | 10 seconds |
 | Connecting to a backend | 5 seconds |
-| Silence of a backend before its response | 60 seconds |
+| Silence of a backend before its response | 60 seconds, including attempts with other servers |
+| Answer to a backend check | 5 seconds |
 | Connection without any progress | 75 seconds |
 | Running requests after a stop signal | 30 seconds |
 

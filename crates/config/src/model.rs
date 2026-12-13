@@ -109,6 +109,29 @@ pub struct Upstream {
     pub name: String,
     /// `http://host:port` or `https://host:port`.
     pub servers: Vec<String>,
+    pub check: Option<Check>,
+}
+
+/// Servers that fail this check get no requests while others work.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    /// Requested with `GET`, may contain a query.
+    pub path: String,
+    #[serde(default = "Check::default_status")]
+    pub status: u16,
+    #[serde(default = "Check::default_interval")]
+    pub interval_seconds: u64,
+}
+
+impl Check {
+    fn default_status() -> u16 {
+        200
+    }
+
+    fn default_interval() -> u64 {
+        10
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

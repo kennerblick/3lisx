@@ -22,6 +22,12 @@ key = "/etc/3lisx/certs/example.com/key.pem"
 name = "app"
 servers = ["http://10.0.0.10:8080", "http://10.0.0.11:8080"]
 
+# Optional: servers that do not answer this request as expected are skipped.
+[upstream.check]
+path = "/health"
+status = 200
+interval_seconds = 10
+
 [[site]]
 hosts = ["example.com", "*.example.com"]
 listeners = ["https"]
