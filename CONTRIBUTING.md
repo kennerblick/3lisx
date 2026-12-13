@@ -23,7 +23,7 @@ Report vulnerabilities privately, as described in
 - No own cryptography, no `unsafe` code, no insecure defaults.
 - No unfinished feature presented as working.
 - No keys, passwords or real customer configurations, not even in tests.
-- New dependencies need a reason and a licence allowed in `deny.toml`.
+- New dependencies need a reason and a licence allowed in `deny.toml`, also in `web/`.
 
 ## Licence
 

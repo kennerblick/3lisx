@@ -12,6 +12,18 @@ cargo test --workspace
 cargo deny check        # needs: cargo install cargo-deny
 ```
 
+For the GUI, with Node.js. The browser tests use the real executable:
+
+```console
+cd web
+npm ci
+npm run check
+npm run build
+cargo build
+npx playwright install --with-deps chromium firefox
+npm test
+```
+
 The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`.
 Tests for file permissions only run on Linux and other Unix systems. The TLS tests
 need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
@@ -58,7 +70,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
-| GUI | Browser tests | M4 |
+| GUI | Login, password, end of a session, small screens, strict policy; in Chromium and Firefox | now |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 
 Performance numbers are only published with the method and raw data.
@@ -74,7 +86,7 @@ week.
 | --- | --- |
 | Build, format, lint, unit tests | configured |
 | Integration tests | configured |
-| Dependency audit | configured: advisories, licences, sources |
+| Dependency audit | configured: advisories, licences, sources, `npm audit` for the GUI |
 | Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | configured |

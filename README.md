@@ -7,7 +7,7 @@ web GUI, an API or plain configuration files.
 > **Status: early development, not for production.** 3lisx can forward requests
 > and WebSocket connections to several backends, skip failed ones, serve static files,
 > redirect, obtain certificates automatically, keep older configurations and show metrics.
-> The GUI does not exist yet. The [roadmap](docs/ROADMAP.md) shows
+> The GUI only shows the state so far. The [roadmap](docs/ROADMAP.md) shows
 > what comes next.
 
 ## Goals

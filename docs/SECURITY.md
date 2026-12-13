@@ -59,6 +59,7 @@ that saturate the network link.
   addresses gets more attempts, so do not make the management public.
 - Runs as its own user that cannot read private keys
   ([ADR-0015](DECISIONS.md#adr-0015-rights-of-the-management-process)).
+- The GUI may only run its own script and load its own files, and no other page may embed it.
 - Multi-factor login follows after the first GUI release.
 
 ## TLS and post-quantum policy

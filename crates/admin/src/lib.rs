@@ -2,7 +2,7 @@
 //! server through its control socket.
 //!
 //! `server` accepts connections, `caller` finds out who asks, `api` answers,
-//! `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
+//! `gui` delivers the pages, `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
 //! `rollback` is for the command line, `edit` changes single sites, `login` checks passwords.
 //! `database` contains `users`, `sessions`, `tokens` and the `audit` log, `secret` creates keys.
 
@@ -14,6 +14,7 @@ mod config_file;
 mod core;
 mod database;
 mod edit;
+mod gui;
 mod login;
 mod openapi;
 mod problem;

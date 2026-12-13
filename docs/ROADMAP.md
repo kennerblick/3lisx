@@ -25,17 +25,15 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: frame of the GUI
+## Next task: sites in the GUI
 
-**Goal.** People open the management address in a browser, log in and see the state of the
-server. Built as decided in
-[ADR-0019](DECISIONS.md#adr-0019-how-the-gui-is-built-and-delivered).
+**Goal.** A site can be created, changed and removed without editing a file.
 
-**Parts.** Project in `web/` with checks in CI, delivery by the management process with a
-strict Content Security Policy, login, log out and change of the password, navigation, and a
-first page with version and active configuration.
+**Parts.** List of the sites, a wizard that asks for host names, target and certificate, a
+comparison of the old and the new configuration before it is activated, and the result of
+the check next to the field it belongs to.
 
-**Finished when** a browser test logs in against the real executable.
+**Finished when** a browser test sets up a site and the server answers for it.
 
 Upstreams and certificates get their own paths in the API together with the pages of the GUI
 that need them.

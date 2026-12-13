@@ -67,6 +67,8 @@ ask() {
 token=$(sudo -u elisx-admin 3lisx token create test operator 1)
 systemctl start 3lisx-admin
 eventually ask "$api/status"
+ask --output /tmp/page.html https://127.0.0.1:9443/
+expect "GUI" 1 "$(grep -c /app.js /tmp/page.html)"
 base=$(ask --include "$api/config" | tr -d '\r' | sed -n 's/^etag: //p')
 sed 's|path = "/app"|path = "/managed"|' config.toml |
     ask --request PUT --header "If-Match: $base" --data-binary @- "$api/config"

@@ -12,8 +12,8 @@ use axum::{
         rejection::{PathRejection, QueryRejection, StringRejection},
     },
     http::{
-        HeaderMap, HeaderValue, Request, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MATCH},
+        HeaderMap, Request, StatusCode,
+        header::{CONTENT_TYPE, ETAG, IF_MATCH},
     },
     middleware::map_response,
     response::{IntoResponse, Response},
@@ -29,6 +29,7 @@ use crate::{
     config_file::{Change, ConfigFile},
     core,
     database::Database,
+    gui,
     login::Login,
     openapi,
     problem::Problem,
@@ -85,12 +86,13 @@ pub fn routes(app: App) -> Router {
         });
     Router::new()
         .nest("/api/v1", api)
+        .merge(gui::routes())
         .fallback(async || Problem::new(StatusCode::NOT_FOUND, "unknown path"))
         .method_not_allowed_fallback(async || {
             Problem::new(StatusCode::METHOD_NOT_ALLOWED, "unknown method")
         })
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
-        .layer(map_response(forbid_storing))
+        .layer(map_response(gui::protect))
         .with_state(app)
 }
 
@@ -233,11 +235,5 @@ fn answer(kind: &'static str, from_core: axum::http::Response<String>) -> Respon
     if let Some(tag) = head.headers.remove(ETAG) {
         response.headers_mut().insert(ETAG, tag);
     }
-    response
-}
-
-async fn forbid_storing(mut response: Response) -> Response {
-    let never = HeaderValue::from_static("no-store");
-    response.headers_mut().insert(CACHE_CONTROL, never);
     response
 }
