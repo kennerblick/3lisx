@@ -30,5 +30,7 @@ sed 's|path = "/"|path = "/new"|' config.toml > "$config/config.toml"
 docker kill --signal HUP "$name" > /dev/null
 eventually answers / 404 8080
 
+expect "history" 2 "$(docker exec "$name" 3lisx history | wc -l)"
+
 docker stop "$name" > /dev/null
 expect "end" 0 "$(docker inspect --format '{{.State.ExitCode}}' "$name")"

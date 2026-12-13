@@ -40,9 +40,9 @@ Both processes come from the same executable.
 | Area | Location | Status |
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
-| Command line | `crates/cli` | `check` and `run` exist |
+| Command line | `crates/cli` | `check`, `run` and `history` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
-| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files and redirects exist |
+| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
@@ -309,11 +309,11 @@ Checking never changes anything. Activating always includes checking.
    finish on the old state, connections stay open.
 6. **Record.** Store the version as active.
 
-A failure in steps 1 to 4 leaves the running configuration untouched. A failure
-in step 6 switches back.
+A failure in steps 1 to 4 leaves the running configuration untouched. A failure in
+step 6, for example a full disk, is only logged as `configuration not kept`: the new
+configuration already works, and switching back could fail as well.
 
-Steps 1 to 5 exist: `3lisx run` performs them at the start and whenever it receives
-`SIGHUP`. Until the control socket exists, the result is only visible in the log.
+`3lisx run` performs these steps at the start and whenever it receives `SIGHUP`. Until the control socket exists, the result is only visible in the log.
 Details of the switch:
 
 - Addresses that stay the same keep their socket, so no connection is refused.
@@ -324,11 +324,22 @@ Details of the switch:
   of `0.0.0.0:80`, cannot be opened while running. The activation fails and changes
   nothing; such a change needs a restart.
 
-Every activated configuration is kept as a read-only file named after its
-SHA-256 hash, with time, user and comment. Activation names the version it was
-based on and is refused if another one has become active in the meantime, so
-nobody overwrites a colleague's change unnoticed. Rolling back means activating
-an older version, with the same checks.
+### History
+
+Every activated configuration is kept in `/var/lib/3lisx/versions`, as a read-only file
+named after its SHA-256 hash. The file `activations` lists when which version became
+active. Nothing is deleted automatically.
+
+- `3lisx history` lists the activations, `3lisx history <version>` prints a version. The
+  beginning of its name is enough. A file that no longer fits its name is refused.
+- Rolling back means activating an older version like any other change, with the same
+  checks. [`INSTALLATION.md`](INSTALLATION.md#return-to-an-older-configuration) shows how.
+- The directory is `versions` below `STATE_DIRECTORY`, which systemd sets, otherwise
+  below `/var/lib/3lisx`.
+
+Planned with the API in M3: user and comment of an activation. Activation then names the
+version it was based on and is refused if another one has become active in the meantime,
+so nobody overwrites a colleague's change unnoticed.
 
 Certificates are referenced by path and are not part of a version. A rollback
 therefore does not restore an old certificate.

@@ -16,9 +16,9 @@ pub fn check(path: &str, files: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Reads and checks a configuration and prints all problems. An error contains
-/// the exit status.
-pub fn load(path: &str, files: bool) -> Result<Config, ExitCode> {
+/// Reads and checks a configuration and prints all problems. Returns it with its
+/// text, an error contains the exit status.
+pub fn load(path: &str, files: bool) -> Result<(Config, String), ExitCode> {
     let text = fs::read_to_string(path).map_err(|e| {
         eprintln!("error: cannot read {path}: {e}");
         ExitCode::from(2)
@@ -44,5 +44,5 @@ pub fn load(path: &str, files: bool) -> Result<Config, ExitCode> {
         eprintln!("{path}: invalid");
         return Err(ExitCode::FAILURE);
     }
-    Ok(config)
+    Ok((config, text))
 }
