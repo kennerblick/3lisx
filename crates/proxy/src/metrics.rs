@@ -39,8 +39,15 @@ struct Inner {
 pub struct Configured {
     pub public: bool,
     pub upstreams: Vec<Arc<Upstream>>,
-    /// Name and end of validity.
-    pub certificates: Vec<(String, SystemTime)>,
+    pub certificates: Vec<CertificateInUse>,
+}
+
+/// Only what people need to know about its validity.
+#[derive(Clone)]
+pub struct CertificateInUse {
+    pub name: String,
+    pub valid_from: SystemTime,
+    pub expires: SystemTime,
 }
 
 /// A finished request. Names are empty if the request did not get that far.
@@ -130,6 +137,12 @@ impl Metrics {
         *current.unwrap_or_else(PoisonError::into_inner) = configured;
     }
 
+    pub fn certificates(&self) -> Vec<CertificateInUse> {
+        let current = self.0.configured.lock();
+        let current = current.unwrap_or_else(PoisonError::into_inner);
+        current.certificates.clone()
+    }
+
     pub fn count(&self, request: &Finished) {
         let status = match request.status {
             Some(status) => format!("{}xx", status / 100),
@@ -174,11 +187,12 @@ impl Metrics {
             }
         }
         inner.certificates.clear();
-        for (name, end) in &configured.certificates {
+        for certificate in &configured.certificates {
             let labels = CertificateLabels {
-                certificate: name.clone(),
+                certificate: certificate.name.clone(),
             };
-            let seconds = end.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            let expires = certificate.expires.duration_since(UNIX_EPOCH);
+            let seconds = expires.unwrap_or_default().as_secs();
             let gauge = inner.certificates.get_or_create(&labels);
             gauge.set(number(seconds));
         }

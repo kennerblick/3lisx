@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { type Account, logOut } from "./api.ts";
 import { Failure } from "./Failure.tsx";
+import { Certificates } from "./pages/Certificates.tsx";
+import { History } from "./pages/History.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Password } from "./pages/Password.tsx";
+import { PastVersion } from "./pages/PastVersion.tsx";
 import { SiteEditor } from "./pages/SiteEditor.tsx";
 import { Sites } from "./pages/Sites.tsx";
 import { texts } from "./texts.ts";
@@ -37,6 +40,8 @@ export function Frame({ account, onLeave }: Properties) {
         <nav aria-label={texts.navigation}>
           {link("", texts.overview)}
           {link("sites", texts.sites)}
+          {link("certificates", texts.certificates)}
+          {link("history", texts.history)}
           {link("password", texts.changePassword)}
         </nav>
         <span className="account">
@@ -56,13 +61,20 @@ export function Frame({ account, onLeave }: Properties) {
 
 function Page({ page, account, onLeave }: Properties & { page: string }) {
   const [kind, name] = page.split("/");
+  const mayChange = account.role !== "read-only";
   switch (kind) {
     case "sites":
-      return <Sites mayChange={account.role !== "read-only"} />;
+      return <Sites mayChange={mayChange} />;
     case "new-site":
       return <SiteEditor />;
     case "site":
       return <SiteEditor key={name} name={name ?? ""} />;
+    case "certificates":
+      return <Certificates />;
+    case "history":
+      return <History />;
+    case "version":
+      return <PastVersion key={name} id={name ?? ""} mayChange={mayChange} />;
     case "password":
       return <Password name={account.name} onChanged={() => onLeave(texts.passwordChanged)} />;
     default:

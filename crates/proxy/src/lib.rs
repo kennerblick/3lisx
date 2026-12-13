@@ -27,6 +27,7 @@ mod websocket;
 pub use challenges::{Challenges, PublishedAnswer};
 pub use limits::Limits;
 pub use log::{event, with_causes};
+pub use metrics::CertificateInUse;
 pub use server::Server;
 
 /// For the targets in `fuzz/`, which only see public items.

@@ -47,7 +47,7 @@ Both processes come from the same executable.
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Control socket, client side | `crates/control` | exists |
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
-| Web GUI (TypeScript, React) | `web/` | login, state, sites and password exist |
+| Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history and password exist |
 | Security checks | `crates/scan` | M5 |
 | Importers | `crates/import` | M6 |
 
@@ -355,6 +355,7 @@ for 3lisx itself and may change with any version.
 | --- | --- |
 | `GET /status` | Version, start, hash of the active configuration |
 | `GET /config` | Active configuration, its quoted hash in `ETag` |
+| `GET /certificates` | Name and validity of the certificates in use |
 | `GET /versions`, `GET /versions/{hash}` | History, one version. The beginning of a hash is enough |
 | `POST /check` | Check the configuration in the body, change nothing |
 | `POST /reload` | Activate the changed configuration file |
@@ -427,7 +428,7 @@ exist, the rest of this section is planned.
 | `GET /sites`, `GET /sites/{name}` | Sites of the active configuration | read-only |
 | `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | operator |
 | `POST /config/edit` | Show the configuration after a change of several parts, activate nothing | read-only |
-| `GET /listeners`, `GET /upstreams`, `GET /certificates` | Parts of the active configuration. Their live state is planned | read-only |
+| `GET /listeners`, `GET /upstreams`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
 | `POST /scans`, `GET /scans/{id}` | Security check | operator |

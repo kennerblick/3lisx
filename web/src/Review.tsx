@@ -1,19 +1,22 @@
 import { type FormEvent, useState } from "react";
-import { activate, ApiError, type Edited } from "../api.ts";
-import { Comparison } from "../Comparison.tsx";
-import { Failure } from "../Failure.tsx";
-import { Field } from "../Field.tsx";
-import { texts } from "../texts.ts";
-import { messageOf } from "../useLoad.ts";
+import { activate, ApiError, type Edited } from "./api.ts";
+import { Comparison } from "./Comparison.tsx";
+import { Failure } from "./Failure.tsx";
+import { Field } from "./Field.tsx";
+import { Findings } from "./Findings.tsx";
+import { texts } from "./texts.ts";
+import { messageOf } from "./useLoad.ts";
 
 interface Properties {
   before: string;
   edited: Edited;
+  /** The page after the activation. */
+  next: string;
   onBack: () => void;
 }
 
 /** Nothing becomes active before people have seen the difference. */
-export function Review({ before, edited, onBack }: Properties) {
+export function Review({ before, edited, next, onBack }: Properties) {
   const [comment, setComment] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,7 +27,7 @@ export function Review({ before, edited, onBack }: Properties) {
     setFailure("");
     activate(edited, comment).then(
       () => {
-        window.location.hash = "sites";
+        window.location.hash = next;
       },
       (error: unknown) => {
         const outdated = error instanceof ApiError && error.status === 412;
@@ -38,18 +41,7 @@ export function Review({ before, edited, onBack }: Properties) {
     <>
       <h2>{texts.comparison}</h2>
       <Comparison before={before} after={edited.configuration} />
-      {edited.problems.length > 0 && (
-        <>
-          <h2>{texts.warnings}</h2>
-          <ul>
-            {edited.problems.map(({ at, message }) => (
-              <li key={`${at} ${message}`}>
-                <code>{at}</code>: {message}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <Findings problems={edited.problems} />
       <form onSubmit={submit}>
         <Field
           label={texts.comment}

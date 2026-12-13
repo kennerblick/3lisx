@@ -24,6 +24,12 @@ export interface Certificate {
   acme?: boolean;
 }
 
+export interface CertificateState extends Certificate {
+  /** Both are missing as long as there is no certificate. */
+  valid_from?: string;
+  expires?: string;
+}
+
 export interface Upstream {
   name: string;
   servers: string[];
@@ -57,10 +63,28 @@ export interface Problem {
   message: string;
 }
 
-export interface Edited {
-  configuration: string;
+/** Of a check. */
+export interface Result {
   valid: boolean;
   problems: Problem[];
+}
+
+export interface Configuration {
+  text: string;
+  /** Names this version when it is changed. */
+  base: string;
+}
+
+/** An activation in the history. */
+export interface Version {
+  time: string;
+  version: string;
+  user: string;
+  comment: string;
+}
+
+export interface Edited extends Result {
+  configuration: string;
   /** The version that the change is based on. */
   base: string;
 }
@@ -126,8 +150,24 @@ export async function getStatus(): Promise<Status> {
   return (await request("GET", "/status")).json();
 }
 
-export async function getConfiguration(): Promise<string> {
-  return (await request("GET", "/config")).text();
+export async function getConfiguration(): Promise<Configuration> {
+  const response = await request("GET", "/config");
+  return { text: await response.text(), base: baseOf(response) };
+}
+
+export async function getVersions(): Promise<Version[]> {
+  return (await request("GET", "/config/versions")).json();
+}
+
+/** An earlier version and whether it could be activated now. */
+export async function getVersion(id: string): Promise<{ configuration: string } & Result> {
+  const configuration = await (await request("GET", `/config/versions/${id}`)).text();
+  const result = await send("/config/check", { method: "POST", body: configuration });
+  return { configuration, ...(await result.json()) };
+}
+
+function baseOf(response: Response): string {
+  return response.headers.get("ETag") ?? "";
 }
 
 export async function getSites(): Promise<Site[]> {
@@ -138,7 +178,7 @@ export async function getListeners(): Promise<Listener[]> {
   return (await request("GET", "/listeners")).json();
 }
 
-export async function getCertificates(): Promise<Certificate[]> {
+export async function getCertificates(): Promise<CertificateState[]> {
   return (await request("GET", "/certificates")).json();
 }
 
@@ -149,7 +189,7 @@ export async function getUpstreams(): Promise<Upstream[]> {
 /** Only calculates the new configuration. */
 export async function editConfiguration(edit: Edit): Promise<Edited> {
   const response = await request("POST", "/config/edit", edit);
-  return { ...(await response.json()), base: response.headers.get("ETag") ?? "" };
+  return { ...(await response.json()), base: baseOf(response) };
 }
 
 export async function activate({ configuration, base }: Edited, comment: string) {

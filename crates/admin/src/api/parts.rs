@@ -22,10 +22,20 @@ pub async fn listeners(caller: Caller) -> Answer {
     active.answer(&json!(active.config()?.listeners))
 }
 
+/// Adds the validity of those in use. One that is not obtained yet has none.
 pub async fn certificates(caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
     let active = Active::load().await?;
-    active.answer(&json!(active.config()?.certificates))
+    let mut certificates = json!(active.config()?.certificates);
+    let in_use: Vec<Value> = serde_json::from_str(core::get("/certificates").await?.body())
+        .map_err(|e| Problem::internal(e.to_string()))?;
+    for certificate in certificates.as_array_mut().into_iter().flatten() {
+        let state = in_use.iter().find(|one| one["name"] == certificate["name"]);
+        for (key, value) in state.and_then(Value::as_object).into_iter().flatten() {
+            certificate[key] = value.clone();
+        }
+    }
+    active.answer(&certificates)
 }
 
 pub async fn upstreams(caller: Caller) -> Answer {

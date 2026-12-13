@@ -3,7 +3,7 @@
 
 use elisx_config::{Problem, Severity};
 use elisx_control::{COMMENT, USER};
-use elisx_proxy::event;
+use elisx_proxy::{CertificateInUse, event};
 use hyper::{
     Method, Request, Response, StatusCode,
     header::{ETAG, HeaderValue, IF_MATCH},
@@ -17,7 +17,7 @@ use tokio::{
 use crate::{
     check::examine,
     history::{History, Origin},
-    service::{Failure, Service},
+    service::{Failure, Service, to_text},
 };
 
 /// Followed by the beginning of a hash.
@@ -96,6 +96,10 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
             }
             response
         }
+        (&Method::GET, "/certificates") => {
+            let certificates = service.certificates_in_use();
+            reply(StatusCode::OK, &certificates.iter().map(describe).collect())
+        }
         (&Method::GET, "/versions") => match History::open().to_json() {
             Ok(versions) => reply(StatusCode::OK, &versions),
             Err(message) => error(StatusCode::INTERNAL_SERVER_ERROR, &message),
@@ -139,6 +143,14 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
         }
         _ => error(StatusCode::NOT_FOUND, "unknown method or path"),
     }
+}
+
+fn describe(certificate: &CertificateInUse) -> Value {
+    json!({
+        "name": certificate.name,
+        "valid_from": to_text(certificate.valid_from).ok(),
+        "expires": to_text(certificate.expires).ok(),
+    })
 }
 
 fn origin(request: &Request<String>) -> Option<Origin> {

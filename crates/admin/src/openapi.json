@@ -301,7 +301,7 @@
     "/certificates": {
       "get": {
         "operationId": "listCertificates",
-        "summary": "Certificates of the active configuration",
+        "summary": "Certificates of the active configuration and their validity",
         "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
         "responses": {
           "200": {
@@ -309,7 +309,7 @@
             "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
             "content": {
               "application/json": {
-                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Certificate" } }
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/CertificateState" } }
               }
             }
           },
@@ -707,6 +707,18 @@
           "chain": { "type": "string", "description": "File with the certificate." },
           "key": { "type": "string", "description": "File with the private key. Its content is never shown." },
           "acme": { "type": "boolean", "description": "Obtained and renewed automatically." }
+        }
+      },
+      "CertificateState": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "chain": { "type": "string", "description": "File with the certificate." },
+          "key": { "type": "string", "description": "File with the private key. Its content is never shown." },
+          "acme": { "type": "boolean", "description": "Obtained and renewed automatically." },
+          "valid_from": { "type": "string", "format": "date-time", "description": "Missing as long as there is no certificate." },
+          "expires": { "type": "string", "format": "date-time", "description": "Of the certificate in use. Missing as long as there is none." }
         }
       },
       "Upstream": {
