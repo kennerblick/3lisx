@@ -15,7 +15,7 @@ use self::{
     hosts::{check_hosts, check_site_listeners},
     listeners::check_listeners,
     routes::check_routes,
-    servers::check_servers,
+    servers::check_upstream,
 };
 use crate::{Config, Problem, SCHEMA_VERSION, problem::Report};
 
@@ -59,11 +59,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     }
     check_certificates(&mut report, config);
     for (i, upstream) in config.upstreams.iter().enumerate() {
-        check_servers(
-            &mut report,
-            &format!("upstream[{i}].servers"),
-            &upstream.servers,
-        );
+        check_upstream(&mut report, &format!("upstream[{i}]"), upstream);
     }
 
     // (listener index, lower-case host) -> where it was first used

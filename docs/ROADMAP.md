@@ -25,21 +25,22 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: skip failed backends
+## Next task: static files
 
-**Goal.** A failed backend server does not cause errors as long as another one works.
+**Goal.** A site can serve a directory with `root`, which the configuration already
+knows but the server still refuses.
 
-**Modules.** `crates/proxy`, `crates/config`.
+**Modules.** `crates/proxy`.
 
 **Implementation.**
 
-1. Take a server out of rotation after failed connections, and try it again later.
-2. Optional active checks: request a path at an interval and expect a status.
-3. Send a request to the next server if the connection failed before anything was
-   sent.
+1. Serve files below the directory for `GET` and `HEAD`, with type, length,
+   modification time and ranges.
+2. Never leave the directory, not even through symbolic links. No directory listing, no
+   hidden files.
 
-**Tests.** A server fails and returns under load. All servers fail. A request that may
-have had an effect is never sent twice.
+**Tests.** Attempts to leave the directory, links, hidden files, ranges, conditional
+requests, large files under load.
 
 **Finished when** these tests pass in CI.
 

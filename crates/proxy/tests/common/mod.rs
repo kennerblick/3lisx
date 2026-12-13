@@ -18,36 +18,50 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
+    task::JoinSet,
     time::timeout,
 };
 
 pub const BIG: usize = 20 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// A backend that describes each request in its response.
+/// A backend that describes each request in its response. Dropping it closes its
+/// address and all connections at once.
 pub struct Backend {
     pub address: SocketAddr,
-    requests: Arc<AtomicUsize>,
+    pub requests: Arc<AtomicUsize>,
+    _task: JoinSet<()>,
 }
 
 impl Backend {
     pub async fn start() -> Self {
-        let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::start_at("127.0.0.1:0").await
+    }
+
+    pub async fn start_at(address: impl ToSocketAddrs) -> Self {
+        let socket = TcpListener::bind(address).await.unwrap();
         let address = socket.local_addr().unwrap();
         let requests = Arc::new(AtomicUsize::new(0));
         let counter = requests.clone();
-        tokio::spawn(async move {
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            let mut connections = JoinSet::new();
             while let Ok((stream, _)) = socket.accept().await {
                 let counter = counter.clone();
                 let service = service_fn(move |request| {
                     counter.fetch_add(1, Ordering::SeqCst);
                     answer(request)
                 });
-                tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+                connections
+                    .spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
             }
         });
-        Self { address, requests }
+        Self {
+            address,
+            requests,
+            _task: task,
+        }
     }
 
     pub fn requests(&self) -> usize {
@@ -132,6 +146,11 @@ pub fn get(path: &str) -> String {
 }
 
 pub fn plain_config(backend: SocketAddr) -> String {
+    balanced_config(&[backend])
+}
+
+pub fn balanced_config(backends: &[SocketAddr]) -> String {
+    let servers: Vec<_> = backends.iter().map(|b| format!("http://{b}")).collect();
     format!(
         r#"
         version = 1
@@ -141,7 +160,7 @@ pub fn plain_config(backend: SocketAddr) -> String {
         protocol = "http"
         [[upstream]]
         name = "app"
-        servers = ["http://{backend}"]
+        servers = {servers:?}
         [[site]]
         hosts = ["example.com"]
         listeners = ["http"]

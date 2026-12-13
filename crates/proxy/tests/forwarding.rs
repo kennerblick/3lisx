@@ -106,13 +106,7 @@ async fn unreachable_backend_gives_502() {
 #[tokio::test]
 async fn servers_are_used_in_turn() {
     let (first, second) = (Backend::start().await, Backend::start().await);
-    let config = common::plain_config(first.address).replace(
-        &format!("\"http://{}\"", first.address),
-        &format!(
-            "\"http://{}\", \"http://{}\"",
-            first.address, second.address
-        ),
-    );
+    let config = common::balanced_config(&[first.address, second.address]);
     let proxy = Proxy::start(&config, Limits::default());
 
     for _ in 0..4 {

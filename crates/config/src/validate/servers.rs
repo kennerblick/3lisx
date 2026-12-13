@@ -1,8 +1,37 @@
-use http::Uri;
+use http::{Uri, uri::PathAndQuery};
 
-use crate::problem::Report;
+use crate::{Check, Upstream, problem::Report};
 
-pub(super) fn check_servers(report: &mut Report, at: &str, servers: &[String]) {
+const LONGEST_INTERVAL: u64 = 3600;
+
+pub(super) fn check_upstream(report: &mut Report, at: &str, upstream: &Upstream) {
+    check_servers(report, &format!("{at}.servers"), &upstream.servers);
+    if let Some(check) = &upstream.check {
+        check_check(report, &format!("{at}.check"), check);
+    }
+}
+
+fn check_check(report: &mut Report, at: &str, check: &Check) {
+    let path = &check.path;
+    let is_path = path.starts_with('/') && !path.contains('#');
+    if !is_path || path.parse::<PathAndQuery>().is_err() {
+        report.error(
+            format!("{at}.path"),
+            format!("invalid path {path:?}: must start with '/' and contain no '#'"),
+        );
+    }
+    if !(200..=599).contains(&check.status) {
+        report.error(format!("{at}.status"), "must be between 200 and 599");
+    }
+    if !(1..=LONGEST_INTERVAL).contains(&check.interval_seconds) {
+        report.error(
+            format!("{at}.interval_seconds"),
+            format!("must be between 1 and {LONGEST_INTERVAL}"),
+        );
+    }
+}
+
+fn check_servers(report: &mut Report, at: &str, servers: &[String]) {
     if servers.is_empty() {
         report.error(at, "at least one server is required");
     }
