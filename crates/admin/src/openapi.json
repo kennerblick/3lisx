@@ -749,6 +749,12 @@
           "listeners": { "type": "array", "items": { "type": "string" } },
           "certificate": { "type": "string", "description": "Required if a listener uses HTTPS." },
           "limit": { "$ref": "#/components/schemas/RequestLimit" },
+          "max_body_mib": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 100,
+            "description": "The largest body of a request that is forwarded. Larger ones get status 413."
+          },
           "route": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } }
         }
       },

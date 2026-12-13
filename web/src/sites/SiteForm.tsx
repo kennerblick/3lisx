@@ -39,6 +39,7 @@ export function SiteForm(properties: Properties) {
     "listeners",
     "certificate",
     "limit",
+    "max_body_mib",
     ...draft.routes.map((_, i) => routePlace(i)),
   ];
   const placed = new Set(shown.flatMap(at));
@@ -107,6 +108,16 @@ export function SiteForm(properties: Properties) {
         limit={draft.limit}
         problems={messages("limit")}
         onChange={(limit) => set({ limit })}
+      />
+      <Field
+        label={texts.maxBody}
+        hint={texts.maxBodyHint}
+        type="number"
+        min={1}
+        required={false}
+        value={draft.maxBody}
+        onValue={(maxBody) => set({ maxBody })}
+        problems={messages("max_body_mib")}
       />
       {draft.routes.map((route, index) => (
         <RouteFields

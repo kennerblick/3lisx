@@ -33,15 +33,22 @@ pub struct Site {
     /// The first host.
     pub name: String,
     pub throttle: Option<Throttle>,
+    pub max_body: u64,
     routes: Vec<Route>,
 }
 
 impl Site {
-    pub fn new(name: String, throttle: Option<Throttle>, mut routes: Vec<Route>) -> Self {
+    pub fn new(
+        name: String,
+        throttle: Option<Throttle>,
+        max_body: u64,
+        mut routes: Vec<Route>,
+    ) -> Self {
         routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
         Self {
             name,
             throttle,
+            max_body,
             routes,
         }
     }
@@ -159,7 +166,7 @@ mod tests {
     fn matched(path: &str) -> Option<String> {
         let routes = ["/", "/app", "/app/admin"]
             .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
-        let site = Site::new("test".into(), None, routes.into());
+        let site = Site::new("test".into(), None, 0, routes.into());
         match &site.route(&RoutePath::parse(path)?)?.action {
             Action::Redirect(prefix) => Some(prefix.clone()),
             _ => None,

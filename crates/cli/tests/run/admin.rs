@@ -275,6 +275,7 @@ fn single_sites_are_changed() {
         "hosts": ["new.example"],
         "listeners": ["plain"],
         "limit": { "requests_per_second": 20, "burst": 100 },
+        "max_body_mib": 2000,
         "route": [{ "path": "/", "upstream": "back" }],
     });
 

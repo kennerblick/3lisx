@@ -118,7 +118,7 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
     let name = site.hosts.first().cloned().unwrap_or_default();
     let throttle = site.limit.as_ref().map(Throttle::new);
     let routes = routes.collect::<Result<_, String>>()?;
-    Ok(Site::new(name, throttle, routes))
+    Ok(Site::new(name, throttle, site.max_body_bytes(), routes))
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {

@@ -48,6 +48,7 @@ export interface Site {
   listeners: string[];
   certificate?: string;
   limit?: RequestLimit;
+  max_body_mib?: number;
   route: Route[];
 }
 

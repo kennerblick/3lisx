@@ -25,13 +25,12 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: limit for the size of bodies
+## Next task: header rules
 
-**Goal.** A client cannot send an endless body to a backend that does not protect itself.
-This is a known gap in the [threat model](SECURITY.md#threat-model).
+**Goal.** A site can send security headers such as HSTS without a change in its backend.
 
-**Open decisions.** The default value, and where it is configured, because it becomes part
-of the configuration schema.
+**Open decisions.** Which headers are set by default, and how rules are written, because
+they become part of the configuration schema.
 
 ## Documents that follow with their feature
 

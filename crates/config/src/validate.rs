@@ -85,6 +85,9 @@ pub fn validate(config: &Config) -> Vec<Problem> {
         if let Some(limit) = &site.limit {
             check_request_limit(&mut report, &at, limit);
         }
+        if site.max_body_mib == Some(0) {
+            report.error(format!("{at}.max_body_mib"), "must be at least 1");
+        }
         check_routes(&mut report, &at, &site.routes, &upstreams);
     }
     report.0
