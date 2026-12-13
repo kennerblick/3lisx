@@ -5,7 +5,7 @@ use std::{
     process::ExitCode,
 };
 
-use elisx_admin::{Tokens, serve};
+use elisx_admin::{Database, serve};
 use elisx_proxy::event;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Runtime;
@@ -15,6 +15,8 @@ use crate::{
     signals::{Signal, Signals},
 };
 
+/// Who did something, in the audit log.
+const COMMAND_LINE: &str = "command line";
 const DEFAULT_STATE: &str = "/var/lib/3lisx-admin";
 
 /// Serves the management API.
@@ -41,18 +43,20 @@ pub fn run(path: &str) -> ExitCode {
 }
 
 pub fn create_token(name: &str, role: &str, days: &str) -> ExitCode {
-    with_tokens(|tokens| {
+    with_database(|database| {
         let days = days.parse().map_err(|_| format!("{days:?} is no number"))?;
-        let token = tokens.create(name, role.parse()?, days)?;
+        let token = database.create_token(name, role.parse()?, days)?;
         eprintln!("This token is not shown again:");
         println!("{token}");
-        Ok(())
+        let action = format!("create token {name}");
+        let detail = format!("{role}, {days} days");
+        database.record(COMMAND_LINE, &action, true, &detail)
     })
 }
 
 pub fn list_tokens() -> ExitCode {
-    with_tokens(|tokens| {
-        for token in tokens.list()? {
+    with_database(|database| {
+        for token in database.tokens()? {
             let expires = OffsetDateTime::from_unix_timestamp(token.expires);
             let expires = expires.map_err(|e| e.to_string())?;
             let expires = expires.format(&Rfc3339).map_err(|e| e.to_string())?;
@@ -63,14 +67,16 @@ pub fn list_tokens() -> ExitCode {
 }
 
 pub fn delete_token(name: &str) -> ExitCode {
-    with_tokens(|tokens| match tokens.delete(name)? {
-        true => Ok(()),
-        false => Err(format!("no token {name:?}")),
+    with_database(|database| {
+        if !database.delete_token(name)? {
+            return Err(format!("no token {name:?}"));
+        }
+        database.record(COMMAND_LINE, &format!("delete token {name}"), true, "")
     })
 }
 
-fn with_tokens(work: impl FnOnce(&Tokens) -> Result<(), String>) -> ExitCode {
-    finish(state().and_then(|state| work(&Tokens::open(&state)?)))
+fn with_database(work: impl FnOnce(&Database) -> Result<(), String>) -> ExitCode {
+    finish(state().and_then(|state| work(&Database::open(&state)?)))
 }
 
 fn finish(result: Result<(), String>) -> ExitCode {

@@ -1,19 +1,13 @@
-use std::{
-    fmt,
-    path::Path,
-    str::FromStr,
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
-};
+use std::{fmt, str::FromStr};
 
 use aws_lc_rs::{
     digest::{SHA256, digest},
     rand,
 };
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
-use time::OffsetDateTime;
+use rusqlite::{OptionalExtension, Row};
 
-const SCHEMA: i64 = 1;
+use crate::database::{Database, now};
+
 const DAY: i64 = 24 * 3600;
 const MOST_DAYS: i64 = 3650;
 
@@ -60,29 +54,11 @@ pub struct Token {
     pub expires: i64,
 }
 
-/// The tokens that give access to the API. Only their hashes are stored. They are
-/// long and random, so a slow hash would not make them safer.
-pub struct Tokens(Mutex<Connection>);
-
-impl Tokens {
-    /// Creates the database if there is none.
-    pub fn open(directory: &Path) -> Result<Self, String> {
-        let path = directory.join("management.db");
-        let open = || {
-            let mut database = Connection::open(&path)?;
-            database.busy_timeout(Duration::from_secs(5))?;
-            let schema = create_tables(&mut database)?;
-            Ok::<_, rusqlite::Error>((database, schema))
-        };
-        match open() {
-            Ok((database, SCHEMA)) => Ok(Self(Mutex::new(database))),
-            Ok(_) => Err(format!("{path:?} was written by a newer version")),
-            Err(e) => Err(format!("cannot open {path:?}: {e}")),
-        }
-    }
-
+/// Only the hashes of tokens are stored. Tokens are long and random, so a slow hash
+/// would not make them safer.
+impl Database {
     /// Returns the new token.
-    pub fn create(&self, name: &str, role: Role, days: i64) -> Result<String, String> {
+    pub fn create_token(&self, name: &str, role: Role, days: i64) -> Result<String, String> {
         let allowed = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
         if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
             return Err("a name has up to 64 letters, digits, '-', '_' or '.'".into());
@@ -94,7 +70,7 @@ impl Tokens {
         rand::fill(&mut secret).map_err(|e| e.to_string())?;
         let secret = secret.iter().map(|byte| format!("{byte:02x}"));
         let token = format!("elisx_{}", secret.collect::<String>());
-        let added = self.database().execute(
+        let added = self.connection().execute(
             "INSERT INTO token (name, hash, role, expires) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (name) DO NOTHING",
             (name, hash(&token), role.name(), now() + days * DAY),
@@ -105,8 +81,8 @@ impl Tokens {
         }
     }
 
-    pub fn list(&self) -> Result<Vec<Token>, String> {
-        let database = self.database();
+    pub fn tokens(&self) -> Result<Vec<Token>, String> {
+        let database = self.connection();
         let list = || {
             let mut query =
                 database.prepare("SELECT name, role, expires FROM token ORDER BY name")?;
@@ -118,16 +94,16 @@ impl Tokens {
     }
 
     /// Whether there was such a token.
-    pub fn delete(&self, name: &str) -> Result<bool, String> {
+    pub fn delete_token(&self, name: &str) -> Result<bool, String> {
         let deleted = self
-            .database()
+            .connection()
             .execute("DELETE FROM token WHERE name = ?1", [name]);
         deleted.map(|n| n > 0).map_err(|e| e.to_string())
     }
 
     /// The entry of a token, if it is known and has not expired.
-    pub fn find(&self, token: &str) -> Result<Option<Token>, String> {
-        self.database()
+    pub fn find_token(&self, token: &str) -> Result<Option<Token>, String> {
+        self.connection()
             .query_row(
                 "SELECT name, role, expires FROM token WHERE hash = ?1 AND expires > ?2",
                 (hash(token), now()),
@@ -136,29 +112,6 @@ impl Tokens {
             .optional()
             .map_err(|e| e.to_string())
     }
-
-    fn database(&self) -> MutexGuard<'_, Connection> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// Returns the version of the schema.
-fn create_tables(database: &mut Connection) -> rusqlite::Result<i64> {
-    let version = |c: &Connection| c.pragma_query_value(None, "user_version", |row| row.get(0));
-    let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if version(&change)? == 0 {
-        change.execute_batch(
-            "CREATE TABLE token (
-                 name TEXT PRIMARY KEY,
-                 hash BLOB NOT NULL UNIQUE,
-                 role TEXT NOT NULL,
-                 expires INTEGER NOT NULL
-             ) STRICT",
-        )?;
-        change.pragma_update(None, "user_version", SCHEMA)?;
-    }
-    change.commit()?;
-    version(database)
 }
 
 fn read(row: &Row) -> rusqlite::Result<Token> {
@@ -170,10 +123,6 @@ fn read(row: &Row) -> rusqlite::Result<Token> {
     })
 }
 
-fn now() -> i64 {
-    OffsetDateTime::now_utc().unix_timestamp()
-}
-
 fn hash(token: &str) -> Vec<u8> {
     digest(&SHA256, token.as_bytes()).as_ref().into()
 }
@@ -181,35 +130,29 @@ fn hash(token: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::tests::Directory;
 
     #[test]
     fn tokens_work_until_they_expire_or_are_deleted() {
-        let directory = std::env::temp_dir().join(format!("elisx-tokens-{}", std::process::id()));
-        std::fs::create_dir(&directory).unwrap();
-        let tokens = Tokens::open(&directory).unwrap();
-        let token = tokens.create("ci", Role::Operator, 1).unwrap();
+        let directory = Directory::new("tokens");
+        let database = Database::open(&directory.0).unwrap();
+        let token = database.create_token("ci", Role::Operator, 1).unwrap();
         for (name, days) in [("ci", 1), ("no spaces", 1), ("", 1), ("a", 0), ("a", 3651)] {
-            assert!(tokens.create(name, Role::ReadOnly, days).is_err());
+            assert!(database.create_token(name, Role::ReadOnly, days).is_err());
         }
 
-        let again = Tokens::open(&directory).unwrap();
-        let found = again.find(&token).unwrap().unwrap();
+        let again = Database::open(&directory.0).unwrap();
+        let found = again.find_token(&token).unwrap().unwrap();
         assert_eq!((found.name.as_str(), found.role), ("ci", Role::Operator));
-        assert!(again.find("elisx_").unwrap().is_none());
-        let stored = std::fs::read(directory.join("management.db")).unwrap();
+        assert!(again.find_token("elisx_").unwrap().is_none());
+        let stored = std::fs::read(directory.0.join("management.db")).unwrap();
         let secret = token.trim_start_matches("elisx_").as_bytes();
         assert!(!stored.windows(secret.len()).any(|part| part == secret));
 
         let expire = "UPDATE token SET expires = ?1";
-        tokens.database().execute(expire, [now()]).unwrap();
-        assert!(again.find(&token).unwrap().is_none());
-        assert!(tokens.delete("ci").unwrap());
-        assert!(!tokens.delete("ci").unwrap());
-
-        let newer = SCHEMA + 1;
-        let change = tokens.database().pragma_update(None, "user_version", newer);
-        change.unwrap();
-        assert!(Tokens::open(&directory).is_err());
-        std::fs::remove_dir_all(directory).unwrap();
+        database.connection().execute(expire, [now()]).unwrap();
+        assert!(again.find_token(&token).unwrap().is_none());
+        assert!(database.delete_token("ci").unwrap());
+        assert!(!database.delete_token("ci").unwrap());
     }
 }

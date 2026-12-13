@@ -11,6 +11,10 @@ mod client;
 #[cfg(unix)]
 pub use client::ask;
 
+/// Headers of an activation: who wants it and why.
+pub const USER: &str = "3lisx-user";
+pub const COMMENT: &str = "3lisx-comment";
+
 const DEFAULT_RUNTIME: &str = "/run/3lisx";
 
 /// systemd names the directory of a service in `RUNTIME_DIRECTORY`.

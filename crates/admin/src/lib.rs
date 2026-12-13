@@ -1,15 +1,21 @@
 //! The management process. It knows no private key of a site and only reaches the
 //! server through its control socket.
 //!
-//! `server` accepts connections, `api` answers requests, `tokens` decides who may
-//! ask, `config_file` activates and writes the configuration.
+//! `server` accepts connections, `caller` finds out who asks, `api` answers,
+//! `config_file` activates and writes the configuration, `core` talks to the server.
+//! `database` contains `tokens` and the `audit` log.
 
 mod api;
+mod audit;
+mod caller;
 mod certificate;
 mod config_file;
+mod core;
+mod database;
 mod problem;
 mod server;
 mod tokens;
 
+pub use database::Database;
 pub use server::serve;
-pub use tokens::{Role, Token, Tokens};
+pub use tokens::{Role, Token};

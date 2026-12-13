@@ -2,6 +2,7 @@
 //! over a Unix socket that only the owner can open.
 
 use elisx_config::{Problem, Severity};
+use elisx_control::{COMMENT, USER};
 use elisx_proxy::event;
 use hyper::{
     Method, Request, Response, StatusCode,
@@ -15,8 +16,12 @@ use tokio::{
 
 use crate::{
     check::examine,
+    history::{History, Origin},
     service::{Failure, Service},
 };
+
+/// Followed by the beginning of a hash.
+const VERSION: &str = "/versions/";
 
 #[cfg(unix)]
 mod socket;
@@ -91,6 +96,16 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
             }
             response
         }
+        (&Method::GET, "/versions") => match History::open().to_json() {
+            Ok(versions) => reply(StatusCode::OK, &versions),
+            Err(message) => error(StatusCode::INTERNAL_SERVER_ERROR, &message),
+        },
+        (&Method::GET, path) if path.starts_with(VERSION) => {
+            match History::open().read(&path[VERSION.len()..]) {
+                Ok(text) => Response::new(text),
+                Err(message) => error(StatusCode::NOT_FOUND, &message),
+            }
+        }
         (&Method::POST, "/check") => {
             let problems = examine(text, true).1;
             let valid = !problems.iter().any(|p| p.severity == Severity::Error);
@@ -116,11 +131,25 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
                     "another configuration has become active",
                 );
             }
-            let result = service.activate(text);
+            let Some(origin) = origin(request) else {
+                return error(StatusCode::BAD_REQUEST, "user or comment is not UTF-8");
+            };
+            let result = service.activate(text, &origin);
             activation(service, result)
         }
         _ => error(StatusCode::NOT_FOUND, "unknown method or path"),
     }
+}
+
+fn origin(request: &Request<String>) -> Option<Origin> {
+    let header = |name| match request.headers().get(name) {
+        Some(value) => String::from_utf8(value.as_bytes().into()).ok(),
+        None => Some(String::new()),
+    };
+    Some(Origin {
+        user: header(USER)?,
+        comment: header(COMMENT)?,
+    })
 }
 
 fn activation(service: &Service, result: Result<Vec<Problem>, Failure>) -> Response<String> {
