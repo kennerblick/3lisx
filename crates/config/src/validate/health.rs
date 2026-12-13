@@ -20,6 +20,11 @@ pub(super) fn check_health(report: &mut Report, health: &Health, listeners: &[Li
         }
     }
     if !address.ip().to_canonical().is_loopback() {
-        report.warn(AT, "the health endpoint is reachable from other machines");
+        let what = if health.metrics {
+            "the health endpoint with all metrics is"
+        } else {
+            "the health endpoint is"
+        };
+        report.warn(AT, format!("{what} reachable from other machines"));
     }
 }

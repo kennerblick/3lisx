@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use elisx_config::{Config, HostMap, Protocol, TlsProfile};
-use elisx_tls::{covers, load_certificate, server_config};
+use elisx_tls::{covers, load_certificate, server_config, validity};
 use tokio_rustls::TlsAcceptor;
 
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
     challenges::Challenges,
     files::Files,
     limits::Limits,
+    metrics::{Configured, Metrics},
     routing::{Action, Route, Site},
 };
 
@@ -18,6 +19,7 @@ pub struct Listener {
     pub tls: Option<TlsAcceptor>,
     pub sites: HostMap<Arc<Site>>,
     pub challenges: Challenges,
+    pub metrics: Metrics,
 }
 
 impl Listener {
@@ -36,12 +38,14 @@ impl Listener {
 
 type Upstreams = HashMap<String, Arc<Upstream>>;
 
-/// Builds all listeners of a checked configuration, in its order.
-pub fn listeners(
+/// The listeners of a checked configuration, in its order, and what to look at for
+/// the metrics.
+pub fn build(
     config: &Config,
     limits: &Limits,
     challenges: &Challenges,
-) -> Result<Vec<Listener>, String> {
+    metrics: &Metrics,
+) -> Result<(Vec<Listener>, Configured), String> {
     let clients = Clients::new(limits)?;
     let upstreams = config
         .upstreams
@@ -54,7 +58,7 @@ pub fn listeners(
         .map(|s| site(s, &upstreams).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
-    config
+    let listeners = config
         .listeners
         .iter()
         .map(|listener| {
@@ -69,9 +73,23 @@ pub fn listeners(
                     .map(|(i, host)| (host.clone(), sites[i].clone()))
                     .collect(),
                 challenges: challenges.clone(),
+                metrics: metrics.clone(),
             })
         })
-        .collect()
+        .collect::<Result<_, String>>()?;
+    let configured = Configured {
+        public: config.health.as_ref().is_some_and(|health| health.metrics),
+        upstreams: upstreams.into_values().collect(),
+        certificates: config
+            .certificates
+            .iter()
+            .filter_map(|certificate| {
+                let loaded = load_certificate(&config.files_of(certificate)?).ok()?;
+                Some((certificate.name.clone(), validity(&loaded)?.1))
+            })
+            .collect(),
+    };
+    Ok((listeners, configured))
 }
 
 fn sites_of<'a>(
@@ -91,7 +109,8 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
             .map_err(|e| format!("site {:?}, route {:?}: {e}", site.hosts, route.path))?;
         Ok(Route::new(&route.path, action))
     });
-    Ok(Site::new(routes.collect::<Result<_, String>>()?))
+    let name = site.hosts.first().cloned().unwrap_or_default();
+    Ok(Site::new(name, routes.collect::<Result<_, String>>()?))
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {

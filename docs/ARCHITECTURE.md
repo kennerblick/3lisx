@@ -228,6 +228,37 @@ nothing about sites, backends or the version, and is not logged. Public listener
 treat `/health` like any other path. An address that other machines can reach is
 allowed, because container platforms need it, but leads to a warning.
 
+### Metrics
+
+Off unless configured, because they contain the names of sites and backends:
+
+```toml
+[health]
+address = "127.0.0.1:9090"
+metrics = true
+```
+
+`GET /metrics` on this address returns the figures in the format of Prometheus:
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `elisx_requests_total` | listener, site, upstream, status | Finished requests; status is `2xx` to `5xx`, or `none` if the client left before |
+| `elisx_request_duration_seconds` | listener, site | Histogram of the time until the response was sent completely |
+| `elisx_response_body_bytes_total` | listener, site | Sent bodies |
+| `elisx_connections` | | Open connections |
+| `elisx_connections_refused_total` | | Connections of clients that had too many |
+| `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |
+| `elisx_certificate_expiry_timestamp_seconds` | certificate | End of validity in Unix time |
+
+- `site` is the first host of a site in the configuration. Requests for unknown hosts have
+  an empty `site`. Clients can therefore never create new labels.
+- Without a check, a failed backend stays at 0 until a request has reached it again.
+- A missing certificate has no value. Alarms should also cover that case.
+- Figures survive a reload and begin at 0 after a restart.
+
+Useful alarms: `elisx_backend_up == 0`, and less than 14 days left of a certificate:
+`elisx_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
+
 ### Limits
 
 | Limit | Value |
@@ -337,8 +368,8 @@ yet. It will be added with the API in M3.
 
 - **Logs:** JSON to standard output, one line per request. No query strings,
   cookies or authorization headers by default.
-- **Metrics:** Prometheus format on the management address. Labels are limited to
-  configured names, so requests cannot create new time series.
+- **Metrics:** [Prometheus format](#metrics) on the address of the health endpoint.
+  Labels are limited to configured names, so requests cannot create new time series.
 - **Latency:** histograms, from which p50, p95 and p99 are derived.
 - **History:** the GUI shows recent data. Long-term storage is left to
   Prometheus.

@@ -19,6 +19,7 @@ mod health;
 mod limits;
 mod listener;
 mod log;
+mod metrics;
 mod routing;
 mod server;
 mod websocket;

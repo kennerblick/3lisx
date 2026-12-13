@@ -30,13 +30,15 @@ impl Route {
 }
 
 pub struct Site {
+    /// The first host.
+    pub name: String,
     routes: Vec<Route>,
 }
 
 impl Site {
-    pub fn new(mut routes: Vec<Route>) -> Self {
+    pub fn new(name: String, mut routes: Vec<Route>) -> Self {
         routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
-        Self { routes }
+        Self { name, routes }
     }
 
     pub fn route(&self, path: &RoutePath) -> Option<&Route> {
@@ -152,7 +154,7 @@ mod tests {
     fn matched(path: &str) -> Option<String> {
         let routes = ["/", "/app", "/app/admin"]
             .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
-        let site = Site::new(routes.into());
+        let site = Site::new("test".into(), routes.into());
         match &site.route(&RoutePath::parse(path)?)?.action {
             Action::Redirect(prefix) => Some(prefix.clone()),
             _ => None,

@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use prometheus_client::metrics::counter::Counter;
 use tokio::time::Instant;
 
 use crate::log::event;
@@ -22,12 +23,21 @@ struct State {
     limit: usize,
     connections: HashMap<IpAddr, usize>,
     last_report: Option<Instant>,
+    refused: Counter,
 }
 
 impl Clients {
     /// Existing connections continue, even if there are more than that.
     pub fn set_limit(&self, limit: usize) {
         self.lock().limit = limit;
+    }
+
+    pub fn open(&self) -> usize {
+        self.lock().connections.values().sum()
+    }
+
+    pub fn refused(&self) -> Counter {
+        self.lock().refused.clone()
     }
 
     /// Counts a new connection until the returned value is dropped. `None` if the
@@ -43,6 +53,7 @@ impl Clients {
                 client,
             });
         }
+        state.refused.inc();
         let now = Instant::now();
         let report = state
             .last_report

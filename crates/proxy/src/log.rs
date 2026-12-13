@@ -15,7 +15,11 @@ use serde::Serialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::time::Instant;
 
-use crate::activity::Activity;
+use crate::{
+    activity::Activity,
+    listener::Listener,
+    metrics::{Finished, Metrics},
+};
 
 /// Logs something that is not a request.
 pub fn event(event: &str, detail: impl std::fmt::Display) {
@@ -48,6 +52,9 @@ pub struct Record {
     method: String,
     pub host: Option<String>,
     path: String,
+    /// For the metrics, the host says more.
+    #[serde(skip)]
+    pub site: String,
     pub upstream: Option<String>,
     pub status: Option<u16>,
     bytes: u64,
@@ -58,18 +65,21 @@ pub struct Record {
     pub error: Option<String>,
     #[serde(skip)]
     started: Instant,
+    #[serde(skip)]
+    metrics: Metrics,
 }
 
 impl Record {
-    pub fn new<B>(request: &Request<B>, client: IpAddr, listener: &str) -> Self {
+    pub fn new<B>(request: &Request<B>, client: IpAddr, listener: &Listener) -> Self {
         Self {
             time: now(),
             client: client.to_canonical(),
-            listener: listener.into(),
+            listener: listener.name.clone(),
             protocol: format!("{:?}", request.version()),
             method: request.method().to_string(),
             host: None,
             path: request.uri().path().into(),
+            site: String::new(),
             upstream: None,
             status: None,
             bytes: 0,
@@ -77,15 +87,24 @@ impl Record {
             complete: false,
             error: None,
             started: Instant::now(),
+            metrics: listener.metrics.clone(),
         }
     }
 }
 
 impl Drop for Record {
     fn drop(&mut self) {
-        let elapsed = self.started.elapsed().as_millis();
-        self.duration_ms = u64::try_from(elapsed).unwrap_or(u64::MAX);
+        let duration = self.started.elapsed();
+        self.duration_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
         write(self);
+        self.metrics.count(&Finished {
+            listener: &self.listener,
+            site: &self.site,
+            upstream: self.upstream.as_deref().unwrap_or_default(),
+            status: self.status,
+            bytes: self.bytes,
+            duration,
+        });
     }
 }
 

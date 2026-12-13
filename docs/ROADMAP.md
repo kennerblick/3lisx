@@ -25,20 +25,20 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: metrics
+## Next task: history of configurations
 
-**Goal.** Monitoring shows how 3lisx and the backends are doing.
+**Goal.** Every activated configuration is kept, and an older one can be activated again.
 
-**Modules.** `crates/proxy`, `crates/certs`.
+**Modules.** `crates/config`, `crates/proxy`, `crates/cli`.
 
 **Implementation.**
 
-1. `GET /metrics` in the format of Prometheus, on the address of the health endpoint.
-2. Requests by site, upstream and status, duration, open connections, refused connections,
-   state of the backends, expiry of the certificates.
-3. Only configured names as labels, so that requests cannot create new time series.
+1. Keep every activated configuration as a read-only file named after its SHA-256 hash.
+2. Record time, user and comment.
+3. List the versions and activate an older one with the same checks as any other.
 
-**Tests.** Figures after known requests, requests for unknown hosts, a failed backend.
+**Tests.** Return to an older version, a version that no longer passes the checks, a
+directory that cannot be written.
 
 **Finished when** these tests pass in CI.
 

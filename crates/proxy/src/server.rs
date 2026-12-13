@@ -10,7 +10,8 @@ use crate::{
     endpoint::Endpoint,
     health,
     limits::Limits,
-    listener::{Listener, listeners},
+    listener::{self, Listener},
+    metrics::{Configured, Metrics},
 };
 
 const BACKLOG: i32 = 1024;
@@ -22,6 +23,7 @@ pub struct Server {
     challenges: Challenges,
     slots: Arc<Semaphore>,
     clients: Clients,
+    metrics: Metrics,
     endpoints: Vec<Endpoint>,
     health: Option<HealthEndpoint>,
     /// Serve the endpoints, including removed ones with running requests.
@@ -38,6 +40,7 @@ struct HealthEndpoint {
 /// Everything a configuration needs, ready to be switched to.
 struct Prepared {
     connections_per_client: usize,
+    configured: Configured,
     listeners: Vec<(elisx_config::Listener, Listener, Arc<TcpListener>)>,
     health: Option<(SocketAddr, Arc<TcpListener>)>,
 }
@@ -46,9 +49,11 @@ impl Server {
     /// Expects a configuration that passed all checks. Must be called inside a
     /// Tokio runtime.
     pub fn start(config: &Config, limits: Limits) -> Result<Self, String> {
+        let clients = Clients::default();
         let mut server = Self {
             slots: Arc::new(Semaphore::new(limits.connections)),
-            clients: Clients::default(),
+            metrics: Metrics::new(clients.clone()),
+            clients,
             limits: Arc::new(limits),
             challenges: Challenges::default(),
             endpoints: Vec::new(),
@@ -89,22 +94,20 @@ impl Server {
     }
 
     fn prepare(&self, config: &Config) -> Result<Prepared, String> {
+        let (listeners, configured) =
+            listener::build(config, &self.limits, &self.challenges, &self.metrics)?;
         let mut prepared = Vec::new();
-        for (settings, listener) in
-            config
-                .listeners
-                .iter()
-                .zip(listeners(config, &self.limits, &self.challenges)?)
-        {
+        for (settings, listener) in config.listeners.iter().zip(listeners) {
             let socket = self.listener_socket(settings.address)?;
             prepared.push((settings.clone(), listener, socket));
         }
         let health = match &config.health {
-            Some(Health { address }) => Some((*address, self.health_socket(*address)?)),
+            Some(Health { address, .. }) => Some((*address, self.health_socket(*address)?)),
             None => None,
         };
         Ok(Prepared {
             connections_per_client: config.limits.connections_per_client,
+            configured,
             listeners: prepared,
             health,
         })
@@ -113,6 +116,7 @@ impl Server {
     /// Must not fail, because there is no way back.
     fn switch_to(&mut self, prepared: Prepared) {
         self.clients.set_limit(prepared.connections_per_client);
+        self.metrics.set_configured(prepared.configured);
         let mut old = std::mem::take(&mut self.endpoints);
         for (settings, listener, socket) in prepared.listeners {
             let unchanged = old.iter().position(|endpoint| endpoint.fits(&settings));
@@ -145,7 +149,7 @@ impl Server {
         }
         self.health = health.map(|(configured, socket)| {
             let mut task = JoinSet::new();
-            task.spawn(health::serve(socket.clone()));
+            task.spawn(health::serve(socket.clone(), self.metrics.clone()));
             HealthEndpoint {
                 configured,
                 socket,
