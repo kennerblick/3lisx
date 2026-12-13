@@ -42,7 +42,7 @@ Both processes come from the same executable.
 | Configuration model and validation | `crates/config` | exists |
 | Command line | `crates/cli` | `check` and `run` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
-| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, failover, static files and redirects exist |
+| HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files and redirects exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Management API, users, audit log | `crates/admin` | M3 |
 | Web GUI (TypeScript, React) | `web/` | M4 |
@@ -172,6 +172,25 @@ A server that does not answer with this status within 5 seconds is skipped until
 succeeds. Changes are logged as `backend failed` and `backend works again`, with
 the server and the reason. A reload starts with all servers in use.
 
+### WebSocket
+
+Works with every route to an `upstream` and needs no setting.
+
+- The connection is only opened after the backend has agreed. Other protocols are never
+  passed on.
+- Messages are passed on unread.
+- The backend has to check the `Origin` header. Otherwise, other websites can use the
+  login of a visitor. 3lisx passes the header on unchanged.
+- A connection without messages ends after 10 minutes. Most applications send a ping more
+  often than that.
+- A reload does not interrupt connections, they stay with their backend. They end at once
+  when 3lisx stops or their address is closed, because they have no natural end to wait for.
+- An open connection counts for the limit per client.
+- The log has one line for the start of a connection, with status 101.
+
+Browsers open WebSocket connections over HTTP/1.1. HTTP/2 also has a way (RFC 8441) that
+3lisx does not offer.
+
 ### Automatic certificates
 
 An example is [`automatic-certificate.toml`](../examples/automatic-certificate.toml),
@@ -222,6 +241,7 @@ allowed, because container platforms need it, but leads to a warning.
 | Silence of a backend before its response | 60 seconds, including attempts with other servers |
 | Answer to a backend check | 5 seconds |
 | Connection without any progress | 75 seconds |
+| WebSocket connection without any message | 10 minutes |
 | Running requests after a stop signal | 30 seconds |
 
 The limit per client applies to all listeners together. IPv6 addresses of the same /64
@@ -238,7 +258,7 @@ limit does not help against an attack from many addresses.
 
 The other values are fixed for now and defined in
 [`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed and have no size
-limit. WebSocket connections are not supported yet.
+limit.
 
 Users, roles, API tokens and the audit log are not configuration. They live in
 the management database.

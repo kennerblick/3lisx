@@ -8,6 +8,7 @@ use std::{error::Error, sync::Arc, time::Duration};
 use hyper::{
     Request, Response, StatusCode, Uri, Version,
     body::Incoming,
+    header::UPGRADE,
     http::uri::{PathAndQuery, Scheme},
 };
 use hyper_util::client::legacy;
@@ -21,6 +22,7 @@ use crate::{
     headers::remove_hop_by_hop,
     limits::Limits,
     log::with_causes,
+    websocket,
 };
 
 /// A group of equal servers, used in turn. Failed ones are skipped.
@@ -72,6 +74,7 @@ impl Upstream {
         let (mut head, body) = request.into_parts();
         let body = SharedBody::new(ActiveBody::new(body, activity.clone()));
         head.version = Version::HTTP_11;
+        let may_switch = head.headers.contains_key(UPGRADE);
 
         let mut failure = Refusal::new(StatusCode::BAD_GATEWAY, "upstream has no servers");
         for server in self.servers.candidates() {
@@ -87,7 +90,7 @@ impl Upstream {
             match result {
                 Ok(response) => {
                     server.answered();
-                    return prepare_for_client(response);
+                    return prepare_for_client(response, may_switch);
                 }
                 Err(error) if error.is_connect() => {
                     server.unreachable(&with_causes(&error));
@@ -108,14 +111,21 @@ fn address(server: &Uri, path: Option<&PathAndQuery>) -> Result<Uri, hyper::http
     Ok(Uri::from_parts(parts)?)
 }
 
-fn prepare_for_client(mut response: Response<Incoming>) -> Result<Response<Incoming>, Refusal> {
-    if response.status().is_informational() {
+fn prepare_for_client(
+    mut response: Response<Incoming>,
+    may_switch: bool,
+) -> Result<Response<Incoming>, Refusal> {
+    let switches = may_switch && websocket::is_accepted(&response);
+    if response.status().is_informational() && !switches {
         return Err(Refusal::new(
             StatusCode::BAD_GATEWAY,
             "backend switched protocols without being asked",
         ));
     }
     remove_hop_by_hop(response.headers_mut());
+    if switches {
+        websocket::announce(response.headers_mut());
+    }
     *response.version_mut() = Version::HTTP_11;
     Ok(response)
 }

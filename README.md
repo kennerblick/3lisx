@@ -5,8 +5,8 @@ default, offers post-quantum key exchange out of the box, and can be run from a
 web GUI, an API or plain configuration files.
 
 > **Status: early development, not for production.** 3lisx can forward requests
-> to several backends, skip failed ones, serve static files, redirect and
-> obtain certificates automatically. WebSocket, API and GUI do not exist yet. The
+> and WebSocket connections to several backends, skip failed ones, serve static files, redirect and
+> obtain certificates automatically. API and GUI do not exist yet. The
 > [roadmap](docs/ROADMAP.md) shows what comes next.
 
 ## Goals

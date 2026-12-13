@@ -1,5 +1,6 @@
 use std::{
     fs,
+    net::SocketAddr,
     path::{Path, PathBuf},
 };
 
@@ -7,7 +8,7 @@ use elisx_proxy::Limits;
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
 use tokio::process::Command;
 
-use super::{Backend, Proxy};
+use super::Proxy;
 
 /// 3lisx with HTTPS for `a.example` and `b.example`.
 pub struct Https {
@@ -18,8 +19,8 @@ pub struct Https {
 
 impl Https {
     /// Both sites have their own certificate, stored under their name.
-    pub fn start(backend: &Backend, limits: Limits) -> Self {
-        let port = backend.address.port();
+    pub fn start(backend: SocketAddr, limits: Limits) -> Self {
+        let port = backend.port();
         let directory = std::env::temp_dir().join(format!("elisx-https-{port}"));
         fs::create_dir(&directory).unwrap();
         let mut config = format!(
@@ -33,7 +34,7 @@ impl Https {
             name = "app"
             servers = ["http://{}"]
             "#,
-            backend.address
+            backend
         );
         for host in ["a.example", "b.example"] {
             let (chain, key) = create_certificate(&directory, host);

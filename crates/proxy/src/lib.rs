@@ -3,7 +3,7 @@
 //! A request passes through the modules in this order: `endpoint` accepts the
 //! connection, `connection` speaks TLS and HTTP, `handler` decides what to
 //! do, `routing` finds the site and route, `backend` forwards and
-//! `files` reads from disk. `health` answers on
+//! `files` reads from disk. `websocket` takes over a connection after its switch. `health` answers on
 //! its own address. `server` opens the addresses and switches configurations.
 
 mod activity;
@@ -21,6 +21,7 @@ mod listener;
 mod log;
 mod routing;
 mod server;
+mod websocket;
 
 pub use challenges::{Challenges, PublishedAnswer};
 pub use limits::Limits;

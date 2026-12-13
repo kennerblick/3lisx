@@ -38,21 +38,25 @@ pub struct Frame {
 pub struct Sender(WriteHalf<TlsStream<TcpStream>>);
 pub struct Receiver(ReadHalf<TlsStream<TcpStream>>);
 
-/// Connects to `a.example` and sends the preface with these settings.
-pub async fn connect(https: &Https, settings: &[u8]) -> (Sender, Receiver) {
+/// Connects to `a.example` with TLS.
+pub async fn connect_tls(https: &Https, protocol: &str) -> TlsStream<TcpStream> {
     let certificate = https.directory.join("a.example");
     let mut roots = RootCertStore::empty();
     roots
         .add(CertificateDer::from_pem_file(certificate).unwrap())
         .unwrap();
     let mut config = elisx_tls::client_config(roots).unwrap();
-    config.alpn_protocols = vec![b"h2".to_vec()];
+    config.alpn_protocols = vec![protocol.into()];
     let name = ServerName::try_from("a.example").unwrap();
-    let stream = TlsConnector::from(Arc::new(config))
+    TlsConnector::from(Arc::new(config))
         .connect(name, https.proxy.connect().await)
         .await
-        .unwrap();
-    let (receiver, sender) = split(stream);
+        .unwrap()
+}
+
+/// Connects to `a.example` and sends the preface with these settings.
+pub async fn connect(https: &Https, settings: &[u8]) -> (Sender, Receiver) {
+    let (receiver, sender) = split(connect_tls(https, "h2").await);
     let mut sender = Sender(sender);
     let mut start = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
     start.extend(frame(SETTINGS, 0, 0, settings));

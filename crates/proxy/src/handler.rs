@@ -1,10 +1,15 @@
-use std::{convert::Infallible, net::IpAddr, sync::Arc};
+use std::{
+    convert::Infallible,
+    net::IpAddr,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use http_body_util::{Either, Full};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::{Bytes, Incoming},
     header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, TRANSFER_ENCODING},
+    upgrade,
 };
 
 use crate::{
@@ -15,6 +20,7 @@ use crate::{
     listener::Listener,
     log::{LoggedBody, Record},
     routing::{Action, Route, RoutePath, requested_authority},
+    websocket::{self, Tunnel},
 };
 
 pub type Body = Either<Full<Bytes>, Either<Incoming, FileBody>>;
@@ -26,6 +32,15 @@ pub struct Origin {
     /// The name the client asked for in the TLS handshake.
     pub server_name: Option<String>,
     pub activity: Arc<Activity>,
+    /// Set when the connection switches to WebSocket.
+    pub tunnel: Mutex<Option<Tunnel>>,
+}
+
+impl Origin {
+    pub fn take_tunnel(&self) -> Option<Tunnel> {
+        let mut tunnel = self.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
+        tunnel.take()
+    }
 }
 
 /// A request that 3lisx answers with an error. The reason is only logged.
@@ -113,6 +128,7 @@ async fn respond(
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
+            let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
             let host = header_value(authority.as_str())?;
             prepare_for_backend(
                 request.headers_mut(),
@@ -120,7 +136,17 @@ async fn respond(
                 origin.client,
                 listener.scheme(),
             );
-            let response = upstream.forward(request, activity.clone()).await?;
+            if client.is_some() {
+                websocket::announce(request.headers_mut());
+            }
+            let mut response = upstream.forward(request, activity.clone()).await?;
+            if response.status() == StatusCode::SWITCHING_PROTOCOLS
+                && let Some(client) = client
+            {
+                let backend = upgrade::on(&mut response);
+                let mut tunnel = origin.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
+                *tunnel = Some(Tunnel { client, backend });
+            }
             Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }
