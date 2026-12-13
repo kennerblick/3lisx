@@ -47,7 +47,7 @@ Both processes come from the same executable.
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Control socket, client side | `crates/control` | exists |
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
-| Web GUI (TypeScript, React) | `web/` | M4 |
+| Web GUI (TypeScript, React) | `web/` | login, state and password exist |
 | Security checks | `crates/scan` | M5 |
 | Importers | `crates/import` | M6 |
 
@@ -64,7 +64,7 @@ fuzz/        fuzz targets, separate because they need nightly Rust
 examples/    configurations that tests verify
 .github/     CI
 packaging/   systemd unit, Dockerfile and their tests
-web/         GUI (from M4)
+web/         GUI
 ```
 
 ## Data model
@@ -444,6 +444,14 @@ exist, the rest of this section is planned.
 Only sites with a `name` can be addressed, see
 [ADR-0018](DECISIONS.md#adr-0018-names-of-sites). An edit changes only what differs in the
 text of the file. Comments stay, except those of a removed value, route or site.
+
+### GUI
+
+`npm run build` in `web/` creates four files. `crates/admin/build.rs` takes them into the
+executable, and the management process serves them at `/`. The pages load nothing from other
+servers and follow a strict Content Security Policy. Texts are in English and German, the
+browser decides which. Pages do not refresh by themselves, because that would keep the
+session alive.
 
 ## Observability
 

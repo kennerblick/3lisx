@@ -48,6 +48,30 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  gui:
+    name: GUI in browsers
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm audit
+      - run: npm run check
+      - run: npm run build
+      - run: rustup toolchain install
+      - run: cargo build --locked --package elisx
+      - run: npx --no-install playwright install --with-deps chromium firefox
+      - run: npm test
+
   dependencies:
     name: Advisories, licences, sources
     runs-on: ubuntu-24.04
@@ -69,5 +93,5 @@ jobs:
       # Offline: checks links inside the repository, so CI does not depend on other sites.
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --include-fragments --no-progress README.md CONTRIBUTING.md docs
+          args: --offline --include-fragments --no-progress README.md CONTRIBUTING.md docs web/README.md
           fail: true

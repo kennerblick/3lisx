@@ -22,3 +22,7 @@ panic = "deny"
 
 [profile.release]
 overflow-checks = true
+
+# Checking a password is slow on purpose, without optimisation it takes seconds.
+[profile.dev.package.argon2]
+opt-level = 3

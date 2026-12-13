@@ -63,6 +63,9 @@ certificate() {
 eventually certificate
 eventually ask "$api/status"
 
+ask --output "$config/page.html" https://127.0.0.1:9443/
+expect "GUI" 1 "$(grep -c /app.js "$config/page.html")"
+
 second=$(base)
 ask --request PUT --header "If-Match: $second" --data-binary "@$config/first.toml" "$api/config"
 expect "change with the API" 200 "$(status / 8080)"

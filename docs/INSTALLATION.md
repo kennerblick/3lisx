@@ -8,7 +8,8 @@ in CI with every change.
 
 ## systemd service
 
-You need a Linux system with systemd, a C compiler and [Rust](https://rustup.rs).
+You need a Linux system with systemd, a C compiler, [Rust](https://rustup.rs) and
+[Node.js](https://nodejs.org) 24 or later for the GUI.
 
 **1. Check that the ports are free.** 3lisx stops or replaces no other web server. If
 this shows a program on port 80 or 443, decide first what should happen to it:
@@ -22,9 +23,12 @@ sudo ss --listening --tcp --numeric --processes 'sport = :80 or sport = :443'
 ```console
 git clone https://github.com/kennerblick/3lisx.git
 cd 3lisx
+(cd web && npm ci && npm run build)
 cargo build --release --locked
 sudo packaging/install.sh
 ```
+
+Without the line that begins with `(cd web`, 3lisx has no GUI but works otherwise.
 
 The script installs the program, creates the users `elisx` and `elisx-admin` and sets up
 the services. It does not start anything.
@@ -90,7 +94,7 @@ All commands are listed in [`COMMANDS.md`](COMMANDS.md).
 
 ### Management API
 
-Optional. The [API](API.md) can show, check and activate configurations. Add
+Optional. The GUI and the [API](API.md) can show, check and activate configurations. Add
 its address to the configuration, then start its service:
 
 ```toml
@@ -127,7 +131,15 @@ People can also get a name and a password. The command prints the password once:
 sudo -u elisx-admin 3lisx user create kim operator
 ```
 
-So far they can only [log in to the API](API.md#log-in-with-a-password), the GUI follows.
+Then open `https://127.0.0.1:9443` on the same machine and log in. The browser warns at the
+first visit, because it does not know the certificate. Compare the fingerprint as described
+above before you continue. From another computer, forward the port:
+
+```console
+ssh -L 9443:127.0.0.1:9443 server.example.com
+```
+
+So far, the GUI shows the state and the configuration. Changing it follows.
 
 `sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
 access of one at once. With the role `administrator`, `GET /audit` shows who changed what.
@@ -136,6 +148,7 @@ access of one at once. With the role `administrator`, `GET /audit` shows who cha
 
 ```console
 git pull
+(cd web && npm ci && npm run build)
 cargo build --release --locked
 sudo packaging/install.sh
 sudo -u elisx 3lisx check /etc/3lisx/config.toml

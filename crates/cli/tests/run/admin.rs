@@ -364,6 +364,38 @@ fn description_is_available() {
 }
 
 #[test]
+fn pages_are_delivered_with_a_strict_policy() {
+    let management = Management::start("admin-gui");
+    let get = |path: &str| {
+        let output = Command::new("curl")
+            .args(["--silent", "--insecure", "--include"])
+            .arg(format!("https://127.0.0.1:{}{path}", management.port))
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let files = [
+        ("/", "text/html"),
+        ("/app.js", "text/javascript"),
+        ("/app.css", "text/css"),
+        ("/icon.svg", "image/svg+xml"),
+    ];
+    for (path, kind) in files {
+        let answer = get(path);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}: {answer}");
+        assert!(answer.contains(&format!("content-type: {kind}")));
+        assert!(answer.contains("content-security-policy: default-src 'none';"));
+        assert!(answer.contains("frame-ancestors 'none'"));
+        assert!(answer.contains("x-content-type-options: nosniff"));
+    }
+    assert!(get("/").contains("<title>3lisx</title>"));
+    assert!(get("/api/v1/status").contains("content-security-policy"));
+    for unknown in ["/index.html", "/../config.toml", "/app.js/"] {
+        assert!(get(unknown).starts_with("HTTP/1.1 404"), "{unknown}");
+    }
+}
+
+#[test]
 fn server_that_is_gone_is_reported() {
     let mut management = Management::start("admin-alone");
     let access = &management.access("read-only");
