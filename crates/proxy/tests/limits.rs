@@ -4,10 +4,11 @@ mod common;
 
 use std::time::Duration;
 
-use common::{Backend, Proxy, get, read_all, status};
+use common::{Backend, Proxy, get, plain_config, read_all, status};
 use elisx_proxy::Limits;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpSocket, TcpStream},
     time::{sleep, timeout},
 };
 
@@ -142,4 +143,42 @@ async fn running_requests_finish_on_shutdown() {
 
     assert_eq!(status(&read_all(&mut busy).await), "200");
     assert_eq!(read_all(&mut idle).await, "");
+}
+
+/// Asks over a connection that stays open. `None` if the server closes it.
+async fn ask(proxy: &Proxy, from: &str) -> Option<TcpStream> {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(format!("{from}:0").parse().unwrap()).unwrap();
+    let mut stream = socket.connect(proxy.addresses[0]).await.unwrap();
+    let request = b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
+    // The server may already have closed the connection.
+    let _ = stream.write_all(request).await;
+    let mut answer = [0; 1024];
+    match stream.read(&mut answer).await {
+        Ok(length) if length > 0 => Some(stream),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn one_client_cannot_use_all_connections() {
+    let (greedy, other) = ("127.0.0.1", "127.0.0.2");
+    let backend = Backend::start().await;
+    let with_limit = |limit| {
+        plain_config(backend.address) + &format!("[limits]\nconnections_per_client = {limit}")
+    };
+    let mut proxy = Proxy::start(&with_limit(2), Limits::default());
+
+    let first = ask(&proxy, greedy).await.unwrap();
+    let _second = ask(&proxy, greedy).await.unwrap();
+    assert!(ask(&proxy, greedy).await.is_none());
+    assert!(ask(&proxy, other).await.is_some());
+
+    drop(first);
+    sleep(SHORT).await;
+    let _third = ask(&proxy, greedy).await.unwrap();
+    assert!(ask(&proxy, greedy).await.is_none());
+
+    proxy.activate(&with_limit(3)).unwrap();
+    assert!(ask(&proxy, greedy).await.is_some());
 }

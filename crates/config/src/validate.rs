@@ -57,6 +57,9 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     if let Some(health) = &config.health {
         check_health(&mut report, health, &config.listeners);
     }
+    if config.limits.connections_per_client == 0 {
+        report.error("limits.connections_per_client", "must be at least 1");
+    }
     check_certificates(&mut report, config);
     for (i, upstream) in config.upstreams.iter().enumerate() {
         check_upstream(&mut report, &format!("upstream[{i}]"), upstream);

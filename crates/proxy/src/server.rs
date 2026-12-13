@@ -6,6 +6,7 @@ use tokio::{net::TcpListener, sync::Semaphore, task::JoinSet};
 
 use crate::{
     challenges::Challenges,
+    clients::Clients,
     endpoint::Endpoint,
     health,
     limits::Limits,
@@ -20,6 +21,7 @@ pub struct Server {
     limits: Arc<Limits>,
     challenges: Challenges,
     slots: Arc<Semaphore>,
+    clients: Clients,
     endpoints: Vec<Endpoint>,
     health: Option<HealthEndpoint>,
     /// Serve the endpoints, including removed ones with running requests.
@@ -35,6 +37,7 @@ struct HealthEndpoint {
 
 /// Everything a configuration needs, ready to be switched to.
 struct Prepared {
+    connections_per_client: usize,
     listeners: Vec<(elisx_config::Listener, Listener, Arc<TcpListener>)>,
     health: Option<(SocketAddr, Arc<TcpListener>)>,
 }
@@ -45,6 +48,7 @@ impl Server {
     pub fn start(config: &Config, limits: Limits) -> Result<Self, String> {
         let mut server = Self {
             slots: Arc::new(Semaphore::new(limits.connections)),
+            clients: Clients::default(),
             limits: Arc::new(limits),
             challenges: Challenges::default(),
             endpoints: Vec::new(),
@@ -100,6 +104,7 @@ impl Server {
             None => None,
         };
         Ok(Prepared {
+            connections_per_client: config.limits.connections_per_client,
             listeners: prepared,
             health,
         })
@@ -107,6 +112,7 @@ impl Server {
 
     /// Must not fail, because there is no way back.
     fn switch_to(&mut self, prepared: Prepared) {
+        self.clients.set_limit(prepared.connections_per_client);
         let mut old = std::mem::take(&mut self.endpoints);
         for (settings, listener, socket) in prepared.listeners {
             let unchanged = old.iter().position(|endpoint| endpoint.fits(&settings));
@@ -121,6 +127,7 @@ impl Server {
                     socket,
                     self.limits.clone(),
                     self.slots.clone(),
+                    self.clients.clone(),
                 );
                 self.tasks.spawn(acceptor.run());
                 endpoint

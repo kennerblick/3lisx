@@ -33,7 +33,7 @@ access and the backends.
 | Attacker | Attack | Measures |
 | --- | --- | --- |
 | Anyone on the internet | Request smuggling | `hyper` as the only parser; malformed lengths are refused; requests are rebuilt for the backend, never copied through; a connection is closed after every request with `Transfer-Encoding` |
-| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, headers and streams, all active by default ([values](ARCHITECTURE.md#limits)). Not yet: limits per client address and for the size of bodies |
+| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, also per client, headers and streams, all active by default ([values](ARCHITECTURE.md#limits)). Not yet: limits for the number of requests per client and for the size of bodies |
 | | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no directory listing |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
 | | Forged `X-Forwarded-*` headers | Removed and set anew unless the sender is a configured trusted proxy |

@@ -10,6 +10,8 @@ pub struct Config {
     pub version: u32,
     pub health: Option<Health>,
     pub acme: Option<Acme>,
+    #[serde(default)]
+    pub limits: Limits,
     #[serde(default, rename = "listener")]
     pub listeners: Vec<Listener>,
     #[serde(default, rename = "certificate")]
@@ -25,6 +27,22 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Health {
     pub address: SocketAddr,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Limits {
+    /// Open connections at a time. Addresses of the same IPv6 network (/64) count
+    /// as one client.
+    pub connections_per_client: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connections_per_client: 200,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

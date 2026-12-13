@@ -8,6 +8,7 @@
 mod activity;
 mod backend;
 mod challenges;
+mod clients;
 mod connection;
 mod endpoint;
 mod handler;
