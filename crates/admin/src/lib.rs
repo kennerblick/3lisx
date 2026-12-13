@@ -3,7 +3,8 @@
 //!
 //! `server` accepts connections, `caller` finds out who asks, `api` answers,
 //! `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
-//! `rollback` is for the command line, `edit` changes single sites, `database` contains `tokens` and the `audit` log.
+//! `rollback` is for the command line, `edit` changes single sites, `login` checks passwords.
+//! `database` contains `users`, `sessions`, `tokens` and the `audit` log, `secret` creates keys.
 
 mod api;
 mod audit;
@@ -13,14 +14,18 @@ mod config_file;
 mod core;
 mod database;
 mod edit;
+mod login;
 mod openapi;
 mod problem;
 mod rollback;
+mod secret;
 mod server;
+mod sessions;
 mod tokens;
+mod users;
 
 pub use database::Database;
 pub use problem::Problem;
 pub use rollback::roll_back;
 pub use server::serve;
-pub use tokens::{Role, Token};
+pub use tokens::{Account, Role, Token};

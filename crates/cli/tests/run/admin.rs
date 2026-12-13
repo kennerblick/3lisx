@@ -17,22 +17,22 @@ use crate::{
     request,
 };
 
-struct Management {
+pub struct Management {
     server: Running,
     front: u16,
-    port: u16,
+    pub port: u16,
     state: PathBuf,
     process: Child,
 }
 
-struct Answer {
-    status: u16,
-    headers: String,
-    body: String,
+pub struct Answer {
+    pub status: u16,
+    pub headers: String,
+    pub body: String,
 }
 
 impl Management {
-    fn start(name: &str) -> Self {
+    pub fn start(name: &str) -> Self {
         let (front, back, port) = (free_port(), free_port(), free_port());
         let server = Running::start(name, |directory| {
             let config = config(directory, front, back);
@@ -60,8 +60,12 @@ impl Management {
     }
 
     fn token(&self, args: &[&str]) -> Output {
+        self.command("token", args)
+    }
+
+    pub fn command(&self, name: &str, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_3lisx"))
-            .arg("token")
+            .arg(name)
             .args(args)
             .env("STATE_DIRECTORY", &self.state)
             .output()
@@ -69,14 +73,14 @@ impl Management {
     }
 
     /// The header with a new token.
-    fn access(&self, role: &str) -> String {
+    pub fn access(&self, role: &str) -> String {
         let output = self.token(&["create", role, role, "1"]);
         let token = String::from_utf8(output.stdout).unwrap();
         format!("Authorization: Bearer {}", token.trim())
     }
 
     /// `text` is the body, unless it is empty.
-    fn ask(&self, method: &str, path: &str, headers: &[&str], text: &str) -> Answer {
+    pub fn ask(&self, method: &str, path: &str, headers: &[&str], text: &str) -> Answer {
         let body = self.server.directory.join("body");
         fs::write(&body, text).unwrap();
         let mut curl = Command::new("curl");
@@ -104,7 +108,7 @@ impl Management {
         self.server.directory.join("config.toml")
     }
 
-    fn active(&self, access: &str) -> (String, String) {
+    pub fn active(&self, access: &str) -> (String, String) {
         let answer = self.ask("GET", "/config", &[access], "");
         assert_eq!(answer.status, 200);
         let tag = answer.headers.lines().find(|line| line.starts_with("etag"));

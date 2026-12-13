@@ -54,6 +54,45 @@ pub fn create_token(name: &str, role: &str, days: &str) -> ExitCode {
     })
 }
 
+pub fn create_user(name: &str, role: &str) -> ExitCode {
+    with_database(|database| {
+        let password = database.create_user(name, role.parse()?)?;
+        show_password(&password);
+        database.record(COMMAND_LINE, &format!("create user {name}"), true, role)
+    })
+}
+
+pub fn list_users() -> ExitCode {
+    with_database(|database| {
+        for user in database.users()? {
+            println!("{}  {}", user.name, user.role);
+        }
+        Ok(())
+    })
+}
+
+pub fn reset_password(name: &str) -> ExitCode {
+    with_database(|database| {
+        let password = database.reset_password(name)?;
+        show_password(&password.ok_or_else(|| format!("no user {name:?}"))?);
+        database.record(COMMAND_LINE, &format!("reset password {name}"), true, "")
+    })
+}
+
+pub fn delete_user(name: &str) -> ExitCode {
+    with_database(|database| {
+        if !database.delete_user(name)? {
+            return Err(format!("no user {name:?}"));
+        }
+        database.record(COMMAND_LINE, &format!("delete user {name}"), true, "")
+    })
+}
+
+fn show_password(password: &str) {
+    eprintln!("This password is not shown again:");
+    println!("{password}");
+}
+
 pub fn list_tokens() -> ExitCode {
     with_database(|database| {
         for token in database.tokens()? {

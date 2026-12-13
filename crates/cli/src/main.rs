@@ -21,6 +21,10 @@ Usage:
   3lisx rollback <config.toml> <version> [<comment>]
                                            activate one of them and write it to the file
   3lisx admin <config.toml>                serve the management API
+  3lisx user create <name> <role>          create a user and print the first password
+  3lisx user list                          list names and roles of the users
+  3lisx user reset-password <name>         print a new password, end all sessions
+  3lisx user delete <name>                 end the access of a user
   3lisx token create <name> <role> <days>  create a token for this API and print it
   3lisx token list                         list names, roles and expiry of the tokens
   3lisx token delete <name>                end the access of a token
@@ -52,6 +56,10 @@ fn main() -> ExitCode {
             client::rollback(path, version, comment)
         }
         ["admin", path] if !path.starts_with('-') => admin::run(path),
+        ["user", "create", name, role] => admin::create_user(name, role),
+        ["user", "list"] => admin::list_users(),
+        ["user", "reset-password", name] => admin::reset_password(name),
+        ["user", "delete", name] => admin::delete_user(name),
         ["token", "create", name, role, days] => admin::create_token(name, role, days),
         ["token", "list"] => admin::list_tokens(),
         ["token", "delete", name] => admin::delete_token(name),

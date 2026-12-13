@@ -18,7 +18,7 @@ flowchart LR
         core[Core process<br>3lisx run]
         mgmt[Management process<br>3lisx admin]
         core --- files[(Configuration versions,<br>certificates)]
-        mgmt --- db[(SQLite: users, tokens,<br>audit log)]
+        mgmt --- db[(SQLite: users, sessions,<br>tokens, audit log)]
     end
 ```
 
@@ -46,7 +46,7 @@ Both processes come from the same executable.
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Control socket, client side | `crates/control` | exists |
-| Management API, users, audit log | `crates/admin` | status, configuration, sites and tokens exist |
+| Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | M4 |
 | Security checks | `crates/scan` | M5 |
 | Importers | `crates/import` | M6 |
@@ -387,27 +387,37 @@ the implementation, and every answer in the tests of the management process with
 address = "127.0.0.1:9443"
 ```
 
-Status, configuration, versions, sites, the audit log and access with tokens exist, the rest of
-this section is planned.
+Status, configuration, versions, sites, the audit log and access with sessions and tokens
+exist, the rest of this section is planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
   the address needs a restart of the management process.
 - Tokens are created with `3lisx token create <name> <role> <days>` and sent as
   `Authorization: Bearer`. They are 256 random bits, only their SHA-256 hash is stored.
+- Users are created with `3lisx user create <name> <role>` and log in with
+  `POST /session`. How passwords and sessions are stored and when a session ends is
+  described in [ADR-0020](DECISIONS.md#adr-0020-passwords-and-sessions). A new password
+  ends all sessions of the user.
+- Five wrong passwords from an address block its logins for 15 minutes, with status 429.
+  IPv6 addresses count by their /64 network. At most two passwords are checked at a time.
 - `PUT /config` is refused with 409 if somebody has edited the configuration file without
   activating it. No edit is lost that way.
 - At most 64 connections, 60 seconds each, 1 MiB per request.
 - Activations accept `?comment=`, one line of up to 200 characters. Returning to an older
   version needs `If-Match` with the active one, like any other change.
 - The audit log contains every activation, every attempt, every request that a role does not
-  allow, and the creation and deletion of tokens. `GET /audit` returns the newest 100
+  allow, every login, and changes of users and tokens. `GET /audit` returns the newest 100
   entries, `?before=<id>` the ones before. Nothing is deleted automatically.
-- Requests without a valid token are not in the audit log, because anyone could fill the
-  disk with them.
+- Requests without a valid token or session and wrong passwords are not in the audit log,
+  because anyone could fill the disk with them. Wrong passwords appear in the log of the
+  process with the address they came from.
 
 | Method and path | Purpose | Minimum role |
 | --- | --- | --- |
 | `GET /openapi.json` | Description of the API | read-only |
+| `POST /session` | Log in | none |
+| `GET /session`, `DELETE /session` | Own name and role, log out | read-only |
+| `PUT /session/password` | Change the own password | read-only |
 | `GET /status` | Version, start, active configuration | read-only |
 | `GET /config` | Active configuration | read-only |
 | `POST /config/check` | Check a configuration, change nothing | read-only |
@@ -426,8 +436,8 @@ this section is planned.
 - Errors follow RFC 9457 (Problem Details) and include the list of problems with
   their position in the configuration.
 - Private keys can be uploaded but never read back.
-- Browsers use a session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`) plus an
-  origin check. Automation uses tokens, which are stored only as hashes and
+- Browsers use a session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`). Requests that
+  change something also need an `Origin` that fits `Host`. Automation uses tokens, which are stored only as hashes and
   carry a role and an expiry date.
 - Breaking changes lead to `/api/v2`. Additions do not.
 
@@ -460,6 +470,6 @@ text of the file. Comments stay, except those of a removed value, route or site.
 Both use the same executable and the same paths. Neither runs as root: the service only
 gets `CAP_NET_BIND_SERVICE`, the container no right at all. The service can only write to
 `/var/lib/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
-does not start the management yet and contains neither shell nor package manager. A backup
+contains neither shell nor package manager. A backup
 consists of `/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin`, with a consistent database copy
 made by SQLite's backup function.

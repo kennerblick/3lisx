@@ -1,0 +1,170 @@
+//! Users with passwords and their sessions.
+
+use std::process::Output;
+
+use serde_json::{Value, json};
+
+use crate::admin::{Answer, Management};
+
+impl Management {
+    fn user(&self, args: &[&str]) -> Output {
+        self.command("user", args)
+    }
+
+    fn password(&self, args: &[&str]) -> String {
+        let output = self.user(args);
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().into()
+    }
+
+    /// What browsers add to requests of the own pages.
+    fn origin(&self) -> String {
+        format!("Origin: https://127.0.0.1:{}", self.port)
+    }
+
+    fn log_in(&self, name: &str, password: &str) -> Answer {
+        let content = json!({ "name": name, "password": password }).to_string();
+        self.ask("POST", "/session", &[&self.origin()], &content)
+    }
+
+    /// The header with the cookie of a new session.
+    fn session(&self, name: &str, password: &str) -> String {
+        let answer = self.log_in(name, password);
+        assert_eq!(answer.status, 200);
+        let cookie = set_cookie(&answer);
+        format!("Cookie: other=1; {}", cookie.split(';').next().unwrap())
+    }
+
+    fn status_with(&self, access: &str) -> u16 {
+        self.ask("GET", "/status", &[access], "").status
+    }
+}
+
+/// `Answer` has the headers in lower case, so the name of the cookie is corrected.
+fn set_cookie(answer: &Answer) -> String {
+    let mut lines = answer.headers.lines();
+    let cookie = lines.find_map(|line| line.strip_prefix("set-cookie: "));
+    cookie.unwrap().replace("__host-", "__Host-")
+}
+
+#[test]
+fn session_gives_access_until_it_ends() {
+    let management = Management::start("login-session");
+    let password = management.password(&["create", "kim", "operator"]);
+    let answer = management.log_in("kim", &password);
+    let account: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(account, json!({ "name": "kim", "role": "operator" }));
+    let cookie = set_cookie(&answer);
+    assert!(cookie.ends_with("; path=/; secure; httponly; samesite=strict"));
+
+    let session = &management.session("kim", &password);
+    let origin = &management.origin();
+    let (base, text) = management.active(session);
+    let put = |origin: &[&str]| {
+        let headers = [&[session.as_str(), base.as_str()], origin].concat();
+        management.ask("PUT", "/config", &headers, &text).status
+    };
+    assert_eq!(put(&[]), 403);
+    assert_eq!(put(&["Origin: https://example.com"]), 403);
+    assert_eq!(put(&["Origin: null"]), 403);
+    assert_eq!(put(&[&origin.replace("https", "http")]), 403);
+    assert_eq!(put(&[origin]), 200);
+    assert_eq!(
+        management.ask("GET", "/audit", &[session], "").status,
+        403,
+        "wrong role"
+    );
+
+    let log_out = |headers: &[&str]| management.ask("DELETE", "/session", headers, "");
+    assert_eq!(log_out(&[session]).status, 403);
+    let answer = log_out(&[session, origin]);
+    assert_eq!(answer.status, 204);
+    assert!(set_cookie(&answer).ends_with("max-age=0"));
+    assert_eq!(management.status_with(session), 401);
+
+    let session = &management.session("kim", &password);
+    assert_eq!(management.status_with(session), 200);
+    assert!(management.user(&["delete", "kim"]).status.success());
+    assert_eq!(management.status_with(session), 401);
+    assert_eq!(management.log_in("kim", &password).status, 401);
+
+    let access = &management.access("administrator");
+    let audit = management.ask("GET", "/audit", &[access], "").body;
+    for entry in ["create user kim", "logged in from 127.0.0.1", "PUT /config"] {
+        assert!(audit.contains(entry), "{entry}: {audit}");
+    }
+    assert!(!audit.contains(&password));
+}
+
+#[test]
+fn passwords_are_changed() {
+    let management = Management::start("login-password");
+    let first = management.password(&["create", "kim", "read-only"]);
+    let (one, two) = (
+        management.session("kim", &first),
+        management.session("kim", &first),
+    );
+    let origin = &management.origin();
+    let change = |access: &str, current: &str, new: &str| {
+        let content = json!({ "current": current, "new": new }).to_string();
+        let headers = [access, origin];
+        management.ask("PUT", "/session/password", &headers, &content)
+    };
+    let second = &format!("{first} für Müller");
+    assert_eq!(change(&one, &first, "too short").status, 400);
+    assert_eq!(change(&one, &first, &"a".repeat(1001)).status, 400);
+    assert_eq!(change(&one, &first[1..], second).status, 403);
+    let token = &management.access("operator");
+    assert_eq!(change(token, &first, second).status, 400);
+    assert_eq!(change(&one, &first, second).status, 204);
+    assert_eq!(management.status_with(&one), 401);
+    assert_eq!(management.status_with(&two), 401);
+    assert_eq!(management.log_in("kim", &first).status, 401);
+
+    let session = &management.session("kim", second);
+    let third = management.password(&["reset-password", "kim"]);
+    assert_eq!(management.status_with(session), 401);
+    assert_eq!(management.log_in("kim", &third).status, 200);
+
+    let list = String::from_utf8(management.user(&["list"]).stdout).unwrap();
+    assert_eq!(list, "kim  read-only\n");
+    for wrong in [
+        ["create", "kim", "operator"].as_slice(),
+        &["create", "lou", "king"],
+        &["reset-password", "lou"],
+        &["delete", "lou"],
+    ] {
+        assert_eq!(management.user(wrong).status.code(), Some(1), "{wrong:?}");
+    }
+}
+
+#[test]
+fn guessing_is_stopped() {
+    let management = Management::start("login-guessing");
+    let password = management.password(&["create", "kim", "operator"]);
+    let credentials = json!({ "name": "kim", "password": password }).to_string();
+    for origin in [&[][..], &["Origin: https://example.com"]] {
+        let answer = management.ask("POST", "/session", origin, &credentials);
+        assert_eq!(answer.status, 403);
+        assert!(!answer.headers.contains("set-cookie"));
+    }
+    let nonsense = management.ask("POST", "/session", &[&management.origin()], &password);
+    assert_eq!(nonsense.status, 400);
+    assert!(!nonsense.body.contains(&password));
+
+    let wrong = &password[1..];
+    for _ in 0..2 {
+        assert_eq!(management.log_in("kim", wrong).status, 401);
+    }
+    let session = &management.session("kim", &password);
+    let unknown = management.log_in("lou", &password);
+    let long = management.log_in("kim", &password.repeat(100));
+    assert_eq!((unknown.status, unknown.body), (401, long.body));
+    for _ in 0..3 {
+        assert_eq!(management.log_in("kim", wrong).status, 401);
+    }
+    let stopped = management.log_in("kim", &password);
+    assert_eq!(stopped.status, 429);
+    assert!(stopped.headers.contains("retry-after: 900"));
+    assert_eq!(management.status_with(session), 200, "still logged in");
+}

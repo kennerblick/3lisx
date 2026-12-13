@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0017 on 2026-12-13.
+and 0014 to 0020 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -24,6 +24,9 @@ not rewritten; a new one replaces them.
 | [0015](#adr-0015-rights-of-the-management-process) | The management process has its own user | Accepted |
 | [0016](#adr-0016-certificate-of-the-management-address) | It creates its own certificate at first | Accepted |
 | [0017](#adr-0017-library-for-the-api) | `axum` for the API | Accepted |
+| [0018](#adr-0018-names-of-sites) | Sites may have a unique name | Accepted |
+| [0019](#adr-0019-how-the-gui-is-built-and-delivered) | GUI with React and TypeScript, part of the executable | Accepted |
+| [0020](#adr-0020-passwords-and-sessions) | Argon2id, sessions in the management database | Accepted |
 
 ## ADR-0001: Rust
 
@@ -312,3 +315,47 @@ configuration like any other.
 
 **Consequence.** Older versions of 3lisx refuse a configuration with names of sites. A name
 is given in the file or with `PUT /config`, the API for single sites cannot rename.
+
+## ADR-0019: How the GUI is built and delivered
+
+| Option | Assessment |
+| --- | --- |
+| React and TypeScript, part of the executable | Suitable for a wizard, comparisons and live figures, and many people can contribute. Building from source needs Node.js, and there are more dependencies to watch. |
+| Pages created on the server, little JavaScript | Few dependencies, no Node.js. The GUI would not use the public API, so its rules would exist twice, and interactive pages become laborious. |
+| Separate web server for the GUI | Can be updated on its own. One more service, versions that may not fit each other, and requests between two origins. |
+
+**Decision.** React and TypeScript in `web/`. The finished files become part of the `3lisx`
+executable, and the management process serves them. Nothing is loaded from the internet, so a
+strict Content Security Policy is possible. The GUI uses only the public API.
+
+**Consequence.** Users still install one file. Whoever builds it needs Node.js, also for the
+container image. CI has to check the JavaScript dependencies as well.
+
+## ADR-0020: Passwords and sessions
+
+**Context.** People log in with a browser. Stolen copies of the database must not give
+access, and an administrator must be able to end access at once.
+
+Passwords:
+
+| Option | Assessment |
+| --- | --- |
+| Argon2id, crate `argon2` | First choice of [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Each check needs 19 MiB, so the number at a time must be limited. |
+| bcrypt, scrypt | Proven, but only recommended where Argon2id is not available. |
+| Login with another service (OpenID Connect) | No passwords in 3lisx. Needs such a service, so it can only be an addition. |
+
+Sessions:
+
+| Option | Assessment |
+| --- | --- |
+| Random key, its hash in the database | Can be ended at once, survives a restart. One read per request. |
+| Signed token without storage (JWT) | No read. Cannot be ended before it expires without storing something after all. |
+
+**Decision.** Argon2id with 19 MiB, two passes and one lane. Sessions have a random key of
+256 bits in a cookie and end after an hour without requests, or after 12 hours. The first
+user is created on the command line, which prints a random password. There is no default
+password and no page to create the first user, because a stranger could be faster.
+
+**Consequence.** Five wrong passwords block an address for 15 minutes. People who share an
+address, for example behind a proxy, are blocked together. Already open sessions, tokens and
+the command line keep working.

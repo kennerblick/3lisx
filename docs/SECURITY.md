@@ -52,8 +52,11 @@ that saturate the network link.
 
 - Listens on `127.0.0.1` by default and only speaks HTTPS.
 - Listening on another address must be configured and produces a warning.
-- There is no default password. Access is created on the command line. So far there are
-  only [tokens](ARCHITECTURE.md#api), users with passwords follow with the GUI.
+- There is no default password. [Users and tokens](ARCHITECTURE.md#api) are created on the
+  command line.
+- Passwords are stored with Argon2id, and wrong ones block an address for some time
+  ([ADR-0020](DECISIONS.md#adr-0020-passwords-and-sessions)). An attacker with many
+  addresses gets more attempts, so do not make the management public.
 - Runs as its own user that cannot read private keys
   ([ADR-0015](DECISIONS.md#adr-0015-rights-of-the-management-process)).
 - Multi-factor login follows after the first GUI release.

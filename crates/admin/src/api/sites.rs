@@ -4,14 +4,13 @@ use axum::{
     extract::{Path, State, rejection::PathRejection},
     http::{
         HeaderMap, StatusCode,
-        header::{CONTENT_TYPE, ETAG, IF_MATCH},
+        header::{ETAG, IF_MATCH},
     },
-    response::{IntoResponse, Response},
 };
 use elisx_config::{Config, Site, parse};
 use serde_json::json;
 
-use super::{Answer, App, Body, Comment, JSON, Options, change, text};
+use super::{Answer, App, Body, Comment, Options, change, json_answer, text};
 use crate::{
     caller::Caller,
     core,
@@ -87,8 +86,7 @@ impl Active {
     }
 
     fn answer(&self, content: serde_json::Value) -> Answer {
-        let kind = [(CONTENT_TYPE, JSON)];
-        let mut response: Response = (kind, format!("{content}\n")).into_response();
+        let mut response = json_answer(&content);
         if let Some(tag) = self.head.get(ETAG) {
             response.headers_mut().insert(ETAG, tag.clone());
         }

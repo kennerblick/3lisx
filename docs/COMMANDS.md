@@ -44,6 +44,13 @@ sudo 3lisx config | diff - /etc/3lisx/config.toml
 | Command | Purpose |
 | --- | --- |
 | `3lisx admin <config.toml>` | Serve the [API](API.md). Usually started by systemd or a container |
+| `3lisx user create <name> <role>` | Create a user and print the first password once |
+| `3lisx user list` | Names and roles of the users |
+| `3lisx user reset-password <name>` | Print a new password once and end all sessions of the user |
+| `3lisx user delete <name>` | End the access of a user at once |
 | `3lisx token create <name> <role> <days>` | Create a token and print it once |
 | `3lisx token list` | Names, roles and expiry of the tokens |
 | `3lisx token delete <name>` | End the access of a token at once |
+
+Users are for people, tokens for programs. Both have one of the
+[roles](API.md#roles), and no name can be used twice.

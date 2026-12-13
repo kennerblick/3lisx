@@ -25,14 +25,17 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: login for the GUI
+## Next task: frame of the GUI
 
-**Goal.** People can log in with a name and a password, as a basis for the GUI.
+**Goal.** People open the management address in a browser, log in and see the state of the
+server. Built as decided in
+[ADR-0019](DECISIONS.md#adr-0019-how-the-gui-is-built-and-delivered).
 
-**Open decisions.** Before the implementation, two architecture decisions are needed: how the
-GUI is built and delivered, and how passwords and sessions are stored. Principles for both
-are in [`ARCHITECTURE.md`](ARCHITECTURE.md#api) and
-[`SECURITY.md`](SECURITY.md#management-access).
+**Parts.** Project in `web/` with checks in CI, delivery by the management process with a
+strict Content Security Policy, login, log out and change of the password, navigation, and a
+first page with version and active configuration.
+
+**Finished when** a browser test logs in against the real executable.
 
 Upstreams and certificates get their own paths in the API together with the pages of the GUI
 that need them.

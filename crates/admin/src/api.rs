@@ -1,4 +1,7 @@
+mod session;
 mod sites;
+
+pub use session::Client;
 
 use std::sync::Arc;
 
@@ -14,7 +17,7 @@ use axum::{
     },
     middleware::map_response,
     response::{IntoResponse, Response},
-    routing::{MethodRouter, get, post},
+    routing::{MethodRouter, get, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +29,7 @@ use crate::{
     config_file::{Change, ConfigFile},
     core,
     database::Database,
+    login::Login,
     openapi,
     problem::Problem,
     tokens::Role,
@@ -44,12 +48,20 @@ type Options<T> = Result<Query<T>, QueryRejection>;
 pub struct App {
     pub database: Arc<Database>,
     pub file: Arc<ConfigFile>,
+    pub login: Arc<Login>,
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 10] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 12] {
     [
         ("/openapi.json", get(description)),
+        (
+            "/session",
+            get(session::show)
+                .post(session::log_in)
+                .delete(session::log_out),
+        ),
+        ("/session/password", put(session::change_password)),
         ("/status", get(status)),
         ("/config", get(config).put(activate)),
         ("/config/check", post(check)),
@@ -152,7 +164,7 @@ async fn change(
 ) -> Answer {
     let comment = query(options)?.comment;
     let base = headers.get(IF_MATCH).cloned();
-    let change = Change::new(text, base, &caller.token.name, &comment)?;
+    let change = Change::new(text, base, &caller.account.name, &comment)?;
     // Goes on if the client leaves, otherwise file and server could differ.
     let change = tokio::spawn(async move {
         let result = app.file.activate(change).await;
@@ -180,8 +192,7 @@ async fn audit(State(app): State<App>, caller: Caller, options: Options<Page>) -
     let before = query(options)?.before;
     let entries = app.database.entries(before).map_err(Problem::internal)?;
     let entries: Vec<Value> = entries.iter().map(describe).collect();
-    let body = format!("{}\n", json!(entries));
-    Ok(([(CONTENT_TYPE, JSON)], body).into_response())
+    Ok(json_answer(&json!(entries)))
 }
 
 fn describe(entry: &Entry) -> Value {
@@ -210,6 +221,10 @@ fn query<T>(options: Options<T>) -> Result<T, Problem> {
         Ok(Query(options)) => Ok(options),
         Err(e) => Err(Problem::new(e.status(), e.body_text())),
     }
+}
+
+fn json_answer(content: &Value) -> Response {
+    ([(CONTENT_TYPE, JSON)], format!("{content}\n")).into_response()
 }
 
 fn answer(kind: &'static str, from_core: axum::http::Response<String>) -> Response {

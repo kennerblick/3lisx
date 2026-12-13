@@ -1,12 +1,11 @@
 use std::{fmt, str::FromStr};
 
-use aws_lc_rs::{
-    digest::{SHA256, digest},
-    rand,
-};
 use rusqlite::{OptionalExtension, Row};
 
-use crate::database::{Database, now};
+use crate::{
+    database::{Database, now},
+    secret::{hash_key, new_key},
+};
 
 const DAY: i64 = 24 * 3600;
 const MOST_DAYS: i64 = 3650;
@@ -22,7 +21,7 @@ pub enum Role {
 impl Role {
     pub(crate) const ALL: [Self; 3] = [Self::ReadOnly, Self::Operator, Self::Administrator];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::ReadOnly => "read-only",
             Self::Operator => "operator",
@@ -46,6 +45,12 @@ impl FromStr for Role {
     }
 }
 
+/// A user or a token, and what it may do.
+pub struct Account {
+    pub name: String,
+    pub role: Role,
+}
+
 /// What is known about a token. The token itself is only shown once.
 pub struct Token {
     pub name: String,
@@ -54,31 +59,22 @@ pub struct Token {
     pub expires: i64,
 }
 
-/// Only the hashes of tokens are stored. Tokens are long and random, so a slow hash
-/// would not make them safer.
+/// Only the hashes of tokens are stored.
 impl Database {
     /// Returns the new token.
     pub fn create_token(&self, name: &str, role: Role, days: i64) -> Result<String, String> {
-        let allowed = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-        if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
-            return Err("a name has up to 64 letters, digits, '-', '_' or '.'".into());
-        }
+        self.check_new_name(name)?;
         if !(1..=MOST_DAYS).contains(&days) {
             return Err(format!("a token is valid for 1 to {MOST_DAYS} days"));
         }
-        let mut secret = [0; 32];
-        rand::fill(&mut secret).map_err(|e| e.to_string())?;
-        let secret = secret.iter().map(|byte| format!("{byte:02x}"));
-        let token = format!("elisx_{}", secret.collect::<String>());
-        let added = self.connection().execute(
-            "INSERT INTO token (name, hash, role, expires) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (name) DO NOTHING",
-            (name, hash(&token), role.name(), now() + days * DAY),
-        );
-        match added.map_err(|e| e.to_string())? {
-            0 => Err(format!("there is already a token {name:?}")),
-            _ => Ok(token),
-        }
+        let token = format!("elisx_{}", new_key()?);
+        self.connection()
+            .execute(
+                "INSERT INTO token (name, hash, role, expires) VALUES (?1, ?2, ?3, ?4)",
+                (name, hash_key(&token), role.name(), now() + days * DAY),
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(token)
     }
 
     pub fn tokens(&self) -> Result<Vec<Token>, String> {
@@ -101,13 +97,13 @@ impl Database {
         deleted.map(|n| n > 0).map_err(|e| e.to_string())
     }
 
-    /// The entry of a token, if it is known and has not expired.
-    pub fn find_token(&self, token: &str) -> Result<Option<Token>, String> {
+    /// The owner of a token, if it is known and has not expired.
+    pub fn find_token(&self, token: &str) -> Result<Option<Account>, String> {
         self.connection()
             .query_row(
-                "SELECT name, role, expires FROM token WHERE hash = ?1 AND expires > ?2",
-                (hash(token), now()),
-                read,
+                "SELECT name, role FROM token WHERE hash = ?1 AND expires > ?2",
+                (hash_key(token), now()),
+                read_account,
             )
             .optional()
             .map_err(|e| e.to_string())
@@ -115,16 +111,22 @@ impl Database {
 }
 
 fn read(row: &Row) -> rusqlite::Result<Token> {
-    let role: String = row.get(1)?;
+    let Account { name, role } = read_account(row)?;
+    let expires = row.get(2)?;
     Ok(Token {
-        name: row.get(0)?,
-        role: role.parse().map_err(|_| rusqlite::Error::InvalidQuery)?,
-        expires: row.get(2)?,
+        name,
+        role,
+        expires,
     })
 }
 
-fn hash(token: &str) -> Vec<u8> {
-    digest(&SHA256, token.as_bytes()).as_ref().into()
+/// The first two columns are the name and the role.
+pub(crate) fn read_account(row: &Row) -> rusqlite::Result<Account> {
+    let role: String = row.get(1)?;
+    Ok(Account {
+        name: row.get(0)?,
+        role: role.parse().map_err(|_| rusqlite::Error::InvalidQuery)?,
+    })
 }
 
 #[cfg(test)]

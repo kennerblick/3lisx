@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
-use axum::Router;
+use axum::{Extension, Router};
 use elisx_proxy::event;
 use elisx_tls::management_config;
 use hyper::server::conn::http1;
@@ -13,10 +13,11 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 
 use crate::{
-    api::{App, routes},
+    api::{App, Client, routes},
     certificate::{fingerprint, load_or_create},
     config_file::ConfigFile,
     database::Database,
+    login::Login,
 };
 
 const CONNECTIONS: usize = 64;
@@ -32,8 +33,10 @@ pub async fn serve(
     state: &Path,
     stop: impl Future<Output = ()>,
 ) -> Result<(), String> {
+    let database = Arc::new(Database::open(state)?);
     let app = App {
-        database: Arc::new(Database::open(state)?),
+        login: Arc::new(Login::new(database.clone())),
+        database,
         file: Arc::new(ConfigFile::new(config.into())),
     };
     let certificate = load_or_create(state)?;
@@ -58,8 +61,9 @@ async fn accept(socket: TcpListener, tls: TlsAcceptor, api: Router) {
         tokio::select! {
             _ = connections.join_next(), if !connections.is_empty() => {}
             accepted = socket.accept(), if connections.len() < CONNECTIONS => match accepted {
-                Ok((stream, _)) => {
-                    let connection = serve_one(stream, tls.clone(), api.clone());
+                Ok((stream, client)) => {
+                    let api = api.clone().layer(Extension(Client(client.ip())));
+                    let connection = serve_one(stream, tls.clone(), api);
                     connections.spawn(timeout(PATIENCE, connection));
                 }
                 // Most likely too many open files.
