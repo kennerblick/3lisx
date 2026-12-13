@@ -2,7 +2,10 @@
 
 use std::{
     fs,
-    os::unix::{fs::PermissionsExt, net::UnixListener},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        net::UnixListener,
+    },
     process::{Command, Output},
 };
 
@@ -135,12 +138,14 @@ fn socket_of_an_ended_process_is_replaced() {
 fn socket_of_another_process_stays() {
     let (front, back) = (free_port(), free_port());
     let mut other = None;
-    let mut server = Running::start("occupied", |directory| {
-        other = UnixListener::bind(directory.join("control.sock")).ok();
+    let server = Running::start("occupied", |directory| {
+        let socket = directory.join("control.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        other = Some((listener, fs::metadata(socket).unwrap().ino()));
         config(directory, front, back)
     });
-    server.wait_for("control socket not available");
-    assert!(other.is_some());
+    let socket = fs::metadata(server.directory.join("control.sock")).unwrap();
+    assert_eq!(other.unwrap().1, socket.ino());
     assert_eq!(
         request(&server, front),
         "307 https://example.com/secret?token=1"

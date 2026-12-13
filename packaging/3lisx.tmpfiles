@@ -1,2 +1,4 @@
 # The directory hands down its group to the control socket (setgid).
 d /run/3lisx 2750 elisx elisx-control
+# Tokens can be created before the first start of the management.
+d /var/lib/3lisx-admin 0700 elisx-admin elisx-admin
