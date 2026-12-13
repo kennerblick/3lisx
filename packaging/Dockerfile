@@ -8,12 +8,18 @@ WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN cargo build --release --locked --package elisx
-RUN mkdir --mode 700 /state
+# User 65532 runs the server, 65533 the management. The directory of the control socket
+# hands down its group to the socket (setgid).
+RUN mkdir --parents /empty/server /empty/admin /empty/run \
+    && mkdir --mode 700 /empty/server/3lisx /empty/admin/3lisx-admin \
+    && mkdir --mode 2750 /empty/run/3lisx
 
 # Only the C library and certificate authorities: no shell, no package manager.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /source/target/release/3lisx /usr/local/bin/3lisx
-COPY --from=build --chown=65532:65532 /state /var/lib/3lisx
+COPY --from=build --chown=65532:65532 /empty/server /var/lib
+COPY --from=build --chown=65533:65533 /empty/admin /var/lib
+COPY --from=build --chown=65532:65533 /empty/run /run
 USER 65532:65532
 VOLUME /var/lib/3lisx
 EXPOSE 80 443
