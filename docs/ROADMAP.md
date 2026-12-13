@@ -25,25 +25,24 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: run as a service
+## Next task: metrics
 
-**Goal.** 3lisx can be installed on a server and runs there without root rights.
+**Goal.** Monitoring shows how 3lisx and the backends are doing.
 
-**Modules.** `packaging/`, `crates/cli`, documentation.
+**Modules.** `crates/proxy`, `crates/certs`.
 
 **Implementation.**
 
-1. A systemd unit with its own user, only the right to open ports below 1024, and as little
-   access to the system as possible.
-2. A container image without a shell, for a user other than root.
-3. `INSTALLATION.md` with installation, update and removal.
+1. `GET /metrics` in the format of Prometheus, on the address of the health endpoint.
+2. Requests by site, upstream and status, duration, open connections, refused connections,
+   state of the backends, expiry of the certificates.
+3. Only configured names as labels, so that requests cannot create new time series.
 
-**Tests.** Start, reload and stop in both environments, files that must not be accessible,
-image scan.
+**Tests.** Figures after known requests, requests for unknown hosts, a failed backend.
 
 **Finished when** these tests pass in CI.
 
 ## Documents that follow with their feature
 
-`INSTALLATION.md`, `QUICKSTART.md`, `CONFIGURATION.md`, `API.md`, `MIGRATION.md`,
+`QUICKSTART.md`, `CONFIGURATION.md`, `API.md`, `MIGRATION.md`,
 `SUPPORT.md` and `CHANGELOG.md` are written when there is something to describe.

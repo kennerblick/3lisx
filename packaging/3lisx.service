@@ -1,0 +1,57 @@
+# Own changes belong into `systemctl edit 3lisx`, an update replaces this file.
+[Unit]
+Description=3lisx web server and reverse proxy
+Documentation=https://github.com/kennerblick/3lisx
+Wants=network-online.target
+After=network-online.target nss-lookup.target
+
+[Service]
+Type=exec
+User=elisx
+ExecStart=/usr/local/bin/3lisx run /etc/3lisx/config.toml
+# The check makes mistakes visible to whoever reloads, not only in the log.
+ExecReload=/usr/local/bin/3lisx check /etc/3lisx/config.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+# 3lisx itself gives running requests 30 seconds.
+TimeoutStopSec=40
+LimitNOFILE=65536
+
+# The only right beyond those of an ordinary user: ports below 1024.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# The only place to write to: /var/lib/3lisx.
+StateDirectory=3lisx
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# Nothing of the rest of the system is needed.
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
