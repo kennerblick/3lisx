@@ -3,13 +3,15 @@
 //! [`parse`] and [`validate`] are pure: no file system, no network. Everything
 //! that looks at the host lives in [`check_files`].
 
+mod acme;
 mod files;
 mod host_map;
 mod model;
 mod problem;
 mod validate;
 
-pub use files::check_files;
+pub use acme::Acme;
+pub use files::{check_files, is_private};
 pub use host_map::HostMap;
 pub use model::*;
 pub use problem::{Problem, Severity};

@@ -1,4 +1,7 @@
-use std::path::Path;
+use std::{
+    io::{self, ErrorKind},
+    path::Path,
+};
 
 use crate::{Config, Problem, problem::Report};
 
@@ -8,13 +11,15 @@ pub fn check_files(config: &Config) -> Vec<Problem> {
     let mut report = Report::default();
     for (i, certificate) in config.certificates.iter().enumerate() {
         let at = format!("certificate[{i}]");
-        check_file(
-            &mut report,
-            format!("{at}.chain"),
-            &certificate.chain,
-            false,
-        );
-        check_file(&mut report, format!("{at}.key"), &certificate.key, true);
+        let Some(files) = config.files_of(certificate) else {
+            continue;
+        };
+        if certificate.acme {
+            check_stored_file(&mut report, format!("{at}.acme"), &files.key);
+        } else {
+            check_file(&mut report, format!("{at}.chain"), &files.chain, false);
+            check_file(&mut report, format!("{at}.key"), &files.key, true);
+        }
     }
     for (i, site) in config.sites.iter().enumerate() {
         for (j, route) in site.routes.iter().enumerate() {
@@ -43,16 +48,42 @@ fn check_file(report: &mut Report, at: String, path: &str, private: bool) {
     }
 }
 
-/// Group access is allowed: `root:elisx 0640` is a common, sound setup.
+/// A file that 3lisx wrote itself, or will write.
+fn check_stored_file(report: &mut Report, at: String, path: &str) {
+    match is_private(Path::new(path)) {
+        Ok(true) => {}
+        Ok(false) => report.error(
+            at,
+            format!("{path:?} is accessible to other users, run chmod 600 on it"),
+        ),
+        Err(e) if e.kind() == ErrorKind::NotFound => report.warn(
+            at,
+            "no certificate yet, HTTPS is refused for its hosts until it has been obtained",
+        ),
+        Err(e) => report.error(at, format!("cannot access {path:?}: {e}")),
+    }
+}
+
+/// Whether only the owner has access, as for all files that 3lisx writes itself.
+pub fn is_private(path: &Path) -> io::Result<bool> {
+    let meta = std::fs::metadata(path)?;
+    Ok(meta.is_file() && mode(&meta) & 0o077 == 0)
+}
+
 #[cfg(unix)]
-fn exposed(meta: &std::fs::Metadata) -> bool {
+fn mode(meta: &std::fs::Metadata) -> u32 {
     use std::os::unix::fs::PermissionsExt;
-    meta.permissions().mode() & 0o007 != 0
+    meta.permissions().mode()
 }
 
 #[cfg(not(unix))]
-fn exposed(_: &std::fs::Metadata) -> bool {
-    false
+fn mode(_: &std::fs::Metadata) -> u32 {
+    0
+}
+
+/// Group access is allowed: `root:elisx 0640` is a common, sound setup.
+fn exposed(meta: &std::fs::Metadata) -> bool {
+    mode(meta) & 0o007 != 0
 }
 
 #[cfg(test)]

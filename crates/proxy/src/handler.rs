@@ -102,6 +102,9 @@ async fn respond(
     {
         return Err(Refusal::misdirected("host differs from TLS server name"));
     }
+    if let Some(answer) = listener.challenge_answer(request.uri().path()) {
+        return Ok(Response::new(Either::Left(answer.into())));
+    }
     match &find_route(listener, &host, request.uri().path())?.action {
         Action::Redirect(target) => redirect(target, &host, &request),
         Action::Forward(upstream) => {

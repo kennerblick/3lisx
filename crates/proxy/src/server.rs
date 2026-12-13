@@ -5,6 +5,7 @@ use socket2::{Domain, Socket, Type};
 use tokio::{net::TcpListener, sync::Semaphore, task::JoinSet};
 
 use crate::{
+    challenges::Challenges,
     endpoint::Endpoint,
     health,
     limits::Limits,
@@ -17,6 +18,7 @@ const BACKLOG: i32 = 1024;
 /// lets running requests finish.
 pub struct Server {
     limits: Arc<Limits>,
+    challenges: Challenges,
     slots: Arc<Semaphore>,
     endpoints: Vec<Endpoint>,
     health: Option<HealthEndpoint>,
@@ -44,6 +46,7 @@ impl Server {
         let mut server = Self {
             slots: Arc::new(Semaphore::new(limits.connections)),
             limits: Arc::new(limits),
+            challenges: Challenges::default(),
             endpoints: Vec::new(),
             health: None,
             tasks: JoinSet::new(),
@@ -70,6 +73,11 @@ impl Server {
             .collect()
     }
 
+    /// Answers published here are given on all HTTP listeners.
+    pub fn challenges(&self) -> &Challenges {
+        &self.challenges
+    }
+
     pub async fn stop(mut self) {
         self.health = None;
         self.endpoints.clear();
@@ -78,10 +86,11 @@ impl Server {
 
     fn prepare(&self, config: &Config) -> Result<Prepared, String> {
         let mut prepared = Vec::new();
-        for (settings, listener) in config
-            .listeners
-            .iter()
-            .zip(listeners(config, &self.limits)?)
+        for (settings, listener) in
+            config
+                .listeners
+                .iter()
+                .zip(listeners(config, &self.limits, &self.challenges)?)
         {
             let socket = self.listener_socket(settings.address)?;
             prepared.push((settings.clone(), listener, socket));

@@ -131,6 +131,11 @@ a missing intermediate certificate. Revocation is not checked.
 ML-DSA certificates also produce a warning, because most clients do not accept them
 yet.
 
+Problems of an automatic certificate are only warnings, because a new one is requested.
+Its files must be accessible to their owner only. Certificate authorities are contacted
+with the same algorithms as backends, and answers to their challenges are only given for
+tokens that are expected at that moment.
+
 Automatic certificates use ACME with Renewal Information (ARI), because fixed
 intervals fail with
 [lifetimes of 64 and later 45 days](https://letsencrypt.org/2026/10/07/64-day-certs.html).

@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use elisx_config::{Config, Problem, Protocol, Severity, TlsProfile};
+use elisx_config::{Certificate, Config, Problem, Protocol, Severity, TlsProfile};
 use rustls::RootCertStore;
 
 use self::chain::check_chain;
@@ -21,27 +21,36 @@ pub fn check_certificates(config: &Config, roots: &RootCertStore, now: SystemTim
     let mut problems = Vec::new();
     for (i, certificate) in config.certificates.iter().enumerate() {
         let mut report = |field: &str, (severity, message): Finding| {
+            let (severity, message) = if certificate.acme && severity == Severity::Error {
+                let consequence = "a new certificate will be requested";
+                (Severity::Warning, format!("{message}; {consequence}"))
+            } else {
+                (severity, message)
+            };
             problems.push(Problem {
                 severity,
                 at: format!("certificate[{i}].{field}"),
                 message,
             });
         };
-        if !Path::new(&certificate.chain).is_file() {
+        let Some(files) = config.files_of(certificate) else {
+            continue;
+        };
+        if !Path::new(&files.chain).is_file() {
             continue;
         }
-        let chain = match read_chain(&certificate.chain) {
+        let chain = match read_chain(&files.chain) {
             Ok(chain) => chain,
             Err(message) => {
                 report("chain", error(message));
                 continue;
             }
         };
-        for finding in check_chain(&chain, &uses(config, &certificate.name), roots, now) {
+        for finding in check_chain(&chain, &uses(config, certificate), roots, now) {
             report("chain", finding);
         }
-        if Path::new(&certificate.key).is_file()
-            && let Err(message) = with_key(chain, &certificate.key)
+        if Path::new(&files.key).is_file()
+            && let Err(message) = with_key(chain, &files.key)
         {
             report("key", error(message));
         }
@@ -65,22 +74,17 @@ struct Uses<'a> {
     listeners: Vec<(&'a str, TlsProfile)>,
 }
 
-fn uses<'a>(config: &'a Config, name: &str) -> Uses<'a> {
-    let sites = || {
-        config
-            .sites
-            .iter()
-            .filter(|s| s.certificate.as_deref() == Some(name))
-    };
+fn uses<'a>(config: &'a Config, certificate: &'a Certificate) -> Uses<'a> {
     Uses {
-        hosts: sites()
-            .flat_map(|s| s.hosts.iter().map(String::as_str))
-            .collect(),
+        hosts: config.hosts_of(certificate).collect(),
         listeners: config
             .listeners
             .iter()
             .filter(|l| l.protocol == Protocol::Https)
-            .filter(|l| sites().any(|s| s.listeners.contains(&l.name)))
+            .filter(|l| {
+                let mut sites = config.sites_of(certificate);
+                sites.any(|s| s.listeners.contains(&l.name))
+            })
             .map(|l| (l.name.as_str(), l.tls_profile.unwrap_or(TlsProfile::Modern)))
             .collect(),
     }

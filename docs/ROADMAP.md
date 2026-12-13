@@ -25,23 +25,21 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: obtain certificates automatically
+## Next task: skip failed backends
 
-**Goal.** A site gets and renews its certificate without manual steps.
+**Goal.** A failed backend server does not cause errors as long as another one works.
 
-**Modules.** New crate `crates/certs`, `crates/config`, `crates/proxy`.
+**Modules.** `crates/proxy`, `crates/config`.
 
 **Implementation.**
 
-1. Add the library and storage described in ADR-0011 and ADR-0012 of
-   [DECISIONS.md](DECISIONS.md).
-2. Let a certificate in the configuration use ACME instead of files.
-3. Answer HTTP-01 challenges on HTTP listeners (ADR-0013).
-4. Renew at the time that Renewal Information (ARI) suggests and activate the
-   certificate like any other change.
+1. Take a server out of rotation after failed connections, and try it again later.
+2. Optional active checks: request a path at an interval and expect a status.
+3. Send a request to the next server if the connection failed before anything was
+   sent.
 
-**Tests.** Issue and renew against the Pebble test server. A failed renewal keeps the
-old certificate and is logged.
+**Tests.** A server fails and returns under load. All servers fail. A request that may
+have had an effect is never sent twice.
 
 **Finished when** these tests pass in CI.
 

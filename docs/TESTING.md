@@ -15,7 +15,9 @@ cargo deny check        # needs: cargo install cargo-deny
 The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`.
 Tests for file permissions only run on Linux and other Unix systems. The TLS tests
 need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
-HTTP/2. They fail without them and are not skipped.
+HTTP/2. The test of automatic certificates needs
+[Pebble](https://github.com/letsencrypt/pebble/releases), the test server of Let's
+Encrypt, as `pebble` in the `PATH`. The tests fail without them and are not skipped.
 
 ### Fuzzing
 
@@ -40,9 +42,10 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | TLS | Every profile against OpenSSL, allowed and forbidden combinations; one test per certificate check | now |
 | Protocol | Request smuggling, malformed messages, limits, timeouts | now |
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
+| Certificates | Obtaining, renewing and failing against Pebble | now |
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
-| End to end | Installed package and container, ACME with the Pebble test server | M2 |
+| End to end | Installed package and container | M2 |
 | API and GUI | OpenAPI conformance, roles, browser tests | M3, M4 |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 

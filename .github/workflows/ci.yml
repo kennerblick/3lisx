@@ -30,6 +30,17 @@ jobs:
           persist-credentials: false
       # rustup installs the version pinned in rust-toolchain.toml.
       - run: rustup toolchain install
+      - name: Install Pebble, the ACME test server
+        env:
+          URL: https://github.com/letsencrypt/pebble/releases/download/v2.10.3/pebble-linux-amd64.tar.gz
+          SHA256: 7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2
+        run: |
+          curl --silent --show-error --fail --location --output pebble.tar.gz "$URL"
+          echo "$SHA256  pebble.tar.gz" | sha256sum --check
+          tar --extract --gzip --file pebble.tar.gz --strip-components 3 pebble-linux-amd64/linux/amd64/pebble
+          install -D --mode 755 pebble "$HOME/.local/bin/pebble"
+          rm pebble pebble.tar.gz
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace

@@ -97,6 +97,45 @@ fn duplicate_host_ignores_case_but_not_listener() {
     assert!(found[0].message.contains("already served"));
 }
 
+/// The example with an automatic certificate. The wildcard cannot be used then.
+fn automatic() -> String {
+    VALID
+        .replace(", \"*.example.com\"", "")
+        .replace(
+            "chain = \"/etc/3lisx/certs/example.com/chain.pem\"\n",
+            "acme = true\n",
+        )
+        .replace("key = \"/etc/3lisx/certs/example.com/key.pem\"\n", "")
+        + "[acme]\ndirectory = \"https://ca.example/directory\"\nterms_of_service_agreed = true\n"
+}
+
+#[test]
+fn automatic_certificates() {
+    assert_eq!(check(&automatic()), []);
+    for (from, to, message) in [
+        ("agreed = true", "agreed = false", "agree to them"),
+        ("https://ca", "http://ca", "https:// URL"),
+        ("https://ca", "https://..", "https:// URL"),
+        ("[acme]", "[acme]\nstorage = \"acme\"", "absolute path"),
+        ("acme = true", "acme = true\nkey = \"/key\"", "needs either"),
+        ("acme = true", "", "needs either"),
+        ("\"example.com\"", "\"*.example.com\"", "wildcards"),
+        (":80\"", ":8080\"", "port 80"),
+    ] {
+        let text = automatic();
+        assert!(text.contains(from), "{from}");
+        let found = check(&text.replace(from, to));
+        assert!(
+            found.len() == 1 && found[0].message.contains(message),
+            "{message}: {found:#?}"
+        );
+    }
+    let without_section = automatic().replace("[acme]", "[unused]");
+    assert!(crate::parse(&without_section).is_err());
+    let without_section = automatic().split("[acme]").next().unwrap().to_owned();
+    assert!(check(&without_section)[0].message.contains("[acme]"));
+}
+
 #[test]
 fn health_address() {
     let check = |address| check(&format!("{VALID}\n[health]\naddress = {address:?}"));

@@ -1,0 +1,47 @@
+# HTTPS with a certificate that 3lisx obtains and renews by itself.
+# Check with: 3lisx check --no-files examples/automatic-certificate.toml
+version = 1
+
+# Let's Encrypt. For first tests use its staging environment, which has generous
+# limits but issues certificates that browsers do not trust:
+# https://acme-staging-v02.api.letsencrypt.org/directory
+[acme]
+directory = "https://acme-v02.api.letsencrypt.org/directory"
+# Set this to true once you have read and accepted the terms of the authority:
+# https://letsencrypt.org/repository/
+terms_of_service_agreed = true
+
+[[certificate]]
+name = "example"
+acme = true
+
+[[listener]]
+name = "http"
+address = "0.0.0.0:80"
+protocol = "http"
+
+[[listener]]
+name = "https"
+address = "0.0.0.0:443"
+protocol = "https"
+
+[[upstream]]
+name = "app"
+servers = ["http://10.0.0.10:8080"]
+
+[[site]]
+hosts = ["example.com", "www.example.com"]
+listeners = ["https"]
+certificate = "example"
+
+[[site.route]]
+path = "/"
+upstream = "app"
+
+[[site]]
+hosts = ["example.com", "www.example.com"]
+listeners = ["http"]
+
+[[site.route]]
+path = "/"
+redirect = "https://{host}{uri}"

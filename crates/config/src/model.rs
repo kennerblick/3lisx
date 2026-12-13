@@ -2,11 +2,14 @@ use std::net::SocketAddr;
 
 use serde::Deserialize;
 
+use crate::Acme;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
     pub health: Option<Health>,
+    pub acme: Option<Acme>,
     #[serde(default, rename = "listener")]
     pub listeners: Vec<Listener>,
     #[serde(default, rename = "certificate")]
@@ -50,14 +53,54 @@ pub enum TlsProfile {
     Compatibility,
 }
 
+/// Either `chain` and `key` or `acme` must be set.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
     pub name: String,
     /// PEM file with the leaf certificate followed by its intermediates.
-    pub chain: String,
+    pub chain: Option<String>,
     /// PEM file with the private key.
+    pub key: Option<String>,
+    /// Obtain and renew the certificate automatically.
+    #[serde(default)]
+    pub acme: bool,
+}
+
+/// Where a certificate is stored, however it was obtained.
+#[derive(Debug, Clone)]
+pub struct CertificateFiles {
+    pub chain: String,
     pub key: String,
+}
+
+impl Config {
+    /// `None` only for a configuration that did not pass [`validate`](crate::validate).
+    pub fn files_of(&self, certificate: &Certificate) -> Option<CertificateFiles> {
+        if certificate.acme {
+            let file = self.acme.as_ref()?.certificate_file(&certificate.name);
+            return Some(CertificateFiles {
+                chain: file.clone(),
+                key: file,
+            });
+        }
+        Some(CertificateFiles {
+            chain: certificate.chain.clone()?,
+            key: certificate.key.clone()?,
+        })
+    }
+
+    pub fn sites_of<'a>(&'a self, certificate: &'a Certificate) -> impl Iterator<Item = &'a Site> {
+        let name = Some(certificate.name.as_str());
+        self.sites
+            .iter()
+            .filter(move |site| site.certificate.as_deref() == name)
+    }
+
+    pub fn hosts_of<'a>(&'a self, certificate: &'a Certificate) -> impl Iterator<Item = &'a str> {
+        self.sites_of(certificate)
+            .flat_map(|site| site.hosts.iter().map(String::as_str))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

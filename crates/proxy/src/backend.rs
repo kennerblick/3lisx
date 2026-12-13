@@ -24,6 +24,7 @@ use crate::{
     handler::Refusal,
     headers::remove_hop_by_hop,
     limits::Limits,
+    log::with_causes,
 };
 
 const IDLE_CONNECTION: Duration = Duration::from_secs(30);
@@ -130,14 +131,4 @@ fn refusal(error: &legacy::Error) -> Refusal {
         StatusCode::BAD_GATEWAY
     };
     Refusal::new(status, with_causes(error))
-}
-
-fn with_causes(error: &dyn Error) -> String {
-    let mut message = error.to_string();
-    let mut cause = error.source();
-    while let Some(inner) = cause {
-        message = format!("{message}: {inner}");
-        cause = inner.source();
-    }
-    message
 }
