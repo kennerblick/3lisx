@@ -8,7 +8,7 @@ use http_body_util::{Either, Full};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::{Bytes, Incoming},
-    header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, TRANSFER_ENCODING},
+    header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER, TRANSFER_ENCODING},
     upgrade,
 };
 
@@ -126,6 +126,14 @@ async fn respond(
         .get(&host)
         .ok_or_else(|| Refusal::misdirected("unknown host"))?;
     record.site.clone_from(&site.name);
+    if let Some(throttle) = &site.throttle
+        && !throttle.admit(origin.client)
+    {
+        return Err(Refusal::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many requests from this client",
+        ));
+    }
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
     let route = site
@@ -192,5 +200,10 @@ pub fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
         CONTENT_TYPE,
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        // Every limit allows at least one request per second.
+        let seconds = HeaderValue::from_static("1");
+        response.headers_mut().insert(RETRY_AFTER, seconds);
+    }
     response
 }

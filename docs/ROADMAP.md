@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: limit for requests
+## Next task: limit for the size of bodies
 
-**Goal.** A client that sends too many requests is slowed down or refused before it reaches
-a backend. This is a known gap in the [threat model](SECURITY.md#threat-model).
+**Goal.** A client cannot send an endless body to a backend that does not protect itself.
+This is a known gap in the [threat model](SECURITY.md#threat-model).
 
-**Open decisions.** What is counted and where the limit is configured, because it becomes
-part of the configuration schema.
+**Open decisions.** The default value, and where it is configured, because it becomes part
+of the configuration schema.
 
 ## Documents that follow with their feature
 

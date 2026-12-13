@@ -748,7 +748,21 @@
           "hosts": { "type": "array", "items": { "type": "string" } },
           "listeners": { "type": "array", "items": { "type": "string" } },
           "certificate": { "type": "string", "description": "Required if a listener uses HTTPS." },
+          "limit": { "$ref": "#/components/schemas/RequestLimit" },
           "route": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } }
+        }
+      },
+      "RequestLimit": {
+        "type": "object",
+        "description": "For every client on its own. Further requests get status 429.",
+        "required": ["requests_per_second", "burst"],
+        "properties": {
+          "requests_per_second": { "type": "integer", "minimum": 1 },
+          "burst": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Requests that are possible at once after a pause."
+          }
         }
       },
       "Route": {

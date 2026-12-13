@@ -50,11 +50,17 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     expect(await ask(server.port, "shop.example")).toBe("200 from the backend");
     await page.getByLabel("Target").selectOption("redirect to");
     await page.getByLabel("Address").fill("https://new.example{uri}");
+    await page.getByLabel("Limit the requests").check();
+    await page.getByLabel("Requests per second").fill("1");
+    await page.getByLabel("At once").fill("1");
     await page.getByRole("button", { name: "Check and compare" }).click();
     await expect(comparison).toContainText('- upstream = "shop"');
+    await expect(comparison).toContainText("+ limit = { requests_per_second = 1, burst = 1 }");
     await page.getByRole("button", { name: "Activate" }).click();
     await page.getByRole("link", { name: "Change: shop" }).click();
+    await expect(page.getByLabel("At once")).toHaveValue("1");
     expect(await ask(server.port, "shop.example")).toMatch(/^30/);
+    expect(await ask(server.port, "shop.example")).toMatch(/^429/);
 
     await page.getByRole("button", { name: "Remove site" }).click();
     await expect(comparison).toContainText("- [[site]]");

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use hyper::{Request, header::HOST, http::uri::Authority};
 
-use crate::{backend::Upstream, files::Files};
+use crate::{backend::Upstream, files::Files, throttle::Throttle};
 
 pub enum Action {
     Forward(Arc<Upstream>),
@@ -32,13 +32,18 @@ impl Route {
 pub struct Site {
     /// The first host.
     pub name: String,
+    pub throttle: Option<Throttle>,
     routes: Vec<Route>,
 }
 
 impl Site {
-    pub fn new(name: String, mut routes: Vec<Route>) -> Self {
+    pub fn new(name: String, throttle: Option<Throttle>, mut routes: Vec<Route>) -> Self {
         routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
-        Self { name, routes }
+        Self {
+            name,
+            throttle,
+            routes,
+        }
     }
 
     pub fn route(&self, path: &RoutePath) -> Option<&Route> {
@@ -154,7 +159,7 @@ mod tests {
     fn matched(path: &str) -> Option<String> {
         let routes = ["/", "/app", "/app/admin"]
             .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
-        let site = Site::new("test".into(), routes.into());
+        let site = Site::new("test".into(), None, routes.into());
         match &site.route(&RoutePath::parse(path)?)?.action {
             Action::Redirect(prefix) => Some(prefix.clone()),
             _ => None,

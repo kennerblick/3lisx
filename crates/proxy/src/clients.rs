@@ -94,7 +94,7 @@ impl Drop for Admission {
 }
 
 /// With IPv6, a single customer usually gets a whole /64 network.
-fn client(address: IpAddr) -> IpAddr {
+pub fn client(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V6(address) => {
             let network = address.to_bits() & (u128::MAX << 64);

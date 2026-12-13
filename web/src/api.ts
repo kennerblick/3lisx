@@ -47,7 +47,13 @@ export interface Site {
   hosts: string[];
   listeners: string[];
   certificate?: string;
+  limit?: RequestLimit;
   route: Route[];
+}
+
+export interface RequestLimit {
+  requests_per_second: number;
+  burst: number;
 }
 
 /** New contents by name, `null` removes. */
