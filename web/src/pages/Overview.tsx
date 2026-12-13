@@ -1,52 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, type Status, getConfiguration, getStatus } from "../api.ts";
-import { Failure } from "../Failure.tsx";
+import { getConfiguration, getStatus } from "../api.ts";
+import { Loading } from "../Loading.tsx";
 import { language, texts } from "../texts.ts";
-
-interface State {
-  status: Status;
-  configuration: string;
-}
+import { useLoad } from "../useLoad.ts";
 
 const time = new Intl.DateTimeFormat(language, { dateStyle: "long", timeStyle: "medium" });
 
+async function load() {
+  const [status, configuration] = await Promise.all([getStatus(), getConfiguration()]);
+  return { status, configuration };
+}
+
 /** Does not refresh by itself, otherwise a forgotten window would keep the session alive. */
 export function Overview() {
-  const [state, setState] = useState<State>();
-  const [failure, setFailure] = useState("");
-
-  const load = useCallback(() => {
-    Promise.all([getStatus(), getConfiguration()]).then(
-      ([status, configuration]) => {
-        setState({ status, configuration });
-        setFailure("");
-      },
-      (error: unknown) => {
-        setState(undefined);
-        setFailure(error instanceof ApiError ? error.message : texts.unreachable);
-      },
-    );
-  }, []);
-  useEffect(load, [load]);
-
+  const { content, failure, reload } = useLoad(load);
   return (
     <>
       <div className="title">
         <h1>{texts.overview}</h1>
-        {state && (
-          <button type="button" className="quiet" onClick={load}>
+        {content && (
+          <button type="button" className="quiet" onClick={reload}>
             {texts.refresh}
           </button>
         )}
       </div>
-      {failure && <Failure text={failure} retry={load} />}
-      {!state && !failure && <p>{texts.loading}</p>}
-      {state && <Details {...state} />}
+      {content ? <Details {...content} /> : <Loading failure={failure} reload={reload} />}
     </>
   );
 }
 
-function Details({ status, configuration }: State) {
+function Details({ status, configuration }: Awaited<ReturnType<typeof load>>) {
   return (
     <>
       <dl>

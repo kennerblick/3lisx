@@ -25,15 +25,17 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: sites in the GUI
+## Next task: versions and certificates in the GUI
 
-**Goal.** A site can be created, changed and removed without editing a file.
+**Goal.** People see which configuration was active when, return to an earlier one, and
+notice certificates that need attention.
 
-**Parts.** List of the sites, a wizard that asks for host names, target and certificate, a
-comparison of the old and the new configuration before it is activated, and the result of
-the check next to the field it belongs to.
+**Parts.** History with a comparison of two versions and the way back, and a list of the
+certificates with their names, expiry and the state of automatic renewal. The second one
+needs the live state from the server in the API.
 
-**Finished when** a browser test sets up a site and the server answers for it.
+**Finished when** a browser test returns to an earlier version, and an expiring certificate
+is visible.
 
 ## Documents that follow with their feature
 

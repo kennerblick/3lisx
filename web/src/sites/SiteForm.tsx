@@ -1,0 +1,139 @@
+import type { FormEvent } from "react";
+import type { Problem } from "../api.ts";
+import { Choice } from "../Choice.tsx";
+import { Field, Problems } from "../Field.tsx";
+import { texts } from "../texts.ts";
+import {
+  AUTOMATIC,
+  type Draft,
+  type DraftRoute,
+  newRoute,
+  needsCertificate,
+  type Parts,
+} from "./draft.ts";
+import { RouteFields } from "./RouteFields.tsx";
+
+interface Properties {
+  draft: Draft;
+  parts: Parts;
+  isNew: boolean;
+  problems: Problem[];
+  /** Where problems of this site are reported, for example `site[2]`. */
+  place: string;
+  onChange: (draft: Draft) => void;
+  onSubmit: () => void;
+  onRemove: () => void;
+}
+
+export function SiteForm(properties: Properties) {
+  const { draft, parts, isNew, problems, place, onChange, onSubmit, onRemove } = properties;
+  const set = (part: Partial<Draft>) => onChange({ ...draft, ...part });
+  const at = (field: string) => problems.filter((one) => one.at.startsWith(`${place}.${field}`));
+  const messages = (field: string) => at(field).map(({ message }) => message);
+
+  const routePlace = (index: number) => `route[${index}]`;
+  const shown = [
+    "name",
+    "hosts",
+    "listeners",
+    "certificate",
+    ...draft.routes.map((_, i) => routePlace(i)),
+  ];
+  const placed = new Set(shown.flatMap(at));
+  const others = problems.filter((one) => !placed.has(one));
+
+  const toggle = (name: string, on: boolean) => {
+    const rest = draft.listeners.filter((other) => other !== name);
+    set({ listeners: on ? [...rest, name] : rest });
+  };
+  const setRoute = (changed: DraftRoute) =>
+    set({ routes: draft.routes.map((route) => (route.id === changed.id ? changed : route)) });
+  const removeRoute = (id: number) =>
+    set({ routes: draft.routes.filter((route) => route.id !== id) });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit();
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <Field
+        label={texts.name}
+        hint={texts.nameHint}
+        readOnly={!isNew}
+        pattern="[A-Za-z0-9._\-]+"
+        value={draft.name}
+        onValue={(name) => set({ name })}
+        problems={messages("name")}
+      />
+      <Field
+        label={texts.hosts}
+        hint={texts.hostsHint}
+        placeholder="example.com www.example.com"
+        value={draft.hosts}
+        onValue={(hosts) => set({ hosts })}
+        problems={messages("hosts")}
+      />
+      <fieldset>
+        <legend>{texts.listeners}</legend>
+        {parts.listeners.map(({ name, address, protocol }) => (
+          <label key={name} className="check">
+            <input
+              type="checkbox"
+              checked={draft.listeners.includes(name)}
+              onChange={(event) => toggle(name, event.target.checked)}
+            />
+            {name} ({protocol.toUpperCase()}, {address})
+          </label>
+        ))}
+        <Problems problems={messages("listeners")} />
+      </fieldset>
+      {needsCertificate(draft, parts) && (
+        <Choice
+          label={texts.certificate}
+          value={draft.certificate}
+          onValue={(certificate) => set({ certificate })}
+          options={[
+            ["", texts.pleaseChoose],
+            [AUTOMATIC, texts.automaticCertificate],
+            ...parts.certificates.map(({ name }): [string, string] => [name, name]),
+          ]}
+          problems={messages("certificate")}
+        />
+      )}
+      {draft.routes.map((route, index) => (
+        <RouteFields
+          key={route.id}
+          route={route}
+          upstreams={parts.upstreams}
+          pathProblems={messages(`${routePlace(index)}.path`)}
+          valueProblems={at(routePlace(index))
+            .filter((one) => !one.at.endsWith(".path"))
+            .map(({ message }) => message)}
+          onChange={setRoute}
+          onRemove={draft.routes.length > 1 ? () => removeRoute(route.id) : undefined}
+        />
+      ))}
+      <button
+        type="button"
+        className="quiet"
+        onClick={() => set({ routes: [...draft.routes, newRoute()] })}
+      >
+        {texts.addRoute}
+      </button>
+      {others.length > 0 && (
+        <div role="alert">
+          <Problems problems={others.map((one) => `${one.at}: ${one.message}`)} />
+        </div>
+      )}
+      <div className="buttons">
+        <button type="submit">{texts.review}</button>
+        {!isNew && (
+          <button type="button" className="quiet" onClick={onRemove}>
+            {texts.removeSite}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}

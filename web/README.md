@@ -8,6 +8,7 @@ React and TypeScript, no other libraries in the browser. Why, is recorded in
 | `src/api.ts` | All requests to the [API](../docs/API.md) |
 | `src/texts.ts` | All texts, in English and German |
 | `src/pages/` | One file per page |
+| `src/sites/` | The form for a site and what it becomes in the configuration |
 | `tests/` | Browser tests against the real executable |
 
 `npm run build` creates the files in `dist/`. The next `cargo build` takes them into the

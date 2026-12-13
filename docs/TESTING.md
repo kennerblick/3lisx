@@ -70,7 +70,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
-| GUI | Login, password, end of a session, small screens, strict policy; in Chromium and Firefox | now |
+| GUI | Sites from the form to the running server, changes by others, login, password, end of a session, small screens, strict policy; in Chromium and Firefox | now |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 
 Performance numbers are only published with the method and raw data.

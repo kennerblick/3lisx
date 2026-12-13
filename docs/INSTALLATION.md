@@ -139,7 +139,8 @@ above before you continue. From another computer, forward the port:
 ssh -L 9443:127.0.0.1:9443 server.example.com
 ```
 
-So far, the GUI shows the state and the configuration. Changing it follows.
+The GUI shows the state and the configuration. With the role `operator`, sites can be
+created, changed and removed. Every change is shown as a comparison before it becomes active.
 
 `sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
 access of one at once. With the role `administrator`, `GET /audit` shows who changed what.

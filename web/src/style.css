@@ -8,6 +8,7 @@
   --accent: light-dark(#0f5c63, #6cc5cd);
   --on-accent: light-dark(#ffffff, #0e1a1c);
   --wrong: light-dark(#a3261b, #ff9d92);
+  --added: light-dark(#1b6b34, #8fd6a2);
 
   color: var(--text);
   background: var(--ground);
@@ -120,7 +121,9 @@ small,
 }
 
 input,
-button {
+select,
+button,
+.button {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
@@ -130,12 +133,18 @@ button {
   font: inherit;
 }
 
-button {
+button,
+.button {
   border-color: var(--accent);
   color: var(--on-accent);
   background: var(--accent);
   font-weight: 600;
   cursor: pointer;
+}
+
+.button {
+  display: inline-block;
+  text-decoration: none;
 }
 
 button.quiet {
@@ -158,10 +167,100 @@ button:disabled {
 
 .failure p {
   margin: 0;
+  white-space: pre-line;
 }
 
 .failure button {
   margin-top: 0.75rem;
+}
+
+.problems p {
+  margin: 0;
+  color: var(--wrong);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--wrong);
+}
+
+input[readonly] {
+  background: transparent;
+}
+
+fieldset {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.check input {
+  width: 1.25rem;
+  min-height: 1.25rem;
+  accent-color: var(--accent);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards > li {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.cards h2,
+.cards p {
+  margin: 0;
+}
+
+.cards ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+main a {
+  color: var(--accent);
+}
+
+main a.button {
+  color: var(--on-accent);
+}
+
+.removed {
+  color: var(--wrong);
+}
+
+.added {
+  color: var(--added);
 }
 
 output {
@@ -193,6 +292,10 @@ pre {
   background: var(--surface);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+pre + pre {
+  margin-top: 1rem;
 }
 
 @media (max-width: 30rem) {

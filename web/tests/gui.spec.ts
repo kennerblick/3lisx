@@ -1,13 +1,6 @@
-import { type Page, expect } from "@playwright/test";
-import { type Server, test } from "./server.ts";
-
-async function logIn(page: Page, { url, password }: Server) {
-  await page.goto(url);
-  await page.getByLabel("Name").fill("kim");
-  await page.getByLabel("Password").fill(password);
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-}
+import { expect } from "@playwright/test";
+import { logIn } from "./login.ts";
+import { test } from "./server.ts";
 
 test("shows the state after the login until the logout", async ({ page, server }) => {
   await logIn(page, server);
