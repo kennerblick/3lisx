@@ -276,6 +276,7 @@ fn single_sites_are_changed() {
         "listeners": ["plain"],
         "limit": { "requests_per_second": 20, "burst": 100 },
         "max_body_mib": 2000,
+        "headers": { "Server": "", "X-Frame-Options": "DENY" },
         "route": [{ "path": "/", "upstream": "back" }],
     });
 

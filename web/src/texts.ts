@@ -40,6 +40,17 @@ const en = {
   burstHint: "A page with many images needs many requests at once.",
   maxBody: "Largest upload in MiB",
   maxBodyHint: "100 if empty.",
+  headers: "Headers",
+  headersHint: "Sent with every response. An empty value removes the header of the backend.",
+  headerHints: {
+    "Strict-Transport-Security":
+      "Browsers only open the site with HTTPS, for a year. Cannot be taken back quickly.",
+    "X-Content-Type-Options": "Browsers do not guess the type of a file.",
+    "X-Frame-Options":
+      "Other sites cannot embed this one. SAMEORIGIN allows it for the site itself.",
+    Server: "Hides the software of the backend.",
+  } as Record<string, string>,
+  valueOf: (name: string) => `Value of ${name}`,
   route: "Route",
   path: "Path",
   target: "Target",
@@ -147,6 +158,17 @@ const de: typeof en = {
   burstHint: "Eine Seite mit vielen Bildern braucht viele Anfragen auf einmal.",
   maxBody: "Größter Upload in MiB",
   maxBodyHint: "100, wenn leer.",
+  headers: "Header",
+  headersHint: "Gehen mit jeder Antwort mit. Ein leerer Wert entfernt den Header des Backends.",
+  headerHints: {
+    "Strict-Transport-Security":
+      "Browser öffnen die Website ein Jahr lang nur noch mit HTTPS. Lässt sich nicht schnell zurücknehmen.",
+    "X-Content-Type-Options": "Browser raten nicht, welche Art von Datei sie bekommen.",
+    "X-Frame-Options":
+      "Andere Websites können diese nicht einbetten. SAMEORIGIN erlaubt es der Website selbst.",
+    Server: "Verbirgt die Software des Backends.",
+  },
+  valueOf: (name) => `Wert von ${name}`,
   route: "Route",
   path: "Pfad",
   target: "Ziel",

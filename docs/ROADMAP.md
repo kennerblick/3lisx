@@ -25,12 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: header rules
+## Next task: security checks
 
-**Goal.** A site can send security headers such as HSTS without a change in its backend.
+**Goal.** 3lisx looks for weaknesses of a site, for example missing headers or an unsuitable
+TLS profile, and explains each finding.
 
-**Open decisions.** Which headers are set by default, and how rules are written, because
-they become part of the configuration schema.
+**Open decisions.** What is checked, where the results appear and which addresses may be
+checked from outside.
 
 ## Documents that follow with their feature
 

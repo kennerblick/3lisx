@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{BIG, Backend, Proxy, read_all, status};
+use common::{BIG, Backend, Proxy, plain_config, read_all, status};
 use elisx_proxy::Limits;
 use tokio::{io::AsyncWriteExt, net::TcpListener};
 
@@ -137,4 +137,24 @@ async fn request_cannot_choose_another_server() {
     let request = format!("GET http://{other}/ HTTP/1.1\r\nConnection: close\r\n\r\n");
     assert_eq!(status(&proxy.exchange(&request).await), "421");
     assert_eq!((backend.requests(), internal.requests()), (5, 0));
+}
+
+#[tokio::test]
+async fn headers_of_a_site_are_set_in_all_its_responses() {
+    let backend = Backend::start().await;
+    let config = plain_config(backend.address);
+    let proxy = Proxy::start(&config, Limits::default());
+    let response = proxy.get("/").await;
+    assert!(response.contains("server: backend\r\n"), "{response}");
+
+    let rules = "[[site]]\nheaders = { Server = \"\", X-Frame-Options = \"DENY\" }";
+    let proxy = Proxy::start(&config.replace("[[site]]", rules), Limits::default());
+    for (path, expected) in [("/", "200"), ("/old", "307"), ("/a/../b", "400")] {
+        let response = proxy.get(path).await;
+        assert_eq!(status(&response), expected);
+        assert!(response.contains("x-frame-options: DENY\r\n"), "{response}");
+        assert!(!response.contains("server:"), "{response}");
+    }
+    let request = "GET / HTTP/1.1\r\nHost: other.com\r\nConnection: close\r\n\r\n";
+    assert!(!proxy.exchange(request).await.contains("x-frame-options"));
 }

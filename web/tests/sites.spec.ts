@@ -54,13 +54,25 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     await page.getByLabel("Requests per second").fill("1");
     await page.getByLabel("At once").fill("1");
     await page.getByLabel("Largest upload").fill("2000");
+    await page.getByLabel("Server", { exact: true }).check();
+    await page.getByLabel("X-Frame-Options", { exact: true }).check();
+    const frames = page.getByLabel("Value of X-Frame-Options");
+    await frames.fill("ä");
+    await page.getByRole("button", { name: "Check and compare" }).click();
+    await expect(frames).toHaveAccessibleDescription(/visible ASCII/);
+    await frames.fill("SAMEORIGIN");
     await page.getByRole("button", { name: "Check and compare" }).click();
     await expect(comparison).toContainText('- upstream = "shop"');
     await expect(comparison).toContainText("+ limit = { requests_per_second = 1, burst = 1 }");
     await expect(comparison).toContainText("+ max_body_mib = 2000");
+    await expect(comparison).toContainText(
+      '+ headers = { Server = "", X-Frame-Options = "SAMEORIGIN" }',
+    );
     await page.getByRole("button", { name: "Activate" }).click();
     await page.getByRole("link", { name: "Change: shop" }).click();
     await expect(page.getByLabel("Largest upload")).toHaveValue("2000");
+    await expect(frames).toHaveValue("SAMEORIGIN");
+    await expect(page.getByLabel("Server", { exact: true })).toBeChecked();
     await expect(page.getByLabel("At once")).toHaveValue("1");
     expect(await ask(server.port, "shop.example")).toMatch(/^30/);
     expect(await ask(server.port, "shop.example")).toMatch(/^429/);

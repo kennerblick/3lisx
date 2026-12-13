@@ -90,7 +90,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `headers` change its [responses](#headers-for-browsers) |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -121,6 +121,28 @@ The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto
 set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
 `X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
 of that proxy; trusted proxies will become configurable.
+
+### Headers for browsers
+
+A site can set headers in its responses
+([ADR-0023](DECISIONS.md#adr-0023-headers-in-responses)):
+
+```toml
+[site.headers]
+Strict-Transport-Security = "max-age=31536000"
+X-Frame-Options = "DENY"
+Server = ""
+```
+
+A value replaces the header of the backend, an empty one removes it. This applies to all
+responses of the site, also to files, redirects and errors, but not to requests without a
+known site and answers for certificate authorities. Headers that control the connection
+or the length, and `Date`, are refused by the check.
+
+Without an entry, 3lisx adds no security headers. Browsers remember
+`Strict-Transport-Security` and refuse to open the site without HTTPS until `max-age` has
+passed. Removing the entry does not change that, a value of `max-age=0` does after the
+next visit. Try it with a short time first.
 
 ### Static files
 

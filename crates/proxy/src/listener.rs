@@ -8,9 +8,10 @@ use crate::{
     backend::{Clients, Upstream},
     challenges::Challenges,
     files::Files,
+    headers::HeaderRules,
     limits::Limits,
     metrics::{CertificateInUse, Configured, Metrics},
-    routing::{Action, Route, Site},
+    routing::{Action, Route, Routes, Site},
     throttle::Throttle,
 };
 
@@ -110,15 +111,19 @@ fn sites_of<'a>(
 }
 
 fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String> {
+    let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let routes = site.routes.iter().map(|route| {
         let action = action(route, upstreams)
-            .map_err(|e| format!("site {:?}, route {:?}: {e}", site.hosts, route.path))?;
+            .map_err(|e| in_site(format!("route {:?}: {e}", route.path)))?;
         Ok(Route::new(&route.path, action))
     });
-    let name = site.hosts.first().cloned().unwrap_or_default();
-    let throttle = site.limit.as_ref().map(Throttle::new);
-    let routes = routes.collect::<Result<_, String>>()?;
-    Ok(Site::new(name, throttle, site.max_body_bytes(), routes))
+    Ok(Site {
+        name: site.hosts.first().cloned().unwrap_or_default(),
+        throttle: site.limit.as_ref().map(Throttle::new),
+        max_body: site.max_body_bytes(),
+        headers: HeaderRules::new(&site.headers).map_err(in_site)?,
+        routes: Routes::new(routes.collect::<Result<_, String>>()?),
+    })
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {
