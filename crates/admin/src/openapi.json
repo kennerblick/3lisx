@@ -1,0 +1,389 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "3lisx management API",
+    "version": "1",
+    "description": "Shows, checks and activates configurations of 3lisx. Each operation names the role it needs, a higher role may do the same: read-only, operator, administrator.",
+    "license": { "name": "Apache-2.0", "identifier": "Apache-2.0" }
+  },
+  "servers": [
+    {
+      "url": "https://{address}/api/v1",
+      "variables": {
+        "address": {
+          "default": "127.0.0.1:9443",
+          "description": "The address below [admin] in the configuration."
+        }
+      }
+    }
+  ],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "operationId": "getDescription",
+        "summary": "This document",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "An OpenAPI document.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "State of the server",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The server runs.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Status" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "operationId": "getConfiguration",
+        "summary": "The active configuration",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The configuration.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the configuration in quotes, needed to change it.",
+                "required": true,
+                "schema": { "type": "string" }
+              }
+            },
+            "content": { "application/toml": { "schema": { "type": "string" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "put": {
+        "operationId": "activateConfiguration",
+        "summary": "Check a configuration and activate it",
+        "description": "Also replaces the configuration file. If it is refused, nothing changes.",
+        "security": [{ "token": ["operator"] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Base" },
+          { "$ref": "#/components/parameters/Comment" }
+        ],
+        "requestBody": { "$ref": "#/components/requestBodies/Configuration" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Activated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/FileEdited" },
+          "412": { "$ref": "#/components/responses/OtherBase" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/Refused" },
+          "428": { "$ref": "#/components/responses/BaseMissing" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/config/check": {
+      "post": {
+        "operationId": "checkConfiguration",
+        "summary": "Check a configuration, change nothing",
+        "security": [{ "token": ["read-only"] }],
+        "requestBody": { "$ref": "#/components/requestBodies/Configuration" },
+        "responses": {
+          "200": {
+            "description": "The result, also for a configuration with errors.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Check" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/config/versions": {
+      "get": {
+        "operationId": "listVersions",
+        "summary": "When which configuration became active",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "All activations, the oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Activation" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/config/versions/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Version" }],
+      "get": {
+        "operationId": "getVersion",
+        "summary": "An earlier configuration",
+        "security": [{ "token": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The configuration.",
+            "content": { "application/toml": { "schema": { "type": "string" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NoVersion" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/config/versions/{id}/activate": {
+      "parameters": [{ "$ref": "#/components/parameters/Version" }],
+      "post": {
+        "operationId": "activateVersion",
+        "summary": "Return to an earlier configuration",
+        "description": "It is checked again, like any other configuration.",
+        "security": [{ "token": ["operator"] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Base" },
+          { "$ref": "#/components/parameters/Comment" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Activated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NoVersion" },
+          "409": { "$ref": "#/components/responses/FileEdited" },
+          "412": { "$ref": "#/components/responses/OtherBase" },
+          "422": { "$ref": "#/components/responses/Refused" },
+          "428": { "$ref": "#/components/responses/BaseMissing" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "listAuditLog",
+        "summary": "Who changed or tried what",
+        "security": [{ "token": ["administrator"] }],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only entries older than the one with this id.",
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 100 entries, the newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/AuditEntry" }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Created with `3lisx token create <name> <role> <days>`."
+      }
+    },
+    "parameters": {
+      "Version": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Version of a configuration. Its beginning is enough if it is unique.",
+        "schema": { "type": "string", "pattern": "^[0-9a-f]+$" }
+      },
+      "Base": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "ETag of the active configuration that the change is based on.",
+        "schema": { "type": "string" }
+      },
+      "Comment": {
+        "name": "comment",
+        "in": "query",
+        "description": "Reason for the change, one line. Appears in the history and the audit log.",
+        "schema": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "requestBodies": {
+      "Configuration": {
+        "description": "A complete configuration of up to 1 MiB.",
+        "required": true,
+        "content": { "application/toml": { "schema": { "type": "string" } } }
+      }
+    },
+    "responses": {
+      "Activated": {
+        "description": "The configuration is active and stored in the file.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Activated" } }
+        }
+      },
+      "BadRequest": {
+        "description": "A parameter or the body is invalid.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Unauthorized": {
+        "description": "The token is missing, unknown or has expired.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Forbidden": {
+        "description": "The role of the token does not allow this.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "NoVersion": {
+        "description": "There is no such version, or several begin like this.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "FileEdited": {
+        "description": "The configuration file contains changes that are not active. They would be lost.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "OtherBase": {
+        "description": "Another configuration has become active. Read it and repeat the change.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "TooLarge": {
+        "description": "The body is larger than 1 MiB.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Refused": {
+        "description": "The configuration has errors or cannot be activated. The previous one stays active.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "BaseMissing": {
+        "description": "If-Match is missing.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Internal": {
+        "description": "Something failed on the server, for example writing a file.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Unavailable": {
+        "description": "The server does not run or is stopping.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "Status": {
+        "type": "object",
+        "required": ["version", "started", "configuration"],
+        "properties": {
+          "version": { "type": "string", "description": "Version of 3lisx." },
+          "started": { "type": "string", "format": "date-time" },
+          "configuration": { "type": "string", "description": "Version of the active configuration." }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": ["valid", "problems"],
+        "properties": {
+          "valid": { "type": "boolean", "description": "Whether there are no errors. Warnings are allowed." },
+          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+        }
+      },
+      "Activated": {
+        "type": "object",
+        "required": ["configuration", "problems"],
+        "properties": {
+          "configuration": { "type": "string", "description": "Version of the active configuration." },
+          "problems": {
+            "type": "array",
+            "description": "Warnings.",
+            "items": { "$ref": "#/components/schemas/Finding" }
+          }
+        }
+      },
+      "Activation": {
+        "type": "object",
+        "required": ["time", "version", "user", "comment"],
+        "properties": {
+          "time": { "type": "string", "format": "date-time" },
+          "version": { "type": "string", "description": "SHA-256 hash of the configuration." },
+          "user": { "type": "string", "description": "Name of the token. Empty if the file was changed." },
+          "comment": { "type": "string" }
+        }
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": ["id", "time", "who", "action", "done", "detail"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "time": { "type": "string", "format": "date-time" },
+          "who": { "type": "string", "description": "Name of the token, or `command line`." },
+          "action": { "type": "string", "description": "For example `PUT /config`." },
+          "done": { "type": "boolean" },
+          "detail": { "type": "string", "description": "The result, or why it was refused." }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "required": ["severity", "at", "message"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["error", "warning"] },
+          "at": { "type": "string", "description": "Where, for example `site[0].hosts[1]`." },
+          "message": { "type": "string" }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An error as described in RFC 9457.",
+        "required": ["title", "status", "detail"],
+        "properties": {
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "problems": {
+            "type": "array",
+            "description": "Mistakes in a refused configuration.",
+            "items": { "$ref": "#/components/schemas/Finding" }
+          }
+        }
+      }
+    }
+  }
+}

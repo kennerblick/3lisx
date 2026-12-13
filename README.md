@@ -77,6 +77,7 @@ or I/O errors.
 | Document | Content |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, data model, API, configuration activation |
+| [API](docs/API.md) | First steps with the management API |
 | [Security](docs/SECURITY.md) | Reporting vulnerabilities, threat model, TLS and post-quantum policy |
 | [Decisions](docs/DECISIONS.md) | Architecture decision records |
 | [Roadmap](docs/ROADMAP.md) | Milestones and the next task |

@@ -1,0 +1,102 @@
+# Management API
+
+Shows, checks and activates configurations over HTTPS. This page explains the first steps.
+[`openapi.json`](../crates/admin/src/openapi.json) describes every path, role, answer and
+error. `GET /api/v1/openapi.json` returns the document that belongs to the installed
+version, and many tools generate a client from it.
+
+[Enable the API](INSTALLATION.md#management-api) first. The examples use `curl` and `jq`:
+
+```console
+read -rs TOKEN     # paste the token, it is not shown
+api() {
+  curl --silent --show-error --cacert management.pem \
+    --header @<(echo "Authorization: Bearer $TOKEN") "$@"
+}
+URL=https://127.0.0.1:9443/api/v1
+```
+
+That way, the token appears neither in the history of the shell nor in the list of processes.
+
+## Roles
+
+Each role may do everything that the ones before it may do.
+
+| Role | May |
+| --- | --- |
+| `read-only` | See the state, the configuration and its versions, check a configuration |
+| `operator` | Activate configurations |
+| `administrator` | Read the audit log |
+
+## Change the configuration
+
+```console
+api --dump-header headers --output config.toml $URL/config
+BASE=$(grep -i '^etag:' headers | cut -d' ' -f2 | tr -d '\r')
+```
+
+Edit `config.toml`, then check it. This changes nothing on the server:
+
+```console
+api --data-binary @config.toml $URL/config/check
+```
+
+```json
+{"problems":[],"valid":true}
+```
+
+Activate it:
+
+```console
+api --request PUT --header "If-Match: $BASE" --data-binary @config.toml \
+  "$URL/config?comment=New%20backend"
+```
+
+`If-Match` protects the changes of others. If somebody else has activated a configuration
+in the meantime, the answer is 412 and nothing changes: read the configuration again and
+repeat your change. The answer 409 means that somebody has edited the file on the server
+without activating it.
+
+## Return to an earlier version
+
+```console
+api $URL/config/versions | jq --raw-output '.[] | [.time, .version[:12], .user, .comment] | @tsv'
+api --request POST --header "If-Match: $BASE" $URL/config/versions/<version>/activate
+```
+
+The beginning of a version is enough. `BASE` must be the `ETag` of the active
+configuration, so read it again after each change.
+
+## See who changed what
+
+Needs the role `administrator`:
+
+```console
+api $URL/audit
+api "$URL/audit?before=<id>"
+```
+
+The first request returns the newest 100 entries. Use the `id` of the last one to get the
+ones before.
+
+## Errors
+
+Every error is JSON as described in RFC 9457, with the type `application/problem+json`:
+
+```json
+{
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "the configuration has errors",
+  "problems": [
+    { "severity": "error", "at": "site[0].certificate", "message": "unknown certificate \"shop\"" }
+  ]
+}
+```
+
+Programs should decide by `status`. The texts are meant for people and may change.
+
+## Compatibility
+
+Below `/api/v1`, paths, fields and answers can be added but not removed or changed. Programs
+should ignore fields that they do not know.

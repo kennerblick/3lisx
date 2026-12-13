@@ -96,7 +96,7 @@ history. Certificates are not part of it either, only their paths.
 
 ### Management API
 
-Optional. The [API](ARCHITECTURE.md#api) can show, check and activate configurations. Add
+Optional. The [API](API.md) can show, check and activate configurations. Add
 its address to the configuration, then start its service:
 
 ```toml

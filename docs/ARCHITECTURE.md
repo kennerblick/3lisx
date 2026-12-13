@@ -373,8 +373,10 @@ for 3lisx itself and may change with any version.
 
 ## API
 
-REST with JSON below `/api/v1`, described by an OpenAPI document that CI compares
-with the implementation. The GUI uses only this public API.
+REST with JSON below `/api/v1`. The GUI uses only this public API. An
+[OpenAPI document](../crates/admin/src/openapi.json) describes it, [`API.md`](API.md) shows
+examples. The document is written by hand. Tests compare its paths, methods and roles with
+the implementation, and every answer in the tests of the management process with its schemas.
 
 `3lisx admin` serves it, if the configuration contains an address:
 
@@ -403,7 +405,8 @@ this section is planned.
 
 | Method and path | Purpose | Minimum role |
 | --- | --- | --- |
-| `GET /status` | Version, uptime, active configuration | read-only |
+| `GET /openapi.json` | Description of the API | read-only |
+| `GET /status` | Version, start, active configuration | read-only |
 | `GET /config` | Active configuration | read-only |
 | `POST /config/check` | Check a configuration, change nothing | read-only |
 | `PUT /config` | Check and activate; needs `If-Match` with the base version | operator |

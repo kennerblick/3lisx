@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use crate::{
     common::{Running, free_port, parse},
-    config, request,
+    config,
+    openapi::assert_described,
+    request,
 };
 
 struct Management {
@@ -89,8 +91,10 @@ impl Management {
         curl.arg(format!("https://127.0.0.1:{}/api/v1{path}", self.port));
         let output = String::from_utf8(curl.output().unwrap().stdout).unwrap();
         let (headers, body) = output.split_once("\r\n\r\n").unwrap();
+        let status = headers.split(' ').nth(1).unwrap().parse().unwrap();
+        assert_described(method, path, status, body);
         Answer {
-            status: headers.split(' ').nth(1).unwrap().parse().unwrap(),
+            status,
             headers: headers.to_lowercase(),
             body: body.into(),
         }
@@ -183,7 +187,7 @@ fn older_version_is_activated_with_the_api() {
     assert_eq!(versions[1]["comment"], "Umzug für Müller");
     assert_eq!(versions[2]["version"], first.as_str());
 
-    for unknown in ["0000", "..%2Fconfig", "xyz"] {
+    for unknown in ["0000", "..%2Fconfig", "xyz", "%FF"] {
         let path = format!("/config/versions/{unknown}");
         assert_eq!(management.ask("GET", &path, &[access], "").status, 404);
     }
@@ -288,6 +292,15 @@ fn only_valid_tokens_give_access() {
     assert_eq!(management.ask("GET", "/status", &[reader], "").status, 401);
     let unknown = management.token(&["create", "a", "king", "1"]);
     assert_eq!(unknown.status.code(), Some(1));
+}
+
+#[test]
+fn description_is_available() {
+    let management = Management::start("admin-openapi");
+    let access = &management.access("read-only");
+    let answer = management.ask("GET", "/openapi.json", &[access], "");
+    assert_eq!(answer.status, 200);
+    assert!(answer.headers.contains("content-type: application/json"));
 }
 
 #[test]

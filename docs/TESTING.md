@@ -44,6 +44,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Static files | Attempts to leave the directory, links, hidden files, parts, large files under load | now |
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
+| OpenAPI document | Valid, same paths, methods and roles as the API, answers fit the schemas | now |
 | Audit log and history in the API | Entries after known actions, return to an older version | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
@@ -55,7 +56,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
-| API and GUI | OpenAPI conformance, roles, browser tests | M3, M4 |
+| GUI | Browser tests | M4 |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 
 Performance numbers are only published with the method and raw data.
