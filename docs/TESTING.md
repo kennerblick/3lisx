@@ -49,7 +49,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
-| End to end | Installed package and container | M2 |
+| End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
 | API and GUI | OpenAPI conformance, roles, browser tests | M3, M4 |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 
@@ -69,7 +69,7 @@ week.
 | Dependency audit | configured: advisories, licences, sources |
 | Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
-| Container build and image scan | M2, with the first server |
+| Container build and image scan | configured |
 | Software bill of materials, signatures | M8, with the first release |
 
 Rules for workflows: read-only token, actions pinned to a commit, updates by

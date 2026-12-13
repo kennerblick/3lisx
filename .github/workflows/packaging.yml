@@ -1,0 +1,49 @@
+name: Packaging
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # New vulnerabilities in the base image appear without any commit here.
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  service:
+    name: systemd service
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked --release
+      - run: sudo CI=true packaging/test/service.sh
+
+  container:
+    name: Container image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --file packaging/Dockerfile --tag 3lisx .
+      - run: packaging/test/container.sh 3lisx
+      - name: Install Grype, the image scanner
+        env:
+          URL: https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
+          SHA256: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+        run: |
+          curl --silent --show-error --fail --location --output grype.tar.gz "$URL"
+          echo "$SHA256  grype.tar.gz" | sha256sum --check
+          tar --extract --gzip --file grype.tar.gz grype
+      - run: ./grype docker:3lisx --only-fixed --fail-on high

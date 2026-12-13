@@ -1,0 +1,46 @@
+# Uses everything that a restricted environment could prevent: low ports, files,
+# name resolution and the storage for certificates.
+version = 1
+
+[acme]
+directory = "https://localhost:1/directory"
+terms_of_service_agreed = true
+
+[[certificate]]
+name = "test"
+acme = true
+
+[[listener]]
+name = "http"
+address = "0.0.0.0:80"
+protocol = "http"
+
+[[listener]]
+name = "https"
+address = "0.0.0.0:443"
+protocol = "https"
+
+[[upstream]]
+name = "app"
+servers = ["http://localhost:8081"]
+
+[[site]]
+hosts = ["test.example"]
+listeners = ["https"]
+certificate = "test"
+
+[[site.route]]
+path = "/"
+root = "/srv/3lisx-test"
+
+[[site]]
+hosts = ["test.example"]
+listeners = ["http"]
+
+[[site.route]]
+path = "/"
+root = "/srv/3lisx-test"
+
+[[site.route]]
+path = "/app"
+upstream = "app"

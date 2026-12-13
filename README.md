@@ -36,6 +36,9 @@ the server.
 For certificates from Let's Encrypt without manual steps, start with
 [`examples/automatic-certificate.toml`](examples/automatic-certificate.toml).
 
+To run 3lisx as a systemd service or in a container, see
+[`INSTALLATION.md`](docs/INSTALLATION.md).
+
 After a change of the configuration or a certificate, send the process `SIGHUP`:
 
 ```console
