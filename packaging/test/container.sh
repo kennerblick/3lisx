@@ -15,6 +15,7 @@ trap '[ $? = 0 ] || docker logs "$name"; docker rm --force --volumes "$name" > /
 
 docker run --detach --name "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs /run/3lisx:uid=65532,mode=0700 \
     --volume "$config:/etc/3lisx:ro" --volume "$site:/srv/3lisx-test:ro" \
     --publish 127.0.0.1:8080:80 "$image"
 eventually answers / 200 8080
@@ -27,7 +28,7 @@ if docker exec "$name" sh -c true 2> /dev/null; then
 fi
 
 sed 's|path = "/"|path = "/new"|' config.toml > "$config/config.toml"
-docker kill --signal HUP "$name" > /dev/null
+docker exec "$name" 3lisx reload
 eventually answers / 404 8080
 
 expect "history" 2 "$(docker exec "$name" 3lisx history | wc -l)"

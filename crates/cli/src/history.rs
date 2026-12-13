@@ -7,10 +7,12 @@ use std::{
 };
 
 use aws_lc_rs::digest::{SHA256, digest};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use crate::service::now;
 
 const DEFAULT_STATE: &str = "/var/lib/3lisx";
-const SHORT: usize = 12;
+/// Enough of a version for people to recognise it.
+pub const SHORT: usize = 12;
 
 /// Every configuration that has been active. Each one is a file named after its
 /// SHA-256 hash, `activations` lists when they became active.
@@ -53,7 +55,7 @@ impl History {
 
     /// Records that this configuration is active now, unless it was already.
     pub fn record(&self, text: &str) -> Result<(), String> {
-        let version = hash(text);
+        let version = version_of(text);
         let activations = self.activations()?;
         if activations.last().is_some_and(|a| a.version == version) {
             return Ok(());
@@ -82,7 +84,7 @@ impl History {
         };
         let path = self.file(version);
         let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {path:?}: {e}"))?;
-        if hash(&text) != *version {
+        if version_of(&text) != *version {
             return Err(format!("{path:?} has been changed"));
         }
         Ok(text)
@@ -126,9 +128,7 @@ impl History {
     }
 
     fn append(&self, version: &str) -> io::Result<()> {
-        let now = OffsetDateTime::now_utc().replace_nanosecond(0);
-        let now = now.map_err(io::Error::other)?;
-        let now = now.format(&Rfc3339).map_err(io::Error::other)?;
+        let now = now().map_err(io::Error::other)?;
         let mut file = private_file(0o600)
             .append(true)
             .create(true)
@@ -151,7 +151,8 @@ impl History {
     }
 }
 
-fn hash(text: &str) -> String {
+/// The SHA-256 hash of a configuration names it.
+pub fn version_of(text: &str) -> String {
     let hash = digest(&SHA256, text.as_bytes());
     hash.as_ref()
         .iter()

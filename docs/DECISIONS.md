@@ -1,6 +1,7 @@
 # Architecture decisions
 
-One section per decision. The maintainer accepted all decisions below on 2026-12-12.
+One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
+and 0014 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -19,6 +20,7 @@ not rewritten; a new one replaces them.
 | [0011](#adr-0011-acme-library) | `instant-acme` for automatic certificates | Accepted |
 | [0012](#adr-0012-storage-of-acme-keys) | ACME keys in files that only the core can read | Accepted |
 | [0013](#adr-0013-proof-of-domain-control) | HTTP-01 first, no wildcards | Accepted |
+| [0014](#adr-0014-who-writes-the-configuration-file) | The management process writes the configuration file | Accepted |
 
 ## ADR-0001: Rust
 
@@ -221,3 +223,26 @@ terms_of_service_agreed = true
 name = "example"
 acme = true          # instead of chain and key
 ```
+
+## ADR-0014: Who writes the configuration file
+
+**Context.** What somebody activates with the API or GUI has to survive a restart, so it
+must get into `/etc/3lisx/config.toml`. So far only a person writes this file and the core
+can only read it.
+
+| Option | Assessment |
+| --- | --- |
+| Management process | The core, which faces the internet, gets no right to write. One file stays the only truth. The management process needs the right to write to `/etc/3lisx`. |
+| Core | One place less. Whoever takes over the core could change the configuration permanently. |
+| Copy in `/var/lib/3lisx` | `/etc` stays untouched. Two files that drift apart, against ADR-0006. |
+
+**Decision.** The management process writes the file, in this order:
+
+1. Write the new configuration next to the old file.
+2. Let the core check and activate it over the control socket.
+3. Only after that succeeded, replace the old file.
+
+**Consequence.** If the management process crashes between steps 2 and 3, the core runs
+with a configuration that the next restart does not use. The management process can notice
+this, because the control socket names the hash of the active configuration. Whoever takes
+over the management process can change the configuration, but still not read private keys.
