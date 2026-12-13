@@ -15,8 +15,11 @@ Usage:
   3lisx check [--no-files] <config.toml>   validate a configuration, change nothing
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
+  3lisx config                             print the active configuration
   3lisx history                            list when which configuration became active
   3lisx history <version>                  print one of these configurations
+  3lisx rollback <config.toml> <version> [<comment>]
+                                           activate one of them and write it to the file
   3lisx admin <config.toml>                serve the management API
   3lisx token create <name> <role> <days>  create a token for this API and print it
   3lisx token list                         list names, roles and expiry of the tokens
@@ -39,8 +42,15 @@ fn main() -> ExitCode {
         ["check", path] if !path.starts_with('-') => check::check(path, true),
         ["status"] => client::status(),
         ["reload"] => client::reload(),
+        ["config"] => client::config(),
         ["history"] => history::show(None),
         ["history", version] if !version.starts_with('-') => history::show(Some(version)),
+        ["rollback", path, version] if !path.starts_with('-') => {
+            client::rollback(path, version, "")
+        }
+        ["rollback", path, version, comment] if !path.starts_with('-') => {
+            client::rollback(path, version, comment)
+        }
         ["admin", path] if !path.starts_with('-') => admin::run(path),
         ["token", "create", name, role, days] => admin::create_token(name, role, days),
         ["token", "list"] => admin::list_tokens(),

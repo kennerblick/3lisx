@@ -48,9 +48,11 @@ impl Pebble {
             .stdout(Stdio::null())
             .spawn();
         assert!(process.is_ok(), "pebble is missing, see docs/TESTING.md");
+        let mut process = process.unwrap();
         sleep(Duration::from_secs(1));
+        assert!(process.try_wait().unwrap().is_none(), "pebble has ended");
         Self {
-            process: process.unwrap(),
+            process,
             management_port,
         }
     }

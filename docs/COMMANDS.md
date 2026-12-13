@@ -1,0 +1,49 @@
+# Command line
+
+`3lisx --help` shows the same commands in short. Exit status: 0 success, 1 invalid
+configuration or refused, 2 wrong usage, a file that cannot be read or a server that does
+not run.
+
+## Configuration
+
+| Command | Purpose |
+| --- | --- |
+| `3lisx check <config.toml>` | Find mistakes, change nothing. `--no-files` skips files and certificates |
+| `3lisx run <config.toml>` | Check and serve. Usually started by systemd or a container |
+
+## Running server
+
+These commands use the [control socket](ARCHITECTURE.md#control-socket), so they need its
+rights, usually with `sudo`. No token is needed.
+
+| Command | Purpose |
+| --- | --- |
+| `3lisx status` | Version, start, active configuration |
+| `3lisx reload` | Activate the changed configuration file |
+| `3lisx config` | Print the active configuration |
+| `3lisx rollback <config.toml> <version> [<comment>]` | Activate an earlier version and write it to the file |
+
+`rollback` refuses to run if the file contains changes that are not active, because they
+would be lost. The comment is one line of up to 200 characters and appears in the history.
+
+What would a reload change?
+
+```console
+sudo 3lisx config | diff - /etc/3lisx/config.toml
+```
+
+## History
+
+| Command | Purpose |
+| --- | --- |
+| `3lisx history` | When which version became active, by whom and why. The newest is last |
+| `3lisx history <version>` | Print this version. The beginning of its name is enough |
+
+## Management API
+
+| Command | Purpose |
+| --- | --- |
+| `3lisx admin <config.toml>` | Serve the [API](API.md). Usually started by systemd or a container |
+| `3lisx token create <name> <role> <days>` | Create a token and print it once |
+| `3lisx token list` | Names, roles and expiry of the tokens |
+| `3lisx token delete <name>` | End the access of a token at once |

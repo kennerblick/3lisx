@@ -4,6 +4,7 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
+    sync::atomic::{AtomicU16, Ordering},
 };
 
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
@@ -74,9 +75,16 @@ pub fn parse(line: io::Result<String>) -> Value {
     serde_json::from_str(&line.unwrap()).unwrap()
 }
 
+/// Never returns a port twice. Linux uses higher ones for outgoing connections, which
+/// could occupy a port before the test does.
 pub fn free_port() -> u16 {
-    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
-    socket.local_addr().unwrap().port()
+    static NEXT: AtomicU16 = AtomicU16::new(20_000);
+    loop {
+        let port = NEXT.fetch_add(1, Ordering::Relaxed);
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// Writes a self-signed certificate and its key to files.

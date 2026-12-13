@@ -64,6 +64,62 @@ fn older_version_is_activated_again() {
 }
 
 #[test]
+fn rollback_activates_and_writes_an_older_version() {
+    let (front, back) = (free_port(), free_port());
+    let mut server = Running::start("rollback", |directory| config(directory, front, back));
+    let file = server.directory.join("config.toml");
+    let original = fs::read_to_string(&file).unwrap();
+    server.change_config("example.com", "example.org");
+    let changed = fs::read_to_string(&file).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_3lisx"))
+            .args(args)
+            .env("RUNTIME_DIRECTORY", &server.directory)
+            .output()
+            .unwrap()
+    };
+    let rollback = |version: &str, comment: &str| {
+        let output = run(&["rollback", file.to_str().unwrap(), version, comment]);
+        output.status.code().unwrap()
+    };
+    let active = || String::from_utf8(run(&["config"]).stdout).unwrap();
+    // It answers once the history is written.
+    assert_eq!(active(), original);
+    let first = versions(&server).remove(0);
+
+    assert_eq!(rollback(&first, ""), 1, "an edit would be lost");
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+
+    assert!(run(&["reload"]).status.success());
+    for (version, comment) in [("0000", ""), ("../config", ""), (&first, "two\nlines")] {
+        assert_eq!(rollback(version, comment), 1, "{version} {comment}");
+    }
+    let other = fs::File::open(&server.directory).unwrap();
+    other.lock().unwrap();
+    assert_eq!(rollback(&first, ""), 1, "another program is changing it");
+    drop(other);
+    assert_eq!(active(), changed);
+
+    assert_eq!(rollback(&first, "too slow"), 0);
+    assert_eq!(active(), original);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let list = String::from_utf8(history(&server, &[]).stdout).unwrap();
+    assert!(list.ends_with("  command-line  too slow\n"), "{list}");
+
+    server.process.kill().unwrap();
+    server.process.wait().unwrap();
+    let run = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_3lisx"));
+        let command = command
+            .args(args)
+            .env("RUNTIME_DIRECTORY", &server.directory);
+        command.output().unwrap().status.code()
+    };
+    assert_eq!(run(&["config"]), Some(2));
+    assert_eq!(run(&["rollback", file.to_str().unwrap(), &first]), Some(2));
+}
+
+#[test]
 fn kept_versions_are_protected() {
     let (front, back) = (free_port(), free_port());
     let mut server = Running::start("protected", |directory| config(directory, front, back));

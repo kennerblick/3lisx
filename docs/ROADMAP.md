@@ -8,8 +8,8 @@ when its criterion is met by automated tests and its documentation exists.
 | **M0 Foundation** (done) | Analysis, architecture, decisions, threat model, configuration model, `3lisx check`, CI | CI passes on GitHub |
 | **M1 Core** (done) | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint, fuzzing | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
 | **M2 Operation** (done) | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
-| **M3 Management API** (current) | Control socket, REST API, OpenAPI, users and roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
-| **M4 GUI** | Dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
+| **M3 Management API** (done) | Control socket, REST API, OpenAPI, roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
+| **M4 GUI** (current) | Login of users, dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
 | **M5 Security tools** | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
 | **M6 Migration** | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
 | **M7 Performance** | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
@@ -25,23 +25,17 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: the rest of the command line
+## Next task: login for the GUI
 
-**Goal.** Everything that the API can do with the configuration also works on the command
-line of the server, without a token.
+**Goal.** People can log in with a name and a password, as a basis for the GUI.
 
-**Modules.** `crates/cli`, `docs`.
+**Open decisions.** Before the implementation, two architecture decisions are needed: how the
+GUI is built and delivered, and how passwords and sessions are stored. Principles for both
+are in [`ARCHITECTURE.md`](ARCHITECTURE.md#api) and
+[`SECURITY.md`](SECURITY.md#management-access).
 
-**Implementation.**
-
-1. Return to an earlier version with one command, with a comment for the history.
-2. Show the differences between a file or version and the active configuration.
-3. A description of all commands in `docs`.
-
-**Tests.** Each command with success, mistake and a server that does not run.
-
-**Finished when** these tests pass in CI. Users with passwords, also part of M3, follow with
-the login of the GUI in M4.
+Upstreams and certificates get their own paths in the API together with the pages of the GUI
+that need them.
 
 ## Documents that follow with their feature
 

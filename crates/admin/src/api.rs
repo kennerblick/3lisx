@@ -32,7 +32,6 @@ use crate::{
 };
 
 const LARGEST_BODY: usize = 1024 * 1024;
-const LONGEST_COMMENT: usize = 200;
 const JSON: &str = "application/json";
 const TOML: &str = "application/toml";
 
@@ -151,18 +150,9 @@ async fn change(
     options: Options<Comment>,
     text: String,
 ) -> Answer {
-    let bad = |message: &str| Problem::new(StatusCode::BAD_REQUEST, message);
     let comment = query(options)?.comment;
-    if comment.chars().count() > LONGEST_COMMENT {
-        return Err(bad("the comment is longer than 200 characters"));
-    }
-    let change = Change {
-        text,
-        base: headers.get(IF_MATCH).cloned(),
-        user: HeaderValue::from_str(&caller.token.name).map_err(|_| bad("invalid name"))?,
-        comment: HeaderValue::from_bytes(comment.as_bytes())
-            .map_err(|_| bad("the comment must be one line"))?,
-    };
+    let base = headers.get(IF_MATCH).cloned();
+    let change = Change::new(text, base, &caller.token.name, &comment)?;
     // Goes on if the client leaves, otherwise file and server could differ.
     let change = tokio::spawn(async move {
         let result = app.file.activate(change).await;
@@ -206,13 +196,9 @@ fn describe(entry: &Entry) -> Value {
     })
 }
 
-/// A version from the history. The beginning of its hash is enough.
+/// A path that is not valid text is not the name of any version.
 async fn kept(id: Version) -> Result<axum::http::Response<String>, Problem> {
-    let id = id.map(|Path(id)| id).unwrap_or_default();
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(Problem::new(StatusCode::NOT_FOUND, "no such version"));
-    }
-    core::get(&format!("/versions/{id}")).await
+    core::version(&id.map(|Path(id)| id).unwrap_or_default()).await
 }
 
 fn text(body: Body) -> Result<String, Problem> {

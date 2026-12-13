@@ -55,8 +55,7 @@ expect "same process after a reload" "$process" \
     "$(systemctl show --property MainPID --value 3lisx)"
 
 first=$(3lisx history | head -n 1 | awk '{print $2}')
-3lisx history "$first" > /etc/3lisx/config.toml
-systemctl reload 3lisx
+3lisx rollback /etc/3lisx/config.toml "$first" "test"
 eventually answers /app/ 200
 expect "history" 3 "$(3lisx history | wc -l)"
 

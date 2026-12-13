@@ -7,7 +7,7 @@ web GUI, an API or plain configuration files.
 > **Status: early development, not for production.** 3lisx can forward requests
 > and WebSocket connections to several backends, skip failed ones, serve static files,
 > redirect, obtain certificates automatically, keep older configurations and show metrics.
-> The API has only begun, the GUI does not exist yet. The [roadmap](docs/ROADMAP.md) shows
+> The GUI does not exist yet. The [roadmap](docs/ROADMAP.md) shows
 > what comes next.
 
 ## Goals
@@ -77,6 +77,7 @@ or I/O errors.
 | Document | Content |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, data model, API, configuration activation |
+| [Command line](docs/COMMANDS.md) | All commands |
 | [API](docs/API.md) | First steps with the management API |
 | [Security](docs/SECURITY.md) | Reporting vulnerabilities, threat model, TLS and post-quantum policy |
 | [Decisions](docs/DECISIONS.md) | Architecture decision records |

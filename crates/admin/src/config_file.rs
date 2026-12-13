@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+};
 
 use axum::http::{HeaderValue, Request, Response, StatusCode, header::IF_MATCH};
 use elisx_config::{new_file, rename_file, write_file};
@@ -10,6 +13,7 @@ use crate::{core, problem::Problem};
 /// The server runs as another user and must be able to read the file. It contains
 /// no secrets.
 const MODE: u32 = 0o644;
+const LONGEST_COMMENT: usize = 200;
 
 /// The configuration file. One change at a time.
 pub struct ConfigFile {
@@ -19,11 +23,32 @@ pub struct ConfigFile {
 
 /// A configuration that somebody wants to activate.
 pub struct Change {
-    pub text: String,
+    text: String,
     /// The version it is based on.
-    pub base: Option<HeaderValue>,
-    pub user: HeaderValue,
-    pub comment: HeaderValue,
+    base: Option<HeaderValue>,
+    user: HeaderValue,
+    comment: HeaderValue,
+}
+
+impl Change {
+    pub fn new(
+        text: String,
+        base: Option<HeaderValue>,
+        user: &str,
+        comment: &str,
+    ) -> Result<Self, Problem> {
+        let bad = |message: &str| Problem::new(StatusCode::BAD_REQUEST, message);
+        if comment.chars().count() > LONGEST_COMMENT {
+            return Err(bad("the comment is longer than 200 characters"));
+        }
+        Ok(Self {
+            text,
+            base,
+            user: HeaderValue::from_str(user).map_err(|_| bad("invalid name"))?,
+            comment: HeaderValue::from_bytes(comment.as_bytes())
+                .map_err(|_| bad("the comment must be one line"))?,
+        })
+    }
 }
 
 impl ConfigFile {
@@ -43,6 +68,7 @@ impl ConfigFile {
     /// file, see ADR-0014. Must not be interrupted.
     pub async fn activate(&self, change: Change) -> Result<Response<String>, Problem> {
         let _alone = self.no_changes().await;
+        let _locked = lock_directory(&self.path)?;
         self.keep_edits_of_others().await?;
         let new = new_file(&self.path);
         write_file(&new, change.text.as_bytes(), MODE)
@@ -79,4 +105,18 @@ impl ConfigFile {
         let message = format!("{path:?} contains changes that are not active");
         Err(Problem::new(StatusCode::CONFLICT, message))
     }
+}
+
+/// The API and the command line are different processes. The lock ends with the file.
+fn lock_directory(path: &Path) -> Result<File, Problem> {
+    let directory = match path.parent() {
+        Some(directory) if directory != Path::new("") => directory,
+        _ => Path::new("."),
+    };
+    let lock = File::open(directory)
+        .map_err(|e| Problem::internal(format!("cannot open {directory:?}: {e}")))?;
+    let message = format!("another program is changing {path:?}");
+    lock.try_lock()
+        .map_err(|_| Problem::new(StatusCode::CONFLICT, message))?;
+    Ok(lock)
 }
