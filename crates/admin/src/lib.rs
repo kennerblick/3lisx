@@ -3,7 +3,7 @@
 //!
 //! `server` accepts connections, `caller` finds out who asks, `api` answers,
 //! `gui` delivers the pages, `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
-//! `rollback` is for the command line, `edit` changes single sites, `login` checks passwords.
+//! `rollback` is for the command line, `edit` changes single parts, `login` checks passwords.
 //! `database` contains `users`, `sessions`, `tokens` and the `audit` log, `secret` creates keys.
 
 mod api;

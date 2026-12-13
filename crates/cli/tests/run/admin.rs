@@ -308,6 +308,68 @@ fn single_sites_are_changed() {
 }
 
 #[test]
+fn several_parts_are_changed_at_once() {
+    let management = Management::start("admin-parts");
+    let access = &management.access("operator");
+    let (base, text) = management.active(access);
+    let edit =
+        |content: Value| management.ask("POST", "/config/edit", &[access], &content.to_string());
+    let names = |path: &str| -> Vec<String> {
+        let answer = management.ask("GET", path, &[access], "");
+        let parts: Vec<Value> = serde_json::from_str(&answer.body).unwrap();
+        let names = parts.iter().map(|part| part["name"].as_str().unwrap());
+        names.map(Into::into).collect()
+    };
+    assert_eq!(names("/listeners"), ["front", "back"]);
+    assert_eq!(names("/certificates"), ["localhost"]);
+
+    let answer = edit(serde_json::json!({
+        "upstream": { "app": { "servers": ["http://localhost:1"] } },
+        "site": { "app": {
+            "hosts": ["app.localhost"],
+            "listeners": ["front"],
+            "certificate": "missing",
+            "route": [{ "path": "/", "upstream": "app" }],
+        } },
+    }));
+    assert_eq!(answer.status, 200);
+    let edited: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(edited["valid"], false);
+    assert_eq!(edited["problems"][0]["at"], "site[2].certificate");
+    assert_eq!(management.active(access).1, text, "nothing is activated");
+
+    let answer = edit(serde_json::json!({
+        "upstream": { "app": { "servers": ["http://localhost:1"] } },
+    }));
+    assert!(
+        answer
+            .headers
+            .contains(&base.to_lowercase().replace("if-match", "etag"))
+    );
+    let edited: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(edited["valid"], true);
+    let new = edited["configuration"].as_str().unwrap();
+    let answer = management.ask("PUT", "/config", &[access, &base], new);
+    assert_eq!(answer.status, 200);
+    assert_eq!(names("/upstreams"), ["back", "app"]);
+
+    let removed = edit(serde_json::json!({ "upstream": { "app": null } }));
+    let removed: Value = serde_json::from_str(&removed.body).unwrap();
+    assert_eq!(removed["configuration"], text);
+    assert_eq!(
+        edit(serde_json::json!({ "site": { "a": null } })).status,
+        404
+    );
+    for wrong in [
+        serde_json::json!({ "listener": {} }),
+        serde_json::json!({ "upstream": { "a": { "name": "b", "servers": [] } } }),
+        serde_json::json!({ "upstream": { "a": 1 } }),
+    ] {
+        assert_eq!(edit(wrong).status, 400);
+    }
+}
+
+#[test]
 fn edits_that_are_not_active_are_not_overwritten() {
     let management = Management::start("admin-edits");
     let access = &management.access("operator");

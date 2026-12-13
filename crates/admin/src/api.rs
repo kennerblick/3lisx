@@ -1,6 +1,9 @@
+mod active;
+mod parts;
 mod session;
 mod sites;
 
+use active::Active;
 pub use session::Client;
 
 use std::sync::Arc;
@@ -53,7 +56,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 12] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 16] {
     [
         ("/openapi.json", get(description)),
         (
@@ -66,9 +69,13 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 12] {
         ("/status", get(status)),
         ("/config", get(config).put(activate)),
         ("/config/check", post(check)),
+        ("/config/edit", post(parts::edit)),
         ("/config/versions", get(versions)),
         ("/config/versions/{id}", get(version)),
         ("/config/versions/{id}/activate", post(activate_version)),
+        ("/listeners", get(parts::listeners)),
+        ("/certificates", get(parts::certificates)),
+        ("/upstreams", get(parts::upstreams)),
         ("/sites", get(sites::list)),
         (
             "/sites/{name}",

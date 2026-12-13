@@ -107,6 +107,38 @@ jq '.hosts += ["www.shop.example.com"]' shop.json |
 create a new version of the configuration, with the same checks. The rest of the file stays
 as it is, including comments. `GET /sites` also lists sites without a name.
 
+## Change several parts at once
+
+A new site often needs a backend and a certificate as well. `POST /config/edit` shows the
+configuration after such a change, together with the result of the check. It activates
+nothing:
+
+```console
+cat > edit.json <<'END'
+{
+  "upstream": { "shop": { "servers": ["http://localhost:8080"] } },
+  "certificate": { "shop": { "acme": true } },
+  "site": {
+    "shop": {
+      "hosts": ["shop.example.com"],
+      "listeners": ["https"],
+      "certificate": "shop",
+      "route": [{ "path": "/", "upstream": "shop" }]
+    }
+  }
+}
+END
+api --dump-header headers --data-binary @edit.json $URL/config/edit > edited.json
+jq '.valid, .problems' edited.json
+jq --join-output .configuration edited.json > config.toml
+```
+
+`null` instead of a content removes a part. Compare the result with the active configuration
+and activate it as described [above](#change-the-configuration), with the `ETag` of this
+answer as `BASE`.
+
+`GET /listeners`, `/certificates` and `/upstreams` show which parts exist.
+
 ## Return to an earlier version
 
 ```console
