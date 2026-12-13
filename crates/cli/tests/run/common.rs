@@ -28,6 +28,7 @@ impl Running {
             .arg(directory.join("config.toml"))
             .env("SSL_CERT_FILE", directory.join("localhost"))
             .env("STATE_DIRECTORY", &directory)
+            .env("RUNTIME_DIRECTORY", &directory)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();

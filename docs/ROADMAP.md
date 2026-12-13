@@ -25,17 +25,16 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: control socket
+## Next task: management process
 
-**Goal.** Other programs on the same machine can ask for the state of 3lisx, check a
-configuration and activate it, and they learn the result at once.
+**Goal.** `3lisx admin` runs as its own user, serves the first part of the REST API over
+HTTPS and writes the configuration file as decided in
+[ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file).
 
-**To be decided first.** Today a person writes `/etc/3lisx/config.toml`, and the core can
-only read it. A configuration activated over the socket has to survive a restart, so either
-the core may write this file or the configuration moves. This needs a new decision in
-[`DECISIONS.md`](DECISIONS.md).
+**Modules.** `crates/admin`, `crates/cli`, `packaging`.
 
-**Modules.** `crates/cli`, `crates/proxy`, possibly a new crate.
+**To be decided first.** With which user and rights it runs, which certificate its address
+uses before there is one, and the library for the API.
 
 ## Documents that follow with their feature
 

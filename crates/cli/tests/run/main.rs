@@ -4,6 +4,7 @@
 
 mod acme;
 mod common;
+mod control;
 mod history;
 
 use std::{path::Path, process::Command};

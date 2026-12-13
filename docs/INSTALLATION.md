@@ -58,13 +58,14 @@ sudo journalctl --unit 3lisx --follow
 | Task | Command |
 | --- | --- |
 | Activate a changed configuration without interruption | `sudo systemctl reload 3lisx` |
+| Show whether it runs, and with which configuration | `sudo 3lisx status` |
 | Read the log | `sudo journalctl --unit 3lisx` |
 | Stop | `sudo systemctl stop 3lisx` |
 | Change settings of the service | `sudo systemctl edit 3lisx` |
 
-A reload with a mistake in the configuration fails with an error, and the old
-configuration stays in force. Look into the log after a reload as well: some problems,
-such as an occupied port, only show up there.
+A reload that cannot be completed fails with an error, for example because of a mistake or
+an occupied port. The old configuration then stays in force. The log contains the reason,
+`sudo 3lisx reload` shows it directly.
 
 ### Return to an older configuration
 
@@ -122,6 +123,7 @@ keys. Delete them only if you no longer need them.
 docker build --file packaging/Dockerfile --tag 3lisx .
 docker run --detach --name 3lisx --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /run/3lisx:uid=65532,mode=0700 \
   --volume /etc/3lisx:/etc/3lisx:ro \
   --volume 3lisx-state:/var/lib/3lisx \
   --publish 80:80 --publish 443:443 \
@@ -135,8 +137,9 @@ docker run --detach --name 3lisx --restart unless-stopped \
   new container requests new certificates and soon reaches the limits of the authority.
 - The image contains no shell. Check a configuration with
   `docker run --rm --volume /etc/3lisx:/etc/3lisx:ro 3lisx check /etc/3lisx/config.toml`.
-- Reload with `docker kill --signal HUP 3lisx`, then look into `docker logs 3lisx`: the log
-  says whether the configuration was accepted.
+- Reload with `docker exec 3lisx 3lisx reload`. It says whether the configuration was
+  accepted. Mount the directory as shown, not the single file: editors often replace a
+  file, and the container would keep the old one.
 - 3lisx may see the address of the container network instead of that of the client. Then all
   clients share one [limit for connections](ARCHITECTURE.md#limits). Raise it, or use
   `--network host`.

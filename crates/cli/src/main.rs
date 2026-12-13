@@ -1,6 +1,9 @@
 mod check;
+mod client;
+mod control;
 mod history;
 mod run;
+mod service;
 mod signals;
 
 use std::{env, process::ExitCode};
@@ -9,6 +12,8 @@ const USAGE: &str = "\
 Usage:
   3lisx run <config.toml>                  check a configuration and serve it
   3lisx check [--no-files] <config.toml>   validate a configuration, change nothing
+  3lisx status                             show the state of the running 3lisx
+  3lisx reload                             activate its changed configuration file
   3lisx history                            list when which configuration became active
   3lisx history <version>                  print one of these configurations
   3lisx --version
@@ -25,6 +30,8 @@ fn main() -> ExitCode {
         ["run", path] if !path.starts_with('-') => run::run(path),
         ["check", "--no-files", path] => check::check(path, false),
         ["check", path] if !path.starts_with('-') => check::check(path, true),
+        ["status"] => client::status(),
+        ["reload"] => client::reload(),
         ["history"] => history::show(None),
         ["history", version] if !version.starts_with('-') => history::show(Some(version)),
         ["--version"] => {

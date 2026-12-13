@@ -1,7 +1,8 @@
 # Architecture
 
 This describes the target. Today the core process can check a configuration, serve
-it, replace it without interruption and forward requests. The management process and the control socket do not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
+it, replace it without interruption, forward requests and answer on the control socket.
+The management process does not exist. The reasons behind the choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Overview
 
@@ -29,9 +30,9 @@ no database.
 system user, cannot read private keys and is never part of request handling. If
 it crashes or is compromised, traffic keeps flowing and keys stay protected.
 
-**Unix socket.** The only way into the core: check, activate, roll back, status,
-metrics. The core validates every configuration itself and does not trust its
-callers. File permissions decide who may connect.
+**Unix socket.** The only way into the core: status, check, reload, activate. The core
+validates every configuration itself and does not trust its callers. File permissions
+decide who may connect. See [Control socket](#control-socket).
 
 Both processes come from the same executable.
 
@@ -40,7 +41,7 @@ Both processes come from the same executable.
 | Area | Location | Status |
 | --- | --- | --- |
 | Configuration model and validation | `crates/config` | exists |
-| Command line | `crates/cli` | `check`, `run` and `history` exist |
+| Command line | `crates/cli` | `check`, `run`, `status`, `reload` and `history` exist |
 | TLS policy and certificate checks | `crates/tls` | exists |
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
@@ -205,7 +206,7 @@ the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
   up to 6 hours. The current certificate stays in use. A reload starts an attempt at
   once.
 - A new certificate is activated with the configuration in force, even if the file has
-  been edited since. Edits still need `SIGHUP`.
+  been edited since. Edits still need a reload.
 - The log contains `certificate obtained`, `certificates activated` and
   `certificate failed` with the reason.
 - The authority must reach this server on port 80 for every host.
@@ -313,7 +314,8 @@ A failure in steps 1 to 4 leaves the running configuration untouched. A failure 
 step 6, for example a full disk, is only logged as `configuration not kept`: the new
 configuration already works, and switching back could fail as well.
 
-`3lisx run` performs these steps at the start and whenever it receives `SIGHUP`. Until the control socket exists, the result is only visible in the log.
+`3lisx run` performs these steps at the start, after `3lisx reload` and when it receives
+`SIGHUP`. `3lisx reload` prints the result, after a signal it is only in the log.
 Details of the switch:
 
 - Addresses that stay the same keep their socket, so no connection is refused.
@@ -337,12 +339,34 @@ active. Nothing is deleted automatically.
 - The directory is `versions` below `STATE_DIRECTORY`, which systemd sets, otherwise
   below `/var/lib/3lisx`.
 
-Planned with the API in M3: user and comment of an activation. Activation then names the
-version it was based on and is refused if another one has become active in the meantime,
-so nobody overwrites a colleague's change unnoticed.
+Planned with the API in M3: user and comment of an activation.
 
 Certificates are referenced by path and are not part of a version. A rollback
 therefore does not restore an old certificate.
+
+## Control socket
+
+`/run/3lisx/control.sock`, or `control.sock` below `RUNTIME_DIRECTORY`, which systemd
+sets. It speaks HTTP with JSON, because every language and `curl` can use that. It is meant
+for 3lisx itself and may change with any version.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /status` | Version, start, hash of the active configuration |
+| `POST /check` | Check the configuration in the body, change nothing |
+| `POST /reload` | Activate the changed configuration file |
+| `PUT /config` | Activate the configuration in the body |
+
+- `PUT /config` needs `If-Match` with the quoted hash of the configuration it is based on.
+  If another one has become active, the answer is 412 and nothing changes.
+- `PUT /config` does not change the configuration file. That is up to the caller, see
+  [ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file). Until then, a
+  restart or reload returns to the file.
+- A configuration that cannot be activated leads to 422 with all problems.
+- Only the user of the core and root can connect. Whoever can do so controls 3lisx
+  and can let it serve every file that it can read itself.
+- Without a directory for the socket, 3lisx runs normally and logs
+  `control socket not available`.
 
 ## API
 

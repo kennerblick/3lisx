@@ -42,7 +42,7 @@ access and the backends.
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
 | On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, origin check, strict Content Security Policy |
 | Operator with limited rights | Gaining more rights | Roles checked in the API, not in the GUI; audit log |
-| Local user | Reading keys, using the control socket | File permissions, checked at start |
+| Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner only |
 | Supply chain | Malicious or vulnerable dependency | `cargo-deny`, locked versions, CI actions pinned to commits, few dependencies |
 
 Not covered: an attacker with root rights on the server, and volumetric attacks

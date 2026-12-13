@@ -29,6 +29,10 @@ process=$(systemctl show --property MainPID --value 3lisx)
 expect "user" elisx "$(stat --format %U "/proc/$process")"
 expect "rights" 0000000000000400 "$(awk '/^CapEff/ {print $2}' "/proc/$process/status")"
 expect "no way to more rights" 1 "$(awk '/^NoNewPrivs/ {print $2}' "/proc/$process/status")"
+expect "control socket" "elisx 600" "$(stat --format '%U %a' /run/3lisx/control.sock)"
+if sudo -u nobody 3lisx status; then
+    expect "other users at the control socket" "an error" "success"
+fi
 expect "storage" "elisx 700" "$(stat --format '%U %a' /var/lib/3lisx/acme)"
 systemd-analyze security --no-pager --threshold 20 3lisx.service > /dev/null
 echo "ok: rating of systemd"
@@ -36,6 +40,10 @@ echo "ok: rating of systemd"
 echo "nonsense" >> /etc/3lisx/config.toml
 if systemctl reload 3lisx; then
     expect "reload with a mistake" "an error" "success"
+fi
+sed 's|"0.0.0.0:80"|"0.0.0.0:8081"|' config.toml > /etc/3lisx/config.toml
+if systemctl reload 3lisx; then
+    expect "reload with an occupied port" "an error" "success"
 fi
 expect "still running after a mistake" 200 "$(status /)"
 
