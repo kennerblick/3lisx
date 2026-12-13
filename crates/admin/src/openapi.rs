@@ -3,10 +3,10 @@ pub const DOCUMENT: &str = include_str!("openapi.json");
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, sync::Arc};
+    use std::{collections::BTreeSet, net::Ipv4Addr, sync::Arc};
 
     use axum::{
-        Router,
+        Extension, Router,
         http::{Method, Request, StatusCode},
     };
     use hyper::service::Service;
@@ -15,9 +15,10 @@ mod tests {
 
     use super::DOCUMENT;
     use crate::{
-        api::{App, endpoints, routes},
+        api::{App, Client, endpoints, routes},
         config_file::ConfigFile,
         database::{Database, tests::Directory},
+        login::Login,
         tokens::Role,
     };
 
@@ -61,10 +62,14 @@ mod tests {
             let name = role.to_string();
             (role, database.create_token(&name, role, 1).unwrap())
         });
-        let api = Api::new(routes(App {
-            database: Arc::new(database),
+        let database = Arc::new(database);
+        let api = routes(App {
+            login: Arc::new(Login::new(database.clone())),
+            database,
             file: Arc::new(ConfigFile::new(directory.0.join("missing.toml"))),
-        }));
+        });
+        let client = Client(Ipv4Addr::LOCALHOST.into());
+        let api = Api::new(api.layer(Extension(client)));
 
         let document: Value = serde_json::from_str(DOCUMENT).unwrap();
         let paths = document["paths"].as_object().unwrap();
@@ -82,8 +87,15 @@ mod tests {
                     assert_eq!(without_token, StatusCode::METHOD_NOT_ALLOWED);
                     continue;
                 }
+                let security = &operation["security"];
+                if path == "/session" && *method == Method::POST {
+                    assert_eq!(security.as_array().unwrap().len(), 0);
+                    assert_eq!(without_token, StatusCode::FORBIDDEN, "no Origin");
+                    continue;
+                }
                 assert_eq!(without_token, StatusCode::UNAUTHORIZED);
-                let needed = operation["security"][0]["token"][0].as_str().unwrap();
+                assert_eq!(security[0]["token"], security[1]["session"]);
+                let needed = security[0]["token"][0].as_str().unwrap();
                 let needed: Role = needed.parse().unwrap();
                 for (role, token) in &tokens {
                     let refused = status(&api, method, path, token).await == StatusCode::FORBIDDEN;

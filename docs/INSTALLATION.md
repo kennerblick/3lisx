@@ -121,6 +121,14 @@ If a program shows a warning instead, compare the fingerprint with the one in
 `certificate.pem` and `key.pem` in `/var/lib/3lisx-admin`, owned by `elisx-admin` and the
 key with mode 600, then restart the service.
 
+People can also get a name and a password. The command prints the password once:
+
+```console
+sudo -u elisx-admin 3lisx user create kim operator
+```
+
+So far they can only [log in to the API](API.md#log-in-with-a-password), the GUI follows.
+
 `sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
 access of one at once. With the role `administrator`, `GET /audit` shows who changed what.
 

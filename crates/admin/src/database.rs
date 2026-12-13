@@ -7,9 +7,11 @@ use std::{
 use rusqlite::{Connection, TransactionBehavior};
 use time::OffsetDateTime;
 
+use crate::rollback::COMMAND_LINE;
+
 /// Each step leads from one version of the schema to the next. Existing steps must
 /// never change, because databases have already been through them.
-const STEPS: [&str; 2] = [
+const STEPS: [&str; 3] = [
     "CREATE TABLE token (
          name TEXT PRIMARY KEY,
          hash BLOB NOT NULL UNIQUE,
@@ -24,9 +26,20 @@ const STEPS: [&str; 2] = [
          done INTEGER NOT NULL,
          detail TEXT NOT NULL
      ) STRICT",
+    "CREATE TABLE user (
+         name TEXT PRIMARY KEY,
+         role TEXT NOT NULL,
+         password TEXT NOT NULL
+     ) STRICT;
+     CREATE TABLE session (
+         hash BLOB PRIMARY KEY,
+         user TEXT NOT NULL REFERENCES user ON DELETE CASCADE,
+         created INTEGER NOT NULL,
+         used INTEGER NOT NULL
+     ) STRICT",
 ];
 
-/// Tokens and the audit log.
+/// Users, sessions, tokens and the audit log.
 pub struct Database(Mutex<Connection>);
 
 impl Database {
@@ -36,6 +49,7 @@ impl Database {
         let open = || {
             let mut database = Connection::open(&path)?;
             database.busy_timeout(Duration::from_secs(5))?;
+            database.pragma_update(None, "foreign_keys", true)?;
             let known = update(&mut database)?;
             Ok::<_, rusqlite::Error>((database, known))
         };
@@ -48,6 +62,26 @@ impl Database {
 
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Users and tokens share their names, so that the audit log is unambiguous.
+    pub(crate) fn check_new_name(&self, name: &str) -> Result<(), String> {
+        let allowed = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+        if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
+            return Err("a name has up to 64 letters, digits, '-', '_' or '.'".into());
+        }
+        let used: bool = self
+            .connection()
+            .query_row(
+                "SELECT ?1 IN (SELECT name FROM token UNION SELECT name FROM user)",
+                [name],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if used || name == COMMAND_LINE {
+            return Err(format!("the name {name:?} is already used"));
+        }
+        Ok(())
     }
 }
 

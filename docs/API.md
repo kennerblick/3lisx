@@ -28,6 +28,34 @@ Each role may do everything that the ones before it may do.
 | `operator` | Activate configurations |
 | `administrator` | Read the audit log |
 
+## Log in with a password
+
+Programs use tokens. Browsers log in as a [user](COMMANDS.md#management-api) and get a
+cookie. With `curl`, this looks as follows:
+
+```console
+ORIGIN="Origin: https://127.0.0.1:9443"
+session() {
+  curl --silent --show-error --cacert management.pem \
+    --cookie cookies --cookie-jar cookies --header "$ORIGIN" "$@"
+}
+read -r NAME; read -rs PASSWORD
+jq --null-input --arg name "$NAME" --arg password "$PASSWORD" '$ARGS.named' |
+  session --data-binary @- $URL/session
+```
+
+```json
+{"name":"kim","role":"operator"}
+```
+
+Every request that changes something needs the header `Origin` with the address of the
+management. Browsers add it by themselves. `DELETE /session` logs out.
+
+`PUT /session/password` with `{"current": "…", "new": "…"}` changes the password and ends
+all sessions of the user. It has at least 12 characters and at most 1000 bytes.
+
+After five wrong passwords, the answer is 429 for 15 minutes.
+
 ## Change the configuration
 
 ```console

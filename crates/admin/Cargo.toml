@@ -14,6 +14,7 @@ elisx-control = { path = "../control" }
 elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }
 
+argon2 = "0.6"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["query"] }
 hyper = { version = "1", features = ["http1", "server"] }

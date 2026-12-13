@@ -48,6 +48,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | OpenAPI document | Valid, same paths, methods and roles as the API, answers fit the schemas | now |
 | Audit log and history in the API | Entries after known actions, return to an older version | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |
+| Login | Sessions and their end, requests from other websites, guessing, changed passwords | now |
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
 | Metrics | Figures after known requests, no labels from clients | now |

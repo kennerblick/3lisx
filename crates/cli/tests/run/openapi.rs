@@ -18,12 +18,11 @@ pub fn assert_described(method: &str, path: &str, status: u16, body: &str) {
     let answer = &operation["responses"][status.to_string()];
     let answer = resolve(&document, answer);
     assert!(answer.is_object(), "{method} {path}: {status}");
-    let (kind, content) = answer["content"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .next()
-        .unwrap();
+    let Some(contents) = answer["content"].as_object() else {
+        assert_eq!(body, "");
+        return;
+    };
+    let (kind, content) = contents.iter().next().unwrap();
     if kind.ends_with("json") {
         let body = serde_json::from_str(body).unwrap();
         compare(&document, &content["schema"], &body);

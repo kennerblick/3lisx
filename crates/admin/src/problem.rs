@@ -4,6 +4,8 @@ use axum::{
 };
 use serde_json::{Value, json};
 
+use crate::login::PAUSE;
+
 /// An error as described in RFC 9457.
 pub struct Problem {
     pub status: StatusCode,
@@ -51,6 +53,10 @@ impl IntoResponse for Problem {
         if self.status == StatusCode::UNAUTHORIZED {
             let scheme = [(header::WWW_AUTHENTICATE, "Bearer")];
             return (self.status, scheme, kind, body).into_response();
+        }
+        if self.status == StatusCode::TOO_MANY_REQUESTS {
+            let pause = [(header::RETRY_AFTER, PAUSE.as_secs())];
+            return (self.status, pause, kind, body).into_response();
         }
         (self.status, kind, body).into_response()
     }
