@@ -19,7 +19,7 @@ use crate::{
     headers::prepare_for_backend,
     listener::Listener,
     log::{LoggedBody, Record},
-    routing::{Action, Route, RoutePath, requested_authority},
+    routing::{Action, RoutePath, requested_authority},
     websocket::{self, Tunnel},
 };
 
@@ -72,7 +72,7 @@ pub async fn handle(
 ) -> Result<Response<LoggedBody<Body>>, Infallible> {
     let activity = Activity::new(Some(origin.activity.clone()));
     let listener = origin.current.get();
-    let mut record = Record::new(&request, origin.client, &listener.name);
+    let mut record = Record::new(&request, origin.client, &listener);
     let is_head = request.method() == Method::HEAD;
     let is_chunked = request.headers().contains_key(TRANSFER_ENCODING);
 
@@ -121,9 +121,17 @@ async fn respond(
     if let Some(answer) = listener.challenge_answer(request.uri().path()) {
         return Ok(Response::new(Either::Left(answer.into())));
     }
+    let site = listener
+        .sites
+        .get(&host)
+        .ok_or_else(|| Refusal::misdirected("unknown host"))?;
+    record.site.clone_from(&site.name);
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
-    match &find_route(listener, &host, &path)?.action {
+    let route = site
+        .route(&path)
+        .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))?;
+    match &route.action {
         Action::Redirect(target) => redirect(target, &host, &request),
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
@@ -150,17 +158,6 @@ async fn respond(
             Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }
-}
-
-fn find_route<'a>(
-    listener: &'a Listener,
-    host: &str,
-    path: &RoutePath,
-) -> Result<&'a Route, Refusal> {
-    let site = listener.sites.get(host);
-    let site = site.ok_or_else(|| Refusal::misdirected("unknown host"))?;
-    site.route(path)
-        .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))
 }
 
 pub fn header_value(text: &str) -> Result<HeaderValue, Refusal> {

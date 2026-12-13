@@ -23,7 +23,8 @@ impl Servers {
         let servers = config.servers.iter().map(|server| {
             Ok(Arc::new(Server {
                 uri: server.parse().map_err(|e| format!("{e}"))?,
-                name: format!("{} {server}", config.name),
+                upstream: config.name.clone(),
+                name: server.clone(),
                 pause,
                 state: Mutex::default(),
             }))
@@ -58,8 +59,9 @@ impl Servers {
 
 pub struct Server {
     pub uri: Uri,
-    /// For the log.
-    name: String,
+    /// As in the configuration.
+    pub name: String,
+    upstream: String,
     pause: Duration,
     state: Mutex<State>,
 }
@@ -78,6 +80,10 @@ impl State {
 }
 
 impl Server {
+    pub fn works(&self) -> bool {
+        self.lock().works()
+    }
+
     pub fn answered(&self) {
         self.change("answered a request", |state| state.paused_until = None);
     }
@@ -117,9 +123,10 @@ impl Server {
             update(&mut state);
             (before, state.works())
         };
+        let detail = format!("{} {}: {reason}", self.upstream, self.name);
         match (before, after) {
-            (true, false) => event("backend failed", format!("{}: {reason}", self.name)),
-            (false, true) => event("backend works again", format!("{}: {reason}", self.name)),
+            (true, false) => event("backend failed", detail),
+            (false, true) => event("backend works again", detail),
             _ => {}
         }
     }

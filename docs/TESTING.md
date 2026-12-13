@@ -44,6 +44,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Static files | Attempts to leave the directory, links, hidden files, parts, large files under load | now |
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
+| Metrics | Figures after known requests, no labels from clients | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |

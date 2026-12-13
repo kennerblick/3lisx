@@ -27,6 +27,9 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Health {
     pub address: SocketAddr,
+    /// Also answer `GET /metrics`. The figures contain names of sites and backends.
+    #[serde(default)]
+    pub metrics: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -15,7 +15,11 @@ use hyper_util::client::legacy;
 use tokio::task::JoinSet;
 
 pub use self::client::Clients;
-use self::{body::SharedBody, check::Check, servers::Servers};
+use self::{
+    body::SharedBody,
+    check::Check,
+    servers::{Server, Servers},
+};
 use crate::{
     activity::{ActiveBody, Activity},
     handler::Refusal,
@@ -61,6 +65,10 @@ impl Upstream {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn servers(&self) -> impl Iterator<Item = &Server> {
+        self.servers.iter().map(Arc::as_ref)
     }
 
     /// Expects headers that are already prepared for a backend. Another server is
