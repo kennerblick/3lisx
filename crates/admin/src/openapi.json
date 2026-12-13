@@ -755,6 +755,11 @@
             "default": 100,
             "description": "The largest body of a request that is forwarded. Larger ones get status 413."
           },
+          "headers": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "description": "Set in every response of the site. An empty value removes the header."
+          },
           "route": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } }
         }
       },

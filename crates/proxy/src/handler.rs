@@ -9,6 +9,7 @@ use hyper::{
     Method, Request, Response, StatusCode,
     body::{Body as _, Bytes, Incoming},
     header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER, TRANSFER_ENCODING},
+    http::uri::Authority,
     upgrade,
 };
 
@@ -19,7 +20,7 @@ use crate::{
     headers::prepare_for_backend,
     listener::Listener,
     log::{LoggedBody, Record},
-    routing::{Action, RoutePath, requested_authority},
+    routing::{Action, RoutePath, Site, requested_authority},
     websocket::{self, Tunnel},
 };
 
@@ -71,6 +72,11 @@ impl Refusal {
     fn misdirected(reason: &str) -> Self {
         Self::new(StatusCode::MISDIRECTED_REQUEST, reason)
     }
+
+    fn answer(self, record: &mut Record, is_head: bool) -> Response<Body> {
+        record.error = Some(self.reason);
+        error_page(self.status, is_head)
+    }
 }
 
 pub async fn handle(
@@ -83,12 +89,25 @@ pub async fn handle(
     let is_head = request.method() == Method::HEAD;
     let is_chunked = request.headers().contains_key(TRANSFER_ENCODING);
 
-    let mut response = match respond(&origin, &listener, request, &activity, &mut record).await {
-        Ok(response) => response,
-        Err(refusal) => {
-            record.error = Some(refusal.reason);
-            error_page(refusal.status, is_head)
+    let mut response = match find_target(&origin, &listener, &request, &mut record) {
+        Ok(Target::Challenge(answer)) => Response::new(Either::Left(answer.into())),
+        Ok(Target::Site(site, authority)) => {
+            let scheme = listener.scheme();
+            let mut response = respond(
+                &origin,
+                site,
+                authority,
+                scheme,
+                request,
+                &activity,
+                &mut record,
+            )
+            .await
+            .unwrap_or_else(|refusal| refusal.answer(&mut record, is_head));
+            site.headers.apply(response.headers_mut());
+            response
         }
+        Err(refusal) => refusal.answer(&mut record, is_head),
     };
     record.status = Some(response.status().as_u16());
     if is_chunked {
@@ -100,20 +119,25 @@ pub async fn handle(
     Ok(response.map(|body| LoggedBody::new(body, activity, record)))
 }
 
-async fn respond(
+enum Target<'a> {
+    /// For a certificate authority.
+    Challenge(String),
+    Site(&'a Site, Authority),
+}
+
+fn find_target<'a>(
     origin: &Origin,
-    listener: &Listener,
-    mut request: Request<Incoming>,
-    activity: &Arc<Activity>,
+    listener: &'a Listener,
+    request: &Request<Incoming>,
     record: &mut Record,
-) -> Result<Response<Body>, Refusal> {
+) -> Result<Target<'a>, Refusal> {
     if matches!(*request.method(), Method::CONNECT | Method::TRACE) {
         return Err(Refusal::new(
             StatusCode::NOT_IMPLEMENTED,
             "method not supported",
         ));
     }
-    let authority = requested_authority(&request)
+    let authority = requested_authority(request)
         .ok_or_else(|| Refusal::bad_request("missing or ambiguous host"))?;
     let host = authority.host().to_ascii_lowercase();
     record.host = Some(host.clone());
@@ -126,13 +150,25 @@ async fn respond(
         return Err(Refusal::misdirected("host differs from TLS server name"));
     }
     if let Some(answer) = listener.challenge_answer(request.uri().path()) {
-        return Ok(Response::new(Either::Left(answer.into())));
+        return Ok(Target::Challenge(answer));
     }
     let site = listener
         .sites
         .get(&host)
         .ok_or_else(|| Refusal::misdirected("unknown host"))?;
     record.site.clone_from(&site.name);
+    Ok(Target::Site(site, authority))
+}
+
+async fn respond(
+    origin: &Origin,
+    site: &Site,
+    authority: Authority,
+    scheme: &'static str,
+    mut request: Request<Incoming>,
+    activity: &Arc<Activity>,
+    record: &mut Record,
+) -> Result<Response<Body>, Refusal> {
     if let Some(throttle) = &site.throttle
         && !throttle.admit(origin.client)
     {
@@ -144,10 +180,13 @@ async fn respond(
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
     let route = site
-        .route(&path)
+        .routes
+        .find(&path)
         .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))?;
     match &route.action {
-        Action::Redirect(target) => redirect(target, &host, &request),
+        Action::Redirect(target) => {
+            redirect(target, &authority.host().to_ascii_lowercase(), &request)
+        }
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
@@ -156,12 +195,7 @@ async fn respond(
             }
             let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
             let host = header_value(authority.as_str())?;
-            prepare_for_backend(
-                request.headers_mut(),
-                &host,
-                origin.client,
-                listener.scheme(),
-            );
+            prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
             if client.is_some() {
                 websocket::announce(request.headers_mut());
             }

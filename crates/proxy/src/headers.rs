@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::{collections::BTreeMap, fmt::Display, net::IpAddr};
 
 use hyper::{
     HeaderMap,
@@ -99,9 +99,55 @@ fn join_cookies(headers: &mut HeaderMap) {
     }
 }
 
+/// What a site changes in its responses. Without a value, the header is removed.
+pub struct HeaderRules(Vec<(HeaderName, Option<HeaderValue>)>);
+
+impl HeaderRules {
+    pub fn new(headers: &BTreeMap<String, String>) -> Result<Self, String> {
+        let rule = |(name, value): (&String, &String)| {
+            let wrong = |e: &dyn Display| format!("header {name:?}: {e}");
+            let value = (!value.is_empty())
+                .then(|| HeaderValue::from_str(value))
+                .transpose()
+                .map_err(|e| wrong(&e))?;
+            Ok((name.parse().map_err(|e| wrong(&e))?, value))
+        };
+        headers.iter().map(rule).collect::<Result<_, _>>().map(Self)
+    }
+
+    pub fn apply(&self, headers: &mut HeaderMap) {
+        for (name, value) in &self.0 {
+            match value {
+                Some(value) => drop(headers.insert(name, value.clone())),
+                None => drop(headers.remove(name)),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_replace_and_remove() {
+        let rules = [("Server", ""), ("X-Frame-Options", "DENY"), ("X-New", "1")]
+            .map(|(name, value)| (name.into(), value.into()));
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            ("server", "a"),
+            ("server", "b"),
+            ("x-frame-options", "ALLOW"),
+            ("x-frame-options", "SAMEORIGIN"),
+            ("accept-ranges", "bytes"),
+        ] {
+            headers.append(name, HeaderValue::from_static(value));
+        }
+        HeaderRules::new(&rules.into()).unwrap().apply(&mut headers);
+        assert_eq!(headers.len(), 3, "{headers:?}");
+        assert_eq!(headers["x-frame-options"], "DENY");
+        assert_eq!(headers["x-new"], "1");
+    }
 
     fn prepared(headers: &[(&'static str, &'static str)]) -> HeaderMap {
         let mut map = HeaderMap::new();

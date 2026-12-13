@@ -307,6 +307,24 @@ key = "key.pem"
     }
 
     #[test]
+    fn headers_are_changed_one_by_one() {
+        let headers = "[site.headers]\nServer = \"\" # secret\nX-Old = \"1\"\n\n# Payment";
+        let text = TEXT.replace("# Payment", headers);
+        let mut shop = parse(&text).unwrap().sites.remove(0);
+        assert_eq!(put(&text, &shop).unwrap(), text);
+
+        shop.headers.remove("X-Old");
+        shop.headers.insert("X-New".into(), "2".into());
+        let expected = text.replace("X-Old = \"1\"", "X-New = \"2\"");
+        assert_eq!(put(&text, &shop).unwrap(), expected);
+
+        shop.headers.clear();
+        let text = put(&text, &shop).unwrap();
+        assert!(!text.contains("headers"), "{text}");
+        assert_eq!(parse(&text).unwrap().sites.len(), 2);
+    }
+
+    #[test]
     fn inline_lists_can_be_changed() {
         let text = r#"version = 1
 site = [{ name = "shop", hosts = ["a.example"], listeners = ["http"], route = [{ path = "/", root = "/a" }] }]

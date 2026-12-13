@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use hyper::{Request, header::HOST, http::uri::Authority};
 
-use crate::{backend::Upstream, files::Files, throttle::Throttle};
+use crate::{backend::Upstream, files::Files, headers::HeaderRules, throttle::Throttle};
 
 pub enum Action {
     Forward(Arc<Upstream>),
@@ -34,27 +34,21 @@ pub struct Site {
     pub name: String,
     pub throttle: Option<Throttle>,
     pub max_body: u64,
-    routes: Vec<Route>,
+    pub headers: HeaderRules,
+    pub routes: Routes,
 }
 
-impl Site {
-    pub fn new(
-        name: String,
-        throttle: Option<Throttle>,
-        max_body: u64,
-        mut routes: Vec<Route>,
-    ) -> Self {
+/// The longest prefix comes first.
+pub struct Routes(Vec<Route>);
+
+impl Routes {
+    pub fn new(mut routes: Vec<Route>) -> Self {
         routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
-        Self {
-            name,
-            throttle,
-            max_body,
-            routes,
-        }
+        Self(routes)
     }
 
-    pub fn route(&self, path: &RoutePath) -> Option<&Route> {
-        self.routes.iter().find(|route| route.matches(&path.0))
+    pub fn find(&self, path: &RoutePath) -> Option<&Route> {
+        self.0.iter().find(|route| route.matches(&path.0))
     }
 }
 
@@ -166,8 +160,10 @@ mod tests {
     fn matched(path: &str) -> Option<String> {
         let routes = ["/", "/app", "/app/admin"]
             .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
-        let site = Site::new("test".into(), None, 0, routes.into());
-        match &site.route(&RoutePath::parse(path)?)?.action {
+        match &Routes::new(routes.into())
+            .find(&RoutePath::parse(path)?)?
+            .action
+        {
             Action::Redirect(prefix) => Some(prefix.clone()),
             _ => None,
         }

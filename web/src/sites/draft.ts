@@ -32,6 +32,7 @@ export interface Draft {
   limit: DraftLimit | null;
   /** Empty for the default. */
   maxBody: string;
+  headers: Record<string, string>;
   routes: DraftRoute[];
 }
 
@@ -55,6 +56,7 @@ export function newDraft(): Draft {
     certificate: "",
     limit: null,
     maxBody: "",
+    headers: {},
     routes: [newRoute()],
   };
 }
@@ -69,6 +71,7 @@ export function draftOf(site: Site): Draft {
       ? { rate: String(site.limit.requests_per_second), burst: String(site.limit.burst) }
       : null,
     maxBody: String(site.max_body_mib ?? ""),
+    headers: site.headers ?? {},
     routes: site.route.map((route) => ({ ...newRoute(), path: route.path, ...targetOf(route) })),
   };
 }
@@ -115,6 +118,9 @@ export function editOf(draft: Draft, parts: Parts): Edit {
       requests_per_second: Number(draft.limit.rate),
       burst: Number(draft.limit.burst),
     };
+  }
+  if (Object.keys(draft.headers).length > 0) {
+    site.headers = draft.headers;
   }
   if (draft.maxBody) {
     site.max_body_mib = Number(draft.maxBody);

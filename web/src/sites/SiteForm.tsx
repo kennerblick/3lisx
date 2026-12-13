@@ -11,6 +11,7 @@ import {
   needsCertificate,
   type Parts,
 } from "./draft.ts";
+import { HeaderFields } from "./HeaderFields.tsx";
 import { LimitFields } from "./LimitFields.tsx";
 import { RouteFields } from "./RouteFields.tsx";
 
@@ -32,6 +33,7 @@ export function SiteForm(properties: Properties) {
   const at = (field: string) => problems.filter((one) => one.at.startsWith(`${place}.${field}`));
   const messages = (field: string) => at(field).map(({ message }) => message);
 
+  const headerPlace = (name: string) => `headers.${name}`;
   const routePlace = (index: number) => `route[${index}]`;
   const shown = [
     "name",
@@ -40,6 +42,7 @@ export function SiteForm(properties: Properties) {
     "certificate",
     "limit",
     "max_body_mib",
+    ...Object.keys(draft.headers).map(headerPlace),
     ...draft.routes.map((_, i) => routePlace(i)),
   ];
   const placed = new Set(shown.flatMap(at));
@@ -118,6 +121,11 @@ export function SiteForm(properties: Properties) {
         value={draft.maxBody}
         onValue={(maxBody) => set({ maxBody })}
         problems={messages("max_body_mib")}
+      />
+      <HeaderFields
+        headers={draft.headers}
+        problems={(name) => messages(headerPlace(name))}
+        onChange={(headers) => set({ headers })}
       />
       {draft.routes.map((route, index) => (
         <RouteFields

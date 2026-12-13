@@ -1,4 +1,5 @@
 mod certificates;
+mod headers;
 mod hosts;
 mod internal;
 mod listeners;
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 
 use self::{
     certificates::check_certificates,
+    headers::check_headers,
     hosts::{check_hosts, check_site_listeners},
     internal::check_internal_addresses,
     listeners::check_listeners,
@@ -88,6 +90,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
         if site.max_body_mib == Some(0) {
             report.error(format!("{at}.max_body_mib"), "must be at least 1");
         }
+        check_headers(&mut report, &at, &site.headers);
         check_routes(&mut report, &at, &site.routes, &upstreams);
     }
     report.0

@@ -49,6 +49,8 @@ export interface Site {
   certificate?: string;
   limit?: RequestLimit;
   max_body_mib?: number;
+  /** An empty value removes the header. */
+  headers?: Record<string, string>;
   route: Route[];
 }
 

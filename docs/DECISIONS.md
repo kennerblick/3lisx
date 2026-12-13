@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0022 on 2026-12-13.
+and 0014 to 0023 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -29,6 +29,7 @@ not rewritten; a new one replaces them.
 | [0020](#adr-0020-passwords-and-sessions) | Argon2id, sessions in the management database | Accepted |
 | [0021](#adr-0021-limit-for-requests) | Requests per client, configured for each site, off by default | Accepted |
 | [0022](#adr-0022-limit-for-the-size-of-bodies) | Bodies of requests up to 100 MiB, configurable for each site | Accepted |
+| [0023](#adr-0023-headers-in-responses) | Response headers for each site, none by default | Accepted |
 
 ## ADR-0001: Rust
 
@@ -398,3 +399,22 @@ is no value for "unlimited". Larger requests get status 413.
 
 **Consequence.** Sites that already receive larger uploads need the entry when they update.
 Earlier builds refuse a configuration that contains it.
+
+## ADR-0023: Headers in responses
+
+**Context.** Browsers protect a site better if its responses contain certain headers. Not
+every backend can send them, and files served by 3lisx have no backend.
+
+| Option | Assessment |
+| --- | --- |
+| A table of headers for each site, none by default | Works for every header, also future ones. Has to be filled in. |
+| Security headers by default | Protects everybody. Browsers remember HSTS for a long time, so a site that gives up HTTPS becomes unreachable. Frame rules break embedded sites. |
+| One setting for each known header | Can be checked more strictly. The schema has to follow every new header. |
+
+**Decision.** `[site.headers]` contains names and values. A value replaces the header, an
+empty one removes it. Nothing is set without an entry. The GUI offers common security
+headers.
+
+**Consequence.** Sites without an entry stay as their backend sends them. A header can only
+have one value, so several `Set-Cookie` cannot be added. Headers for single routes and for
+requests to backends are not possible. Earlier builds refuse a configuration with the table.

@@ -221,6 +221,26 @@ fn request_limit() {
 }
 
 #[test]
+fn headers_of_a_site() {
+    let check = |headers: &str| {
+        let headers = format!("[[site]]\nheaders = {{ {headers} }}");
+        check(&VALID.replacen("[[site]]", &headers, 1))
+    };
+    assert_eq!(check(r#"X-Frame-Options = "DENY", Server = """#), []);
+    for wrong in [
+        r#""a b" = "x""#,
+        r#"Content-Length = "1""#,
+        r#"transfer-encoding = """#,
+        r#"X-Test = "a\r\nb""#,
+        r#"X-Test = "ä""#,
+        r#"X-Test = " a""#,
+        r#"Server = "a", server = "b""#,
+    ] {
+        assert_eq!(check(wrong).len(), 1, "{wrong}");
+    }
+}
+
+#[test]
 fn listener_overlap() {
     let hit = |a: &str, b: &str| overlaps(a.parse().unwrap(), b.parse().unwrap());
     assert!(hit("0.0.0.0:80", "10.0.0.1:80"));

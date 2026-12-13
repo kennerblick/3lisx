@@ -91,6 +91,7 @@ async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Inf
     let response = Response::builder()
         .header("connection", "x-internal")
         .header("x-internal", "secret")
+        .header("server", "backend")
         .body(Full::from(text));
     Ok(response.unwrap())
 }
