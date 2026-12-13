@@ -25,26 +25,17 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: management process in a container
+## Next task: editing of single sites
 
-**Goal.** The API can be used where 3lisx runs in a container.
+**Goal.** Programs and the GUI can change one site without sending the whole configuration.
 
-**Modules.** `packaging`, `docs`.
+**Modules.** `crates/config`, `crates/admin`, `docs`.
 
-**Implementation.**
+**Open decision.** Sites have no name yet, so nothing can address them. The configuration
+schema needs a `name` for sites, and a rule for files without it. This becomes an
+architecture decision before the implementation begins.
 
-1. A second container from the same image runs `3lisx admin`. Both share the directory of
-   the control socket and the one of the configuration, nothing else.
-2. Only the management container may write the configuration.
-3. `docs/INSTALLATION.md` explains it.
-
-**Tests.** Change and return to a version with the API, between two containers without
-capabilities and with a read-only file system.
-
-**Finished when** these tests pass in CI.
-
-After that, M3 still needs editing of single sites, which changes the configuration schema,
-and the rest of the command line.
+After that, M3 still needs the rest of the command line.
 
 ## Documents that follow with their feature
 

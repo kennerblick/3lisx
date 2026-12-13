@@ -173,7 +173,7 @@ docker run --detach --name 3lisx --restart unless-stopped \
 - The volume `3lisx-state` contains automatic certificates, their keys and the history of
   the configuration, shown by `docker exec 3lisx 3lisx history`. Without it, every
   new container requests new certificates and soon reaches the limits of the authority.
-- The container only runs the server. The management API needs the systemd services for now.
+- The [management API](#management-api-in-a-container) runs in a second container.
 - The image contains no shell. Check a configuration with
   `docker run --rm --volume /etc/3lisx:/etc/3lisx:ro 3lisx check /etc/3lisx/config.toml`.
 - Reload with `docker exec 3lisx 3lisx reload`. It says whether the configuration was
@@ -186,3 +186,51 @@ docker run --detach --name 3lisx --restart unless-stopped \
   use higher ports in the configuration.
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
+
+### Management API in a container
+
+Optional. The [API](API.md) runs in a container of its own, from the same image but as
+user 65533. It cannot read private keys and shares only two things with the server: the
+directory of the control socket and the configuration.
+
+1. Add the address to the configuration. It has to be `0.0.0.0`, because Docker forwards
+   connections from outside of the container. 3lisx warns about that. The command below
+   publishes the port only on the same machine.
+
+   ```toml
+   [admin]
+   address = "0.0.0.0:9443"
+   ```
+
+2. Let user 65533 replace the configuration file. It must not be able to
+   read private keys there, so keep them readable for user 65532 only:
+
+   ```console
+   sudo chgrp 65533 /etc/3lisx
+   sudo chmod 775 /etc/3lisx
+   sudo chmod 644 /etc/3lisx/config.toml
+   ```
+
+3. Start the server as above, but with `--volume 3lisx-run:/run/3lisx` instead of
+   `--tmpfs …`. Then start the management:
+
+   ```console
+   docker run --detach --name 3lisx-admin --restart unless-stopped \
+     --user 65533:65533 \
+     --read-only --cap-drop ALL --security-opt no-new-privileges \
+     --volume 3lisx-run:/run/3lisx \
+     --volume /etc/3lisx:/etc/3lisx \
+     --volume 3lisx-admin-state:/var/lib/3lisx-admin \
+     --publish 127.0.0.1:9443:9443 \
+     3lisx admin /etc/3lisx/config.toml
+   ```
+
+4. Create a token and copy the certificate for programs that use the API:
+
+   ```console
+   docker exec 3lisx-admin 3lisx token create laptop operator 90
+   docker cp 3lisx-admin:/var/lib/3lisx-admin/certificate.pem management.pem
+   ```
+
+Whoever can write to the volume `3lisx-run` as user 65532 or 65533 controls 3lisx, so do
+not share it with other containers.
