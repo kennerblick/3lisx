@@ -17,7 +17,7 @@ use self::{
     routes::check_routes,
     servers::check_upstream,
 };
-use crate::{Config, Problem, SCHEMA_VERSION, problem::Report};
+use crate::{Config, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
 
 type Names<'a> = HashMap<&'a str, usize>;
 
@@ -82,6 +82,9 @@ pub fn validate(config: &Config) -> Vec<Problem> {
                 format!("unknown certificate {name:?}"),
             );
         }
+        if let Some(limit) = &site.limit {
+            check_request_limit(&mut report, &at, limit);
+        }
         check_routes(&mut report, &at, &site.routes, &upstreams);
     }
     report.0
@@ -115,6 +118,17 @@ fn names<'a>(
         }
     }
     seen
+}
+
+fn check_request_limit(report: &mut Report, at: &str, limit: &RequestLimit) {
+    for (field, value) in [
+        ("requests_per_second", limit.requests_per_second),
+        ("burst", limit.burst),
+    ] {
+        if value == 0 {
+            report.error(format!("{at}.limit.{field}"), "must be at least 1");
+        }
+    }
 }
 
 fn check_absolute(report: &mut Report, at: String, path: &str) {

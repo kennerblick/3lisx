@@ -11,6 +11,7 @@ use crate::{
     limits::Limits,
     metrics::{CertificateInUse, Configured, Metrics},
     routing::{Action, Route, Site},
+    throttle::Throttle,
 };
 
 /// Everything needed to answer requests on one address.
@@ -115,7 +116,9 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
         Ok(Route::new(&route.path, action))
     });
     let name = site.hosts.first().cloned().unwrap_or_default();
-    Ok(Site::new(name, routes.collect::<Result<_, String>>()?))
+    let throttle = site.limit.as_ref().map(Throttle::new);
+    let routes = routes.collect::<Result<_, String>>()?;
+    Ok(Site::new(name, throttle, routes))
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {

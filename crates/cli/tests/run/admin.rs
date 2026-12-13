@@ -274,6 +274,7 @@ fn single_sites_are_changed() {
     let mut site = serde_json::json!({
         "hosts": ["new.example"],
         "listeners": ["plain"],
+        "limit": { "requests_per_second": 20, "burst": 100 },
         "route": [{ "path": "/", "upstream": "back" }],
     });
 

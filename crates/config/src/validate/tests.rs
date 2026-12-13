@@ -204,6 +204,22 @@ fn connections_per_client() {
 }
 
 #[test]
+fn request_limit() {
+    let check = |rate, burst| {
+        let limit =
+            format!("[[site]]\nlimit = {{ requests_per_second = {rate}, burst = {burst} }}");
+        check(&VALID.replacen("[[site]]", &limit, 1))
+    };
+    assert_eq!(check(1, 1), []);
+    let problems = check(0, 0);
+    let places: Vec<_> = problems.iter().map(|p| p.at.as_str()).collect();
+    assert_eq!(
+        places,
+        ["site[0].limit.requests_per_second", "site[0].limit.burst"]
+    );
+}
+
+#[test]
 fn listener_overlap() {
     let hit = |a: &str, b: &str| overlaps(a.parse().unwrap(), b.parse().unwrap());
     assert!(hit("0.0.0.0:80", "10.0.0.1:80"));

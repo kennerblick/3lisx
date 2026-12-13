@@ -145,11 +145,17 @@ async fn running_requests_finish_on_shutdown() {
     assert_eq!(read_all(&mut idle).await, "");
 }
 
+async fn connect_from(address: &str, proxy: &Proxy) -> TcpStream {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket
+        .bind(format!("{address}:0").parse().unwrap())
+        .unwrap();
+    socket.connect(proxy.addresses[0]).await.unwrap()
+}
+
 /// Asks over a connection that stays open. `None` if the server closes it.
 async fn ask(proxy: &Proxy, from: &str) -> Option<TcpStream> {
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind(format!("{from}:0").parse().unwrap()).unwrap();
-    let mut stream = socket.connect(proxy.addresses[0]).await.unwrap();
+    let mut stream = connect_from(from, proxy).await;
     let request = b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
     // The server may already have closed the connection.
     let _ = stream.write_all(request).await;
@@ -181,4 +187,38 @@ async fn one_client_cannot_use_all_connections() {
 
     proxy.activate(&with_limit(3)).unwrap();
     assert!(ask(&proxy, greedy).await.is_some());
+}
+
+#[tokio::test]
+async fn one_client_cannot_send_requests_without_end() {
+    let (greedy, other) = ("127.0.0.1", "127.0.0.2");
+    let backend = Backend::start().await;
+    let unlimited = plain_config(backend.address);
+    let limited = unlimited.replace(
+        "[[site]]",
+        "[[site]]\nlimit = { requests_per_second = 1, burst = 3 }",
+    );
+    let mut proxy = Proxy::start(&limited, Limits::default());
+    let request = async |proxy: &Proxy, from| {
+        let mut stream = connect_from(from, proxy).await;
+        stream.write_all(get("/").as_bytes()).await.unwrap();
+        read_all(&mut stream).await
+    };
+
+    for _ in 0..3 {
+        assert_eq!(status(&request(&proxy, greedy).await), "200");
+    }
+    let refused = request(&proxy, greedy).await;
+    assert_eq!(status(&refused), "429");
+    assert!(refused.contains("retry-after: 1\r\n"), "{refused}");
+    assert_eq!(backend.requests(), 3);
+    assert_eq!(status(&request(&proxy, other).await), "200");
+
+    sleep(Duration::from_millis(1100)).await;
+    assert_eq!(status(&request(&proxy, greedy).await), "200");
+
+    proxy.activate(&unlimited).unwrap();
+    for _ in 0..5 {
+        assert_eq!(status(&request(&proxy, greedy).await), "200");
+    }
 }

@@ -11,6 +11,7 @@ import {
   needsCertificate,
   type Parts,
 } from "./draft.ts";
+import { LimitFields } from "./LimitFields.tsx";
 import { RouteFields } from "./RouteFields.tsx";
 
 interface Properties {
@@ -37,6 +38,7 @@ export function SiteForm(properties: Properties) {
     "hosts",
     "listeners",
     "certificate",
+    "limit",
     ...draft.routes.map((_, i) => routePlace(i)),
   ];
   const placed = new Set(shown.flatMap(at));
@@ -101,6 +103,11 @@ export function SiteForm(properties: Properties) {
           problems={messages("certificate")}
         />
       )}
+      <LimitFields
+        limit={draft.limit}
+        problems={messages("limit")}
+        onChange={(limit) => set({ limit })}
+      />
       {draft.routes.map((route, index) => (
         <RouteFields
           key={route.id}

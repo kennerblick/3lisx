@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0020 on 2026-12-13.
+and 0014 to 0021 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -27,6 +27,7 @@ not rewritten; a new one replaces them.
 | [0018](#adr-0018-names-of-sites) | Sites may have a unique name | Accepted |
 | [0019](#adr-0019-how-the-gui-is-built-and-delivered) | GUI with React and TypeScript, part of the executable | Accepted |
 | [0020](#adr-0020-passwords-and-sessions) | Argon2id, sessions in the management database | Accepted |
+| [0021](#adr-0021-limit-for-requests) | Requests per client, configured for each site, off by default | Accepted |
 
 ## ADR-0001: Rust
 
@@ -359,3 +360,23 @@ password and no page to create the first user, because a stranger could be faste
 **Consequence.** Five wrong passwords block an address for 15 minutes. People who share an
 address, for example behind a proxy, are blocked together. Already open sessions, tokens and
 the command line keep working.
+
+## ADR-0021: Limit for requests
+
+**Context.** A single client can keep a backend busy with many cheap requests over few
+connections. How many requests are normal depends on the site: a page with many images
+needs more than an API.
+
+| Option | Assessment |
+| --- | --- |
+| For each site, off without an entry | Fits the site. Has to be switched on. |
+| One default for all sites | Protects everybody. Behind another proxy all visitors share one address, so a value that helps would lock them out. |
+| For each route | Could protect a login more strictly. More to configure and to explain, can be added later. |
+
+**Decision.** A site can have `limit = { requests_per_second = 20, burst = 100 }`. Requests
+are counted for each client address, IPv6 addresses of the same /64 network together.
+Further requests get status 429. The counters are only kept in memory.
+
+**Consequence.** Sites without an entry have no such limit. Earlier builds refuse a
+configuration that contains one. Activating a configuration resets the counters, which
+allows each client one more burst.

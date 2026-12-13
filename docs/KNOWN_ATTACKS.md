@@ -49,6 +49,7 @@ lists belong in the tests.
 
 ## Known gaps
 
-- The number of connections per client is limited ([Limits](ARCHITECTURE.md#limits)), the
-  number of requests is not. An attack from many addresses can still use all connections.
+- The number of connections per client is limited, the number of requests only if a site
+  has a limit ([Limits](ARCHITECTURE.md#limits)). An attack from many addresses can still
+  use all connections.
 - Memory use under attack is not measured.

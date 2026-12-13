@@ -119,6 +119,14 @@ fn update_values(table: &mut Table, old: &Table, new: &Table) {
             continue;
         }
         let place = table.entry(key).or_insert(Item::None);
+        if let (Some(table), Some(old), Some(new)) = (
+            place.as_table_mut(),
+            old.get(key).and_then(as_table),
+            as_table(&value),
+        ) {
+            update_values(table, &old, &new);
+            continue;
+        }
         if let (Some(before), Some(value)) = (place.as_value(), value.as_value_mut()) {
             *value.decor_mut() = before.decor().clone();
         }
@@ -128,6 +136,10 @@ fn update_values(table: &mut Table, old: &Table, new: &Table) {
 
 fn to_table(part: &impl Part) -> Result<Table> {
     Ok(to_document(part)?.as_table().clone())
+}
+
+fn as_table(item: &Item) -> Option<Table> {
+    item.clone().into_table().ok()
 }
 
 fn text_of(table: &Table, key: &str) -> Option<String> {
@@ -274,7 +286,10 @@ key = "key.pem"
         let mut app = parse(text).unwrap().upstreams.remove(0);
         assert_eq!(put(text, &app).unwrap(), text);
         app.servers.push("http://localhost:2".into());
-        let expected = text.replace(":1\"]", ":1\", \"http://localhost:2\"]");
+        app.check.as_mut().unwrap().path = "/ready".into();
+        let expected = text
+            .replace(":1\"]", ":1\", \"http://localhost:2\"]")
+            .replace("/health", "/ready");
         assert_eq!(put(text, &app).unwrap(), expected);
 
         app.name = "second".into();
@@ -283,7 +298,7 @@ key = "key.pem"
         let text = put(&put(text, &app).unwrap(), &new).unwrap();
         assert!(text.contains("[[certificate]]\nname = \"new\"\nacme = true\n"));
         let config = parse(&text).unwrap();
-        assert_eq!(config.upstreams[1].check.as_ref().unwrap().path, "/health");
+        assert_eq!(config.upstreams[1].check.as_ref().unwrap().path, "/ready");
         let text = remove::<Upstream>(&text, "app").unwrap().unwrap();
         let text = remove::<Certificate>(&text, "old").unwrap().unwrap();
         let config = parse(&text).unwrap();

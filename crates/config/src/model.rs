@@ -180,8 +180,20 @@ pub struct Site {
     /// Required when any listener is `https`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<RequestLimit>,
     #[serde(default, rename = "route")]
     pub routes: Vec<Route>,
+}
+
+/// For every client on its own. Addresses of the same IPv6 network (/64) count as
+/// one client.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestLimit {
+    pub requests_per_second: u32,
+    /// Requests that are possible at once after a pause.
+    pub burst: u32,
 }
 
 /// Exactly one of `upstream`, `root` and `redirect` must be set.

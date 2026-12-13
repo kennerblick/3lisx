@@ -18,17 +18,25 @@ export interface DraftRoute {
   value: string;
 }
 
+export interface DraftLimit {
+  rate: string;
+  burst: string;
+}
+
 /** A site as the form shows it. */
 export interface Draft {
   name: string;
   hosts: string;
   listeners: string[];
   certificate: string;
+  limit: DraftLimit | null;
   routes: DraftRoute[];
 }
 
 /** Stands for a certificate that does not exist yet. No real name contains a plus. */
 export const AUTOMATIC = "+automatic";
+
+export const SUGGESTED_LIMIT: DraftLimit = { rate: "20", burst: "100" };
 
 let lastId = 0;
 
@@ -38,7 +46,14 @@ export function newRoute(): DraftRoute {
 }
 
 export function newDraft(): Draft {
-  return { name: "", hosts: "", listeners: [], certificate: "", routes: [newRoute()] };
+  return {
+    name: "",
+    hosts: "",
+    listeners: [],
+    certificate: "",
+    limit: null,
+    routes: [newRoute()],
+  };
 }
 
 export function draftOf(site: Site): Draft {
@@ -47,6 +62,9 @@ export function draftOf(site: Site): Draft {
     hosts: site.hosts.join(" "),
     listeners: site.listeners,
     certificate: site.certificate ?? "",
+    limit: site.limit
+      ? { rate: String(site.limit.requests_per_second), burst: String(site.limit.burst) }
+      : null,
     routes: site.route.map((route) => ({ ...newRoute(), path: route.path, ...targetOf(route) })),
   };
 }
@@ -88,6 +106,12 @@ export function editOf(draft: Draft, parts: Parts): Edit {
     listeners: draft.listeners,
     route,
   };
+  if (draft.limit) {
+    site.limit = {
+      requests_per_second: Number(draft.limit.rate),
+      burst: Number(draft.limit.burst),
+    };
+  }
   const edit: Edit = { site: { [draft.name]: site } };
   if (upstreams.size > 0) {
     edit.upstream = Object.fromEntries([...upstreams.values()].map((one) => [one.name, one]));
