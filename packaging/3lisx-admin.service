@@ -1,0 +1,49 @@
+# Own changes belong into `systemctl edit 3lisx-admin`, an update replaces this file.
+[Unit]
+Description=Management API of 3lisx
+Documentation=https://github.com/kennerblick/3lisx
+After=3lisx.service
+
+[Service]
+Type=exec
+User=elisx-admin
+ExecStart=/usr/local/bin/3lisx admin /etc/3lisx/config.toml
+Restart=on-failure
+RestartSec=2
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+
+# The only places to write to: its database, and the configuration.
+StateDirectory=3lisx-admin
+StateDirectoryMode=0700
+ReadWritePaths=/etc/3lisx
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# Nothing of the rest of the system is needed.
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

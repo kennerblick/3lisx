@@ -1,0 +1,57 @@
+use axum::{
+    http::{Response, StatusCode, header},
+    response::IntoResponse,
+};
+use serde_json::{Value, json};
+
+/// An error as described in RFC 9457.
+pub struct Problem {
+    status: StatusCode,
+    detail: String,
+    /// Mistakes in a configuration.
+    problems: Option<Value>,
+}
+
+impl Problem {
+    pub fn new(status: StatusCode, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            detail: detail.into(),
+            problems: None,
+        }
+    }
+
+    pub fn internal(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, detail)
+    }
+
+    /// A refusal by the server.
+    pub fn from_core(response: &Response<String>) -> Self {
+        let mut content: Value = serde_json::from_str(response.body()).unwrap_or_default();
+        Self {
+            status: response.status(),
+            detail: content["error"].as_str().unwrap_or_default().into(),
+            problems: content.get_mut("problems").map(Value::take),
+        }
+    }
+}
+
+impl IntoResponse for Problem {
+    fn into_response(self) -> axum::response::Response {
+        let mut content = json!({
+            "title": self.status.canonical_reason(),
+            "status": self.status.as_u16(),
+            "detail": self.detail,
+        });
+        if let Some(problems) = self.problems {
+            content["problems"] = problems;
+        }
+        let kind = [(header::CONTENT_TYPE, "application/problem+json")];
+        let body = format!("{content}\n");
+        if self.status == StatusCode::UNAUTHORIZED {
+            let scheme = [(header::WWW_AUTHENTICATE, "Bearer")];
+            return (self.status, scheme, kind, body).into_response();
+        }
+        (self.status, kind, body).into_response()
+    }
+}

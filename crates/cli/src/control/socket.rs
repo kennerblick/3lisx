@@ -1,21 +1,24 @@
 use std::{
     convert::Infallible,
-    env, fs,
+    fs,
     io::{self, ErrorKind},
-    os::unix::{fs::PermissionsExt, net},
-    path::{Path, PathBuf},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        net,
+    },
+    path::Path,
     time::Duration,
 };
 
+use elisx_control::socket_path;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::{
-    Method, Request, Response, StatusCode,
+    Request, Response, StatusCode,
     body::{Bytes, Incoming},
-    client, server,
+    server::conn::http1,
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use serde_json::Value;
 use tokio::{
     net::{UnixListener, UnixStream},
     sync::{mpsc, oneshot},
@@ -25,19 +28,12 @@ use tokio::{
 
 use super::{Question, error};
 
-const DEFAULT_RUNTIME: &str = "/run/3lisx";
 const CONNECTIONS: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(30);
 const LARGEST_CONFIGURATION: usize = 1024 * 1024;
 
-/// systemd names the directory of a service in `RUNTIME_DIRECTORY`.
-fn path() -> PathBuf {
-    let directory = env::var_os("RUNTIME_DIRECTORY").unwrap_or_else(|| DEFAULT_RUNTIME.into());
-    Path::new(&directory).join("control.sock")
-}
-
 pub fn listen() -> io::Result<UnixListener> {
-    let path = path();
+    let path = socket_path();
     let describe = |e: io::Error| io::Error::other(format!("{path:?}: {e}"));
     match net::UnixStream::connect(&path) {
         Ok(_) => return Err(describe(io::Error::other("used by another process"))),
@@ -48,8 +44,18 @@ pub fn listen() -> io::Result<UnixListener> {
         Err(_) => {}
     }
     let listener = UnixListener::bind(&path).map_err(describe)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(describe)?;
+    let mode = fs::Permissions::from_mode(mode_for(&path));
+    fs::set_permissions(&path, mode).map_err(describe)?;
     Ok(listener)
+}
+
+/// A group may only connect if the directory hands down its own group (setgid).
+fn mode_for(path: &Path) -> u32 {
+    let directory = path.parent().and_then(|parent| fs::metadata(parent).ok());
+    match directory {
+        Some(directory) if directory.mode() & 0o2000 != 0 => 0o660,
+        _ => 0o600,
+    }
 }
 
 pub async fn serve(listener: UnixListener, questions: mpsc::Sender<Question>) {
@@ -73,7 +79,7 @@ async fn serve_one(stream: UnixStream, questions: mpsc::Sender<Question>) {
         let response = forward(request, &questions).await.unwrap_or_else(|e| e);
         Ok::<_, Infallible>(response.map(|text| Full::new(Bytes::from(text))))
     });
-    let _ = server::conn::http1::Builder::new()
+    let _ = http1::Builder::new()
         .keep_alive(false)
         .serve_connection(TokioIo::new(stream), service)
         .await;
@@ -100,34 +106,4 @@ async fn forward(
     let stopping = || error(StatusCode::SERVICE_UNAVAILABLE, "3lisx is stopping");
     questions.send(question).await.map_err(|_| stopping())?;
     answer.await.map_err(|_| stopping())
-}
-
-/// Asks the running process.
-pub async fn ask(method: Method, target: &str) -> Result<(StatusCode, Value), String> {
-    let path = path();
-    let stream = UnixStream::connect(&path)
-        .await
-        .map_err(|e| format!("cannot reach 3lisx at {path:?}: {e}"))?;
-    talk(stream, method, target)
-        .await
-        .map_err(|e| format!("no answer from 3lisx: {e}"))
-}
-
-async fn talk(
-    stream: UnixStream,
-    method: Method,
-    target: &str,
-) -> Result<(StatusCode, Value), Box<dyn std::error::Error>> {
-    let (mut sender, connection) =
-        client::conn::http1::handshake::<_, Full<Bytes>>(TokioIo::new(stream)).await?;
-    tokio::spawn(connection);
-    let request = Request::builder()
-        .method(method)
-        .uri(target)
-        .header("host", "3lisx")
-        .body(Full::default())?;
-    let response = sender.send_request(request).await?;
-    let status = response.status();
-    let body = response.into_body().collect().await?.to_bytes();
-    Ok((status, serde_json::from_slice(&body)?))
 }

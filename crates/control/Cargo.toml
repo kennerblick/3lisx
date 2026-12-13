@@ -1,0 +1,18 @@
+[package]
+name = "elisx-control"
+description = "Client of the control socket of 3lisx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["net", "rt"] }
+
+[lints]
+workspace = true

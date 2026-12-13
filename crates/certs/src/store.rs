@@ -1,11 +1,15 @@
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
-    io::{self, Write},
+    fs::{self, DirBuilder},
+    io,
     path::Path,
 };
 
-use elisx_config::{Acme, CertificateFiles, is_private};
+use elisx_config::{
+    Acme, CertificateFiles, is_private, new_file, rename_file, replace_file, write_file,
+};
 use elisx_tls::{CertifiedKey, covers, load_certificate};
+
+const PRIVATE: u32 = 0o600;
 
 /// Accounts, keys and certificates of one authority. Only the owner has access.
 pub struct Store {
@@ -36,7 +40,9 @@ impl Store {
     }
 
     pub fn save_account(&self, credentials: &[u8]) -> Result<(), String> {
-        replace(&self.acme.account_file(), credentials)
+        let path = self.acme.account_file();
+        replace_file(Path::new(&path), credentials, PRIVATE)
+            .map_err(|e| format!("cannot write {path:?}: {e}"))
     }
 
     /// The stored certificate, if it can be used for all these hosts.
@@ -56,10 +62,11 @@ impl Store {
         pem: &str,
     ) -> Result<CertifiedKey, String> {
         let path = self.acme.certificate_file(name);
-        let new = format!("{path}.new");
-        write_private(&new, pem.as_bytes())?;
-        let certificate = load(&new, hosts)?;
-        rename(&new, &path)?;
+        let error = |e: io::Error| format!("cannot write {path:?}: {e}");
+        let new = new_file(Path::new(&path));
+        write_file(&new, pem.as_bytes(), PRIVATE).map_err(error)?;
+        let certificate = load(&new.to_string_lossy(), hosts)?;
+        rename_file(&new, Path::new(&path)).map_err(error)?;
         Ok(certificate)
     }
 }
@@ -73,47 +80,6 @@ fn load(path: &str, hosts: &[String]) -> Result<CertifiedKey, String> {
         Some(host) => Err(format!("the certificate does not cover {host:?}")),
         None => Ok(certificate),
     }
-}
-
-/// A crash leaves either the old or the new content.
-fn replace(path: &str, content: &[u8]) -> Result<(), String> {
-    let new = format!("{path}.new");
-    write_private(&new, content)?;
-    rename(&new, path)
-}
-
-fn write_private(path: &str, content: &[u8]) -> Result<(), String> {
-    let write = || {
-        // Left over from a crash, possibly with other permissions.
-        match fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut file = private_file().open(path)?;
-        file.write_all(content)?;
-        file.sync_all()
-    };
-    write().map_err(|e| format!("cannot write {path:?}: {e}"))
-}
-
-fn rename(from: &str, to: &str) -> Result<(), String> {
-    let rename = || {
-        fs::rename(from, to)?;
-        match Path::new(to).parent() {
-            // Only Unix can write the change of a directory to disk.
-            Some(directory) if cfg!(unix) => File::open(directory)?.sync_all(),
-            _ => Ok(()),
-        }
-    };
-    rename().map_err(|e| format!("cannot replace {to:?}: {e}"))
-}
-
-fn private_file() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options
 }
 
 fn private_directories() -> DirBuilder {

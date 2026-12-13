@@ -9,7 +9,7 @@ use rustls::{
         aws_lc_rs::{cipher_suite as suite, default_provider, kx_group},
     },
     server::{ClientHello, ResolvesServerCert},
-    sign::CertifiedKey,
+    sign::{CertifiedKey, SingleCertAndKey},
     version::{TLS12, TLS13},
 };
 
@@ -73,6 +73,16 @@ pub fn server_config(
         .with_protocol_versions(versions)?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(ByServerName(certificates)));
+    Ok(config)
+}
+
+/// Builds the server side for the management address, with the algorithms of the
+/// `modern` profile. It has one certificate, whatever name a client uses.
+pub fn management_config(certificate: CertifiedKey) -> Result<ServerConfig, Error> {
+    let config = ServerConfig::builder_with_provider(provider(MODERN_GROUPS, MODERN_SUITES))
+        .with_protocol_versions(&[&TLS13])?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(SingleCertAndKey::from(certificate)));
     Ok(config)
 }
 

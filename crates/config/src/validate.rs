@@ -1,6 +1,6 @@
 mod certificates;
-mod health;
 mod hosts;
+mod internal;
 mod listeners;
 mod routes;
 mod servers;
@@ -11,8 +11,8 @@ use std::collections::HashMap;
 
 use self::{
     certificates::check_certificates,
-    health::check_health,
     hosts::{check_hosts, check_site_listeners},
+    internal::check_internal_addresses,
     listeners::check_listeners,
     routes::check_routes,
     servers::check_upstream,
@@ -54,9 +54,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     );
 
     check_listeners(&mut report, &config.listeners);
-    if let Some(health) = &config.health {
-        check_health(&mut report, health, &config.listeners);
-    }
+    check_internal_addresses(&mut report, config);
     if config.limits.connections_per_client == 0 {
         report.error("limits.connections_per_client", "must be at least 1");
     }

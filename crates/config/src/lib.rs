@@ -1,7 +1,8 @@
 //! Configuration model and validation.
 //!
 //! [`parse`] and [`validate`] are pure: no file system, no network. Everything
-//! that looks at the host lives in [`check_files`].
+//! that looks at the host lives in [`check_files`], and
+//! [`replace_file`] is how all parts of 3lisx write their files.
 
 mod acme;
 mod files;
@@ -9,6 +10,7 @@ mod host_map;
 mod model;
 mod problem;
 mod validate;
+mod write;
 
 pub use acme::Acme;
 pub use files::{check_files, is_private};
@@ -16,6 +18,7 @@ pub use host_map::HostMap;
 pub use model::*;
 pub use problem::{Problem, Severity};
 pub use validate::validate;
+pub use write::{new_file, rename_file, replace_file, write_file};
 
 /// The configuration schema version this build understands.
 pub const SCHEMA_VERSION: u32 = 1;

@@ -29,8 +29,9 @@ fn serve(path: &str, config: Config, text: &str) -> Result<(), String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let mut signals = Signals::new().map_err(|e| e.to_string())?;
-        let mut service = Service::start(path, config, text)?;
+        // Before the server, so that it can be asked as soon as it listens.
         let mut control = Control::open();
+        let mut service = Service::start(path, config, text)?;
         loop {
             tokio::select! {
                 signal = signals.next() => match signal {

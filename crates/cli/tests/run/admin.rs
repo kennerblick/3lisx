@@ -1,0 +1,235 @@
+//! The management process next to a running server.
+
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::{Child, Command, Output, Stdio},
+};
+
+use serde_json::Value;
+
+use crate::{
+    common::{Running, free_port, parse},
+    config, request,
+};
+
+struct Management {
+    server: Running,
+    front: u16,
+    port: u16,
+    state: PathBuf,
+    process: Child,
+}
+
+struct Answer {
+    status: u16,
+    headers: String,
+    body: String,
+}
+
+impl Management {
+    fn start(name: &str) -> Self {
+        let (front, back, port) = (free_port(), free_port(), free_port());
+        let server = Running::start(name, |directory| {
+            let config = config(directory, front, back);
+            format!("{config}\n[admin]\naddress = \"127.0.0.1:{port}\"\n")
+        });
+        let state = server.directory.join("admin");
+        let mut process = Command::new(env!("CARGO_BIN_EXE_3lisx"))
+            .arg("admin")
+            .arg(server.directory.join("config.toml"))
+            .env("STATE_DIRECTORY", &state)
+            .env("RUNTIME_DIRECTORY", &server.directory)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let log = BufReader::new(process.stdout.take().unwrap());
+        let mut entries = log.lines().map(parse);
+        assert!(entries.any(|entry| entry["event"] == "listening"));
+        Self {
+            server,
+            front,
+            port,
+            state,
+            process,
+        }
+    }
+
+    fn token(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_3lisx"))
+            .arg("token")
+            .args(args)
+            .env("STATE_DIRECTORY", &self.state)
+            .output()
+            .unwrap()
+    }
+
+    /// The header with a new token.
+    fn access(&self, role: &str) -> String {
+        let output = self.token(&["create", role, role, "1"]);
+        let token = String::from_utf8(output.stdout).unwrap();
+        format!("Authorization: Bearer {}", token.trim())
+    }
+
+    /// `text` is the body, unless it is empty.
+    fn ask(&self, method: &str, path: &str, headers: &[&str], text: &str) -> Answer {
+        let body = self.server.directory.join("body");
+        fs::write(&body, text).unwrap();
+        let mut curl = Command::new("curl");
+        curl.args(["--silent", "--include", "--request", method]);
+        curl.arg("--cacert").arg(self.state.join("certificate.pem"));
+        curl.args(headers.iter().flat_map(|header| ["--header", header]));
+        if !text.is_empty() {
+            curl.arg("--data-binary")
+                .arg(format!("@{}", body.display()));
+            curl.args(["--header", "Expect:"]);
+        }
+        curl.arg(format!("https://127.0.0.1:{}/api/v1{path}", self.port));
+        let output = String::from_utf8(curl.output().unwrap().stdout).unwrap();
+        let (headers, body) = output.split_once("\r\n\r\n").unwrap();
+        Answer {
+            status: headers.split(' ').nth(1).unwrap().parse().unwrap(),
+            headers: headers.to_lowercase(),
+            body: body.into(),
+        }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.server.directory.join("config.toml")
+    }
+
+    fn active(&self, access: &str) -> (String, String) {
+        let answer = self.ask("GET", "/config", &[access], "");
+        assert_eq!(answer.status, 200);
+        let tag = answer.headers.lines().find(|line| line.starts_with("etag"));
+        let tag = tag.unwrap().replace("etag", "If-Match");
+        (tag, answer.body)
+    }
+}
+
+impl Drop for Management {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[test]
+fn configuration_is_activated_and_written() {
+    let management = Management::start("admin-config");
+    let access = &management.access("operator");
+    let (base, original) = management.active(access);
+    let changed = original.replace("example.com", "example.org");
+    let put = |text: &str| management.ask("PUT", "/config", &[access, &base], text);
+
+    let answer = management.ask("POST", "/config/check", &[access], "nonsense");
+    let result: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(
+        (answer.status, &result["valid"]),
+        (200, &Value::Bool(false))
+    );
+
+    let refused = put("nonsense");
+    assert_eq!(refused.status, 422);
+    assert!(refused.headers.contains("application/problem+json"));
+    let problem: Value = serde_json::from_str(&refused.body).unwrap();
+    assert_eq!(problem["problems"][0]["severity"], "error");
+    let unconditional = management.ask("PUT", "/config", &[access], &changed);
+    assert_eq!(unconditional.status, 428);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), original);
+
+    assert_eq!(put(&changed).status, 200);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), changed);
+    let mode = fs::metadata(management.file())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o644);
+    let response = request(&management.server, management.front);
+    assert_eq!(response, "307 https://example.org/secret?token=1");
+
+    assert_eq!(put(&original).status, 412);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), changed);
+    assert!(!management.server.directory.join("config.toml.new").exists());
+}
+
+#[test]
+fn edits_that_are_not_active_are_not_overwritten() {
+    let management = Management::start("admin-edits");
+    let access = &management.access("operator");
+    let (base, original) = management.active(access);
+    let edited = format!("# Wait for Monday\n{original}");
+    fs::write(management.file(), &edited).unwrap();
+
+    let answer = management.ask("PUT", "/config", &[access, &base], &original);
+    assert_eq!(answer.status, 409);
+    assert_eq!(fs::read_to_string(management.file()).unwrap(), edited);
+}
+
+#[test]
+fn only_valid_tokens_give_access() {
+    let management = Management::start("admin-tokens");
+    for path in ["/status", "/config"] {
+        assert_eq!(management.ask("GET", path, &[], "").status, 401);
+    }
+    for header in ["Bearer elisx_0", "Bearer ", "Basic YTpi", "nonsense"] {
+        let header = format!("Authorization: {header}");
+        let answer = management.ask("PUT", "/config", &[&header], "version = 1");
+        assert_eq!(answer.status, 401);
+        assert!(answer.headers.contains("www-authenticate: bearer"));
+        assert!(answer.headers.contains("cache-control: no-store"));
+    }
+
+    let reader = &management.access("read-only");
+    assert_eq!(management.ask("GET", "/status", &[reader], "").status, 200);
+    let (base, text) = management.active(reader);
+    let answer = management.ask("PUT", "/config", &[reader, &base], &text);
+    assert_eq!(answer.status, 403);
+    assert_eq!(management.ask("GET", "/other", &[reader], "").status, 404);
+    assert_eq!(management.ask("PUT", "/status", &[reader], "").status, 405);
+    let large = " ".repeat(1024 * 1024 + 1);
+    let answer = management.ask("POST", "/config/check", &[reader], &large);
+    assert_eq!(answer.status, 413);
+
+    let list = String::from_utf8(management.token(&["list"]).stdout).unwrap();
+    assert!(list.starts_with("read-only  read-only  until 2"), "{list}");
+    assert!(!list.contains("elisx_"));
+    assert!(management.token(&["delete", "read-only"]).status.success());
+    assert_eq!(management.ask("GET", "/status", &[reader], "").status, 401);
+    let unknown = management.token(&["create", "a", "king", "1"]);
+    assert_eq!(unknown.status.code(), Some(1));
+}
+
+#[test]
+fn server_that_is_gone_is_reported() {
+    let mut management = Management::start("admin-alone");
+    let access = &management.access("read-only");
+    management.server.process.kill().unwrap();
+    management.server.process.wait().unwrap();
+    assert_eq!(management.ask("GET", "/status", &[access], "").status, 503);
+}
+
+#[test]
+fn state_is_private_and_kept() {
+    let management = Management::start("admin-state");
+    let mode = |name: &str| {
+        let file = management.state.join(name);
+        fs::metadata(file).unwrap().permissions().mode() & 0o777
+    };
+    assert_eq!(mode(""), 0o700);
+    assert_eq!(mode("key.pem"), 0o600);
+    let certificate = fs::read(management.state.join("certificate.pem")).unwrap();
+    let again = Command::new(env!("CARGO_BIN_EXE_3lisx"))
+        .arg("admin")
+        .arg(management.file())
+        .env("STATE_DIRECTORY", &management.state)
+        .output()
+        .unwrap();
+    assert_eq!(again.status.code(), Some(1), "the address is in use");
+    assert_eq!(
+        fs::read(management.state.join("certificate.pem")).unwrap(),
+        certificate
+    );
+}

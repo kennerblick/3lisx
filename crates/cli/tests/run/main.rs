@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod acme;
+mod admin;
 mod common;
 mod control;
 mod history;

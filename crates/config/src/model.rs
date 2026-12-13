@@ -9,6 +9,7 @@ use crate::Acme;
 pub struct Config {
     pub version: u32,
     pub health: Option<Health>,
+    pub admin: Option<Admin>,
     pub acme: Option<Acme>,
     #[serde(default)]
     pub limits: Limits,
@@ -30,6 +31,14 @@ pub struct Health {
     /// Also answer `GET /metrics`. The figures contain names of sites and backends.
     #[serde(default)]
     pub metrics: bool,
+}
+
+/// Where the management process serves its API. Only this process uses it, and
+/// only when it starts.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Admin {
+    pub address: SocketAddr,
 }
 
 #[derive(Debug, Clone, Deserialize)]

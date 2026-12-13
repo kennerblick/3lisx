@@ -42,7 +42,7 @@ access and the backends.
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
 | On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, origin check, strict Content Security Policy |
 | Operator with limited rights | Gaining more rights | Roles checked in the API, not in the GUI; audit log |
-| Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner only |
+| Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner, and one group if set up so |
 | Supply chain | Malicious or vulnerable dependency | `cargo-deny`, locked versions, CI actions pinned to commits, few dependencies |
 
 Not covered: an attacker with root rights on the server, and volumetric attacks
@@ -52,8 +52,10 @@ that saturate the network link.
 
 - Listens on `127.0.0.1` by default and only speaks HTTPS.
 - Listening on another address must be configured and produces a warning.
-- There is no default password. The first administrator is created on the
-  command line.
+- There is no default password. Access is created on the command line. So far there are
+  only [tokens](ARCHITECTURE.md#api), users with passwords follow with the GUI.
+- Runs as its own user that cannot read private keys
+  ([ADR-0015](DECISIONS.md#adr-0015-rights-of-the-management-process)).
 - Multi-factor login follows after the first GUI release.
 
 ## TLS and post-quantum policy
