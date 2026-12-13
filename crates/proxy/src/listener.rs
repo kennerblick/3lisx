@@ -7,6 +7,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::{
     backend::{Clients, Upstream},
     challenges::Challenges,
+    files::Files,
     limits::Limits,
     routing::{Action, Route, Site},
 };
@@ -94,8 +95,8 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {
-    if route.root.is_some() {
-        return Err("\"root\" is not supported yet".into());
+    if let Some(root) = &route.root {
+        return Ok(Action::Serve(Files::new(root)));
     }
     if let Some(target) = &route.redirect {
         return Ok(Action::Redirect(target.clone()));

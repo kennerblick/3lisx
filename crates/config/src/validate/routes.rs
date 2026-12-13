@@ -40,6 +40,9 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
         }
         if let Some(root) = &route.root {
             check_absolute(report, format!("{at}.root"), root);
+            if root.trim_matches('/').is_empty() && !root.is_empty() {
+                report.warn(format!("{at}.root"), "publishes the whole file system");
+            }
         }
         if let Some(target) = &route.redirect
             && !is_redirect_target(target)

@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use hyper::{Request, header::HOST, http::uri::Authority};
 
-use crate::backend::Upstream;
+use crate::{backend::Upstream, files::Files};
 
 pub enum Action {
     Forward(Arc<Upstream>),
     Redirect(String),
+    Serve(Files),
 }
 
 pub struct Route {
@@ -102,6 +103,12 @@ impl RoutePath {
         path.dedup_by(|a, b| *a == b'/' && *b == b'/');
         Some(Self(path))
     }
+
+    /// `None` if it contains encoded slashes or is not UTF-8.
+    pub fn as_text(&self) -> Option<&str> {
+        let text = std::str::from_utf8(&self.0).ok()?;
+        (!self.0.contains(&ENCODED_SLASH)).then_some(text)
+    }
 }
 
 fn decode(raw: &[u8]) -> Option<Vec<u8>> {
@@ -148,7 +155,7 @@ mod tests {
         let site = Site::new(routes.into());
         match &site.route(&RoutePath::parse(path)?)?.action {
             Action::Redirect(prefix) => Some(prefix.clone()),
-            Action::Forward(_) => None,
+            _ => None,
         }
     }
 

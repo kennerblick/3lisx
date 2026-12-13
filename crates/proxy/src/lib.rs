@@ -2,7 +2,8 @@
 //!
 //! A request passes through the modules in this order: `endpoint` accepts the
 //! connection, `connection` speaks TLS and HTTP, `handler` decides what to
-//! do, `routing` finds the site and route, `backend` forwards. `health` answers on
+//! do, `routing` finds the site and route, `backend` forwards and
+//! `files` reads from disk. `health` answers on
 //! its own address. `server` opens the addresses and switches configurations.
 
 mod activity;
@@ -11,6 +12,7 @@ mod challenges;
 mod clients;
 mod connection;
 mod endpoint;
+mod files;
 mod handler;
 mod headers;
 mod health;

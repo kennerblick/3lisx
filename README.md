@@ -5,8 +5,8 @@ default, offers post-quantum key exchange out of the box, and can be run from a
 web GUI, an API or plain configuration files.
 
 > **Status: early development, not for production.** 3lisx can forward requests
-> to several backends, skip failed ones, redirect and obtain certificates automatically.
-> Static files, WebSocket, API and GUI do not exist yet. The
+> to several backends, skip failed ones, serve static files, redirect and
+> obtain certificates automatically. WebSocket, API and GUI do not exist yet. The
 > [roadmap](docs/ROADMAP.md) shows what comes next.
 
 ## Goals
@@ -23,8 +23,7 @@ web GUI, an API or plain configuration files.
 ## Try it
 
 Copy [`examples/reverse-proxy.toml`](examples/reverse-proxy.toml), adapt it to
-your host names, certificates and backend, and remove the route with `root`. Then
-start the server:
+your host names, certificates, backend and the directory with static files. Then start the server:
 
 ```console
 cargo run --release -- run my-config.toml

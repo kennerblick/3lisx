@@ -113,9 +113,9 @@ async fn failed_activation_changes_nothing() {
         + &format!("{EXTRA_LISTENER}{}\"\n", occupied.port()).replace("extra", "taken");
     let health_address_taken =
         with_listener(&new, free) + &format!("[health]\naddress = \"{occupied}\"\n");
-    let unsupported = new.replace("upstream = \"app\"", "root = \"/\"");
+    let incomplete = new.replace("upstream = \"app\"", "upstream = \"missing\"");
 
-    for config in [one_address_taken, health_address_taken, unsupported] {
+    for config in [one_address_taken, health_address_taken, incomplete] {
         proxy.activate(&config).unwrap_err();
         assert_eq!(proxy.addresses, before);
         assert_eq!(status(&proxy.get("/").await), "200");

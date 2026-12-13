@@ -85,6 +85,7 @@ fn weak_choices_warn() {
     let warn = |from, to, message| expect(from, to, Severity::Warning, message);
     warn("\"modern\"", "\"compatibility\"", "TLS 1.2");
     warn("\"modern\"", "\"strict\"", "locks out");
+    warn("\"/var/www/example.com\"", "\"/\"", "whole file system");
     warn(
         "redirect = \"https://{host}{uri}\"",
         "upstream = \"app\"",

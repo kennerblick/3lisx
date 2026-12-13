@@ -10,13 +10,14 @@ use hyper::{
 use crate::{
     activity::Activity,
     endpoint::Current,
+    files::FileBody,
     headers::prepare_for_backend,
     listener::Listener,
     log::{LoggedBody, Record},
     routing::{Action, Route, RoutePath, requested_authority},
 };
 
-type Body = Either<Full<Bytes>, Incoming>;
+pub type Body = Either<Full<Bytes>, Either<Incoming, FileBody>>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
@@ -105,8 +106,11 @@ async fn respond(
     if let Some(answer) = listener.challenge_answer(request.uri().path()) {
         return Ok(Response::new(Either::Left(answer.into())));
     }
-    match &find_route(listener, &host, request.uri().path())?.action {
+    let path = RoutePath::parse(request.uri().path())
+        .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
+    match &find_route(listener, &host, &path)?.action {
         Action::Redirect(target) => redirect(target, &host, &request),
+        Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
             let host = header_value(authority.as_str())?;
@@ -117,20 +121,23 @@ async fn respond(
                 listener.scheme(),
             );
             let response = upstream.forward(request, activity.clone()).await?;
-            Ok(response.map(Either::Right))
+            Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }
 }
 
-fn find_route<'a>(listener: &'a Listener, host: &str, path: &str) -> Result<&'a Route, Refusal> {
+fn find_route<'a>(
+    listener: &'a Listener,
+    host: &str,
+    path: &RoutePath,
+) -> Result<&'a Route, Refusal> {
     let site = listener.sites.get(host);
     let site = site.ok_or_else(|| Refusal::misdirected("unknown host"))?;
-    let path = RoutePath::parse(path).ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
-    site.route(&path)
+    site.route(path)
         .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))
 }
 
-fn header_value(text: &str) -> Result<HeaderValue, Refusal> {
+pub fn header_value(text: &str) -> Result<HeaderValue, Refusal> {
     HeaderValue::from_str(text).map_err(|e| Refusal::bad_request(e.to_string()))
 }
 
@@ -150,7 +157,7 @@ fn redirect<B>(target: &str, host: &str, request: &Request<B>) -> Result<Respons
     Ok(response)
 }
 
-fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
+pub fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
     let text = if is_head {
         String::new()
     } else {
