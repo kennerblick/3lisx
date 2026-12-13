@@ -45,8 +45,14 @@ eventually answers /app/ 404
 expect "same process after a reload" "$process" \
     "$(systemctl show --property MainPID --value 3lisx)"
 
+first=$(3lisx history | head -n 1 | awk '{print $2}')
+3lisx history "$first" > /etc/3lisx/config.toml
+systemctl reload 3lisx
+eventually answers /app/ 200
+expect "history" 3 "$(3lisx history | wc -l)"
+
 ../install.sh > /dev/null
-expect "update keeps the configuration" 1 "$(grep -c '"/new"' /etc/3lisx/config.toml)"
+expect "update keeps the configuration" 1 "$(grep -c '"/app"' /etc/3lisx/config.toml)"
 systemctl restart 3lisx
 eventually answers / 200
 

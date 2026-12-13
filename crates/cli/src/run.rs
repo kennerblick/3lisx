@@ -7,15 +7,16 @@ use tokio::runtime::Runtime;
 
 use crate::{
     check::load,
+    history::History,
     signals::{Signal, Signals},
 };
 
 pub fn run(path: &str) -> ExitCode {
-    let config = match load(path, true) {
-        Ok(config) => config,
+    let (config, text) = match load(path, true) {
+        Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    match serve(path, config) {
+    match serve(path, config, &text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("error: {message}");
@@ -24,11 +25,12 @@ pub fn run(path: &str) -> ExitCode {
     }
 }
 
-fn serve(path: &str, config: Config) -> Result<(), String> {
+fn serve(path: &str, config: Config, text: &str) -> Result<(), String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let mut signals = Signals::new().map_err(|e| e.to_string())?;
         let mut service = Service::start(config)?;
+        record(text);
         loop {
             tokio::select! {
                 signal = signals.next() => match signal {
@@ -76,12 +78,13 @@ impl Service {
     }
 
     fn activate_file(&mut self, path: &str) -> Result<(), String> {
-        let config =
+        let (config, text) =
             load(path, true).map_err(|_| format!("{path} has errors, see standard error"))?;
         Certificates::prepare(&config)?;
         self.server.activate(&config)?;
         self.certificates.manage(&config, self.server.challenges());
         self.config = config;
+        record(&text);
         Ok(())
     }
 
@@ -95,6 +98,13 @@ impl Service {
                 self.certificates.remind();
             }
         }
+    }
+}
+
+/// Not a reason to stop: the configuration is in force and works.
+fn record(text: &str) {
+    if let Err(message) = History::open().record(text) {
+        event("configuration not kept", message);
     }
 }
 

@@ -66,6 +66,33 @@ A reload with a mistake in the configuration fails with an error, and the old
 configuration stays in force. Look into the log after a reload as well: some problems,
 such as an occupied port, only show up there.
 
+### Return to an older configuration
+
+3lisx keeps every configuration that has been active. List them, the newest is last:
+
+```console
+sudo 3lisx history
+```
+
+Save the wanted version under another name, compare and check it:
+
+```console
+sudo 3lisx history 1a2b3c4d5e6f > old.toml
+sudo diff old.toml /etc/3lisx/config.toml
+sudo install --mode 640 --group elisx old.toml /etc/3lisx/old.toml
+sudo -u elisx 3lisx check /etc/3lisx/old.toml
+```
+
+Then activate it:
+
+```console
+sudo mv /etc/3lisx/old.toml /etc/3lisx/config.toml
+sudo systemctl reload 3lisx
+```
+
+This replaces the current file. Changes in it that were never activated are not in the
+history. Certificates are not part of it either, only their paths.
+
 ### Update
 
 ```console
@@ -103,7 +130,8 @@ docker run --detach --name 3lisx --restart unless-stopped \
 
 - 3lisx runs as user 65532. This user must be able to read the configuration, the keys and
   static files.
-- The volume `3lisx-state` contains automatic certificates and their keys. Without it, every
+- The volume `3lisx-state` contains automatic certificates, their keys and the history of
+  the configuration, shown by `docker exec 3lisx 3lisx history`. Without it, every
   new container requests new certificates and soon reaches the limits of the authority.
 - The image contains no shell. Check a configuration with
   `docker run --rm --volume /etc/3lisx:/etc/3lisx:ro 3lisx check /etc/3lisx/config.toml`.

@@ -7,8 +7,8 @@ when its criterion is met by automated tests and its documentation exists.
 | --- | --- | --- |
 | **M0 Foundation** (done) | Analysis, architecture, decisions, threat model, configuration model, `3lisx check`, CI | CI passes on GitHub |
 | **M1 Core** (done) | TLS profiles, certificate checks, HTTP/1.1 and HTTP/2 server, forwarding to a backend, redirects, timeouts and limits, JSON logs, health endpoint, fuzzing | Every TLS profile is tested against OpenSSL, and smuggling tests pass |
-| **M2 Operation** (current) | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
-| **M3 Management API** | Control socket, REST API, OpenAPI, users and roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
+| **M2 Operation** (done) | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
+| **M3 Management API** (current) | Control socket, REST API, OpenAPI, users and roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
 | **M4 GUI** | Dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
 | **M5 Security tools** | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
 | **M6 Migration** | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
@@ -25,22 +25,17 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: history of configurations
+## Next task: control socket
 
-**Goal.** Every activated configuration is kept, and an older one can be activated again.
+**Goal.** Other programs on the same machine can ask for the state of 3lisx, check a
+configuration and activate it, and they learn the result at once.
 
-**Modules.** `crates/config`, `crates/proxy`, `crates/cli`.
+**To be decided first.** Today a person writes `/etc/3lisx/config.toml`, and the core can
+only read it. A configuration activated over the socket has to survive a restart, so either
+the core may write this file or the configuration moves. This needs a new decision in
+[`DECISIONS.md`](DECISIONS.md).
 
-**Implementation.**
-
-1. Keep every activated configuration as a read-only file named after its SHA-256 hash.
-2. Record time, user and comment.
-3. List the versions and activate an older one with the same checks as any other.
-
-**Tests.** Return to an older version, a version that no longer passes the checks, a
-directory that cannot be written.
-
-**Finished when** these tests pass in CI.
+**Modules.** `crates/cli`, `crates/proxy`, possibly a new crate.
 
 ## Documents that follow with their feature
 

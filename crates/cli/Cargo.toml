@@ -18,6 +18,8 @@ elisx-config = { path = "../config" }
 elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }
 
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["rt-multi-thread", "signal"] }
 
 [dev-dependencies]
