@@ -2,7 +2,7 @@ use std::{fs, time::SystemTime};
 
 use elisx_certs::Certificates;
 use elisx_config::{Config, Problem};
-use elisx_proxy::{Limits, Server, event};
+use elisx_proxy::{CertificateInUse, Limits, Server, event};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
@@ -87,6 +87,10 @@ impl Service {
         }
     }
 
+    pub fn certificates_in_use(&self) -> Vec<CertificateInUse> {
+        self.server.certificates()
+    }
+
     pub async fn stop(self) {
         self.server.stop().await;
     }
@@ -140,10 +144,14 @@ fn log_addresses(server: &Server) {
     }
 }
 
-/// The current time in UTC, to the second.
 pub fn now() -> Result<String, String> {
-    let now = OffsetDateTime::from(SystemTime::now()).replace_nanosecond(0);
-    now.map_err(|e| e.to_string())?
+    to_text(SystemTime::now())
+}
+
+/// In UTC, to the second.
+pub fn to_text(time: SystemTime) -> Result<String, String> {
+    let time = OffsetDateTime::from(time).replace_nanosecond(0);
+    time.map_err(|e| e.to_string())?
         .format(&Rfc3339)
         .map_err(|e| e.to_string())
 }

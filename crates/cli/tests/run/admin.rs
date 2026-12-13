@@ -322,6 +322,10 @@ fn several_parts_are_changed_at_once() {
     };
     assert_eq!(names("/listeners"), ["front", "back"]);
     assert_eq!(names("/certificates"), ["localhost"]);
+    let certificates = management.ask("GET", "/certificates", &[access], "").body;
+    let certificates: Value = serde_json::from_str(&certificates).unwrap();
+    let time = |name: &str| certificates[0][name].as_str().unwrap().to_owned();
+    assert!(time("valid_from") < time("expires"));
 
     let answer = edit(serde_json::json!({
         "upstream": { "app": { "servers": ["http://localhost:1"] } },

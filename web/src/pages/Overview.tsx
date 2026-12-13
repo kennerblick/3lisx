@@ -1,13 +1,17 @@
-import { getConfiguration, getStatus } from "../api.ts";
+import { getCertificates, getConfiguration, getStatus } from "../api.ts";
+import { needsAttention } from "../certificates.ts";
 import { Loading } from "../Loading.tsx";
-import { language, texts } from "../texts.ts";
+import { texts } from "../texts.ts";
+import { showTime } from "../time.ts";
 import { useLoad } from "../useLoad.ts";
 
-const time = new Intl.DateTimeFormat(language, { dateStyle: "long", timeStyle: "medium" });
-
 async function load() {
-  const [status, configuration] = await Promise.all([getStatus(), getConfiguration()]);
-  return { status, configuration };
+  const [status, configuration, certificates] = await Promise.all([
+    getStatus(),
+    getConfiguration(),
+    getCertificates(),
+  ]);
+  return { status, configuration, needy: certificates.filter(needsAttention) };
 }
 
 /** Does not refresh by itself, otherwise a forgotten window would keep the session alive. */
@@ -28,14 +32,20 @@ export function Overview() {
   );
 }
 
-function Details({ status, configuration }: Awaited<ReturnType<typeof load>>) {
+function Details({ status, configuration, needy }: Awaited<ReturnType<typeof load>>) {
   return (
     <>
+      {needy.length > 0 && (
+        <p className="failure" role="alert">
+          {texts.needAttention}{" "}
+          <a href="#certificates">{needy.map(({ name }) => name).join(", ")}</a>
+        </p>
+      )}
       <dl>
         <dt>{texts.version}</dt>
         <dd>{status.version}</dd>
         <dt>{texts.started}</dt>
-        <dd>{time.format(new Date(status.started))}</dd>
+        <dd>{showTime(status.started)}</dd>
         <dt>{texts.activeConfiguration}</dt>
         <dd>
           <code title={status.configuration}>{status.configuration.slice(0, 12)}</code>
@@ -43,7 +53,7 @@ function Details({ status, configuration }: Awaited<ReturnType<typeof load>>) {
       </dl>
       <section aria-label={texts.activeConfiguration}>
         <h2>{texts.activeConfiguration}</h2>
-        <pre>{configuration}</pre>
+        <pre>{configuration.text}</pre>
       </section>
     </>
   );

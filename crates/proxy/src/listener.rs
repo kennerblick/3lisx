@@ -9,7 +9,7 @@ use crate::{
     challenges::Challenges,
     files::Files,
     limits::Limits,
-    metrics::{Configured, Metrics},
+    metrics::{CertificateInUse, Configured, Metrics},
     routing::{Action, Route, Site},
 };
 
@@ -85,7 +85,12 @@ pub fn build(
             .iter()
             .filter_map(|certificate| {
                 let loaded = load_certificate(&config.files_of(certificate)?).ok()?;
-                Some((certificate.name.clone(), validity(&loaded)?.1))
+                let (valid_from, expires) = validity(&loaded)?;
+                Some(CertificateInUse {
+                    name: certificate.name.clone(),
+                    valid_from,
+                    expires,
+                })
             })
             .collect(),
     };

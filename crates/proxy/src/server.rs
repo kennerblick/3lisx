@@ -11,7 +11,7 @@ use crate::{
     health,
     limits::Limits,
     listener::{self, Listener},
-    metrics::{Configured, Metrics},
+    metrics::{CertificateInUse, Configured, Metrics},
 };
 
 const BACKLOG: i32 = 1024;
@@ -85,6 +85,10 @@ impl Server {
     /// Answers published here are given on all HTTP listeners.
     pub fn challenges(&self) -> &Challenges {
         &self.challenges
+    }
+
+    pub fn certificates(&self) -> Vec<CertificateInUse> {
+        self.metrics.certificates()
     }
 
     pub async fn stop(mut self) {

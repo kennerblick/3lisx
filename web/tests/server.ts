@@ -1,6 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,7 +45,23 @@ directory = "https://localhost:1/directory"
 terms_of_service_agreed = true
 storage = "${storage}"
 
+[[certificate]]
+name = "old"
+chain = "${storage}/old.pem"
+key = "${storage}/old.key"
+
 [[site]]
+name = "secure"
+hosts = ["secure.example"]
+listeners = ["https"]
+certificate = "old"
+
+[[site.route]]
+path = "/"
+redirect = "https://example.com/"
+
+[[site]]
+name = "front"
 hosts = ["localhost"]
 listeners = ["http"]
 
@@ -53,6 +69,25 @@ listeners = ["http"]
 path = "/"
 redirect = "https://example.com/${"long/".repeat(40)}"
 `;
+
+/** Almost at the end of its validity. */
+function createCertificate(directory: string) {
+  const day = 24 * 3600 * 1000;
+  const time = (days: number) =>
+    new Date(Date.now() + days * day).toISOString().replace(/[-:T]|\.\d+/g, "");
+  const [chain, key] = [join(directory, "old.pem"), join(directory, "old.key")];
+  execFileSync(
+    "openssl",
+    [
+      ...["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384", "-nodes"],
+      ...["-subj", "/CN=secure.example", "-addext", "subjectAltName=DNS:secure.example"],
+      ...["-addext", "basicConstraints=critical,CA:FALSE"],
+      ...["-not_before", time(-80), "-not_after", time(5), "-out", chain, "-keyout", key],
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+  chmodSync(key, 0o600);
+}
 
 async function freePort(): Promise<number> {
   const socket = createServer();
@@ -87,6 +122,7 @@ export const test = base.extend<{ server: Server }>({
     const config = join(directory, "config.toml");
     const [site, https, admin] = [await freePort(), await freePort(), await freePort()];
     writeFileSync(config, configuration(directory, site, https, admin));
+    createCertificate(directory);
     const environment = (state: string) => ({
       ...process.env,
       RUNTIME_DIRECTORY: directory,

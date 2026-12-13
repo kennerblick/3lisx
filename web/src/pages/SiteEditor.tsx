@@ -13,7 +13,7 @@ import {
 import { Failure } from "../Failure.tsx";
 import { Loading } from "../Loading.tsx";
 import { type Draft, draftOf, editOf, newDraft, type Parts } from "../sites/draft.ts";
-import { Review } from "../sites/Review.tsx";
+import { Review } from "../Review.tsx";
 import { SiteForm } from "../sites/SiteForm.tsx";
 import { texts } from "../texts.ts";
 import { messageOf, useLoad } from "../useLoad.ts";
@@ -58,7 +58,7 @@ function Editor({ parts, start, isNew }: { parts: Parts; start: Draft; isNew: bo
     try {
       const [before, edited] = await Promise.all([getConfiguration(), editConfiguration(edit)]);
       if (edited.valid) {
-        setReview({ before, edited });
+        setReview({ before: before.text, edited });
       } else {
         setProblems(edited.problems.filter(({ severity }) => severity === "error"));
       }
@@ -68,7 +68,7 @@ function Editor({ parts, start, isNew }: { parts: Parts; start: Draft; isNew: bo
   };
 
   if (review) {
-    return <Review {...review} onBack={() => setReview(undefined)} />;
+    return <Review {...review} next="sites" onBack={() => setReview(undefined)} />;
   }
   const known = parts.sites.findIndex((site) => site.name === draft.name);
   return (
