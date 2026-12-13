@@ -11,6 +11,60 @@ export interface Status {
   configuration: string;
 }
 
+export interface Listener {
+  name: string;
+  address: string;
+  protocol: "http" | "https";
+}
+
+export interface Certificate {
+  name: string;
+  chain?: string;
+  key?: string;
+  acme?: boolean;
+}
+
+export interface Upstream {
+  name: string;
+  servers: string[];
+}
+
+export interface Route {
+  path: string;
+  upstream?: string;
+  root?: string;
+  redirect?: string;
+}
+
+export interface Site {
+  name?: string;
+  hosts: string[];
+  listeners: string[];
+  certificate?: string;
+  route: Route[];
+}
+
+/** New contents by name, `null` removes. */
+export interface Edit {
+  certificate?: Record<string, Certificate | null>;
+  upstream?: Record<string, Upstream | null>;
+  site?: Record<string, Site | null>;
+}
+
+export interface Problem {
+  severity: "error" | "warning";
+  at: string;
+  message: string;
+}
+
+export interface Edited {
+  configuration: string;
+  valid: boolean;
+  problems: Problem[];
+  /** The version that the change is based on. */
+  base: string;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -28,19 +82,28 @@ export function whenSessionEnds(action: () => void) {
 }
 
 async function request(method: string, path: string, content?: unknown): Promise<Response> {
-  const response = await fetch(`/api/v1${path}`, {
+  return send(path, {
     method,
     headers: content === undefined ? {} : { "Content-Type": "application/json" },
     body: content === undefined ? null : JSON.stringify(content),
   });
+}
+
+async function send(path: string, options: RequestInit): Promise<Response> {
+  const response = await fetch(`/api/v1${path}`, options);
   if (response.ok) {
     return response;
   }
   if (response.status === 401) {
     sessionEnded();
   }
-  const problem = (await response.json().catch(() => ({}))) as { detail?: string };
-  throw new ApiError(response.status, problem.detail ?? response.statusText);
+  const { detail, problems } = (await response.json().catch(() => ({}))) as {
+    detail?: string;
+    problems?: Problem[];
+  };
+  const mistakes = problems?.map(({ at, message }) => `${at}: ${message}`) ?? [];
+  const message = [detail ?? response.statusText, ...mistakes].join("\n");
+  throw new ApiError(response.status, message);
 }
 
 export async function logIn(name: string, password: string): Promise<Account> {
@@ -65,4 +128,34 @@ export async function getStatus(): Promise<Status> {
 
 export async function getConfiguration(): Promise<string> {
   return (await request("GET", "/config")).text();
+}
+
+export async function getSites(): Promise<Site[]> {
+  return (await request("GET", "/sites")).json();
+}
+
+export async function getListeners(): Promise<Listener[]> {
+  return (await request("GET", "/listeners")).json();
+}
+
+export async function getCertificates(): Promise<Certificate[]> {
+  return (await request("GET", "/certificates")).json();
+}
+
+export async function getUpstreams(): Promise<Upstream[]> {
+  return (await request("GET", "/upstreams")).json();
+}
+
+/** Only calculates the new configuration. */
+export async function editConfiguration(edit: Edit): Promise<Edited> {
+  const response = await request("POST", "/config/edit", edit);
+  return { ...(await response.json()), base: response.headers.get("ETag") ?? "" };
+}
+
+export async function activate({ configuration, base }: Edited, comment: string) {
+  await send(`/config?${new URLSearchParams({ comment })}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/toml", "If-Match": base },
+    body: configuration,
+  });
 }

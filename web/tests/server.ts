@@ -11,13 +11,20 @@ const program = join(target, "debug/3lisx");
 
 export interface Server {
   url: string;
+  /** Where sites are served over HTTP. */
+  port: number;
   /** Of the user `kim`, an operator. */
   password: string;
   /** Ends the server, the management goes on. */
   stopServer: () => void;
 }
 
-const configuration = (site: number, admin: number) => `# <script>alert(1)</script>
+const configuration = (
+  storage: string,
+  site: number,
+  https: number,
+  admin: number,
+) => `# <script>alert(1)</script>
 version = 1
 
 [admin]
@@ -27,6 +34,16 @@ address = "127.0.0.1:${admin}"
 name = "http"
 address = "127.0.0.1:${site}"
 protocol = "http"
+
+[[listener]]
+name = "https"
+address = "127.0.0.1:${https}"
+protocol = "https"
+
+[acme]
+directory = "https://localhost:1/directory"
+terms_of_service_agreed = true
+storage = "${storage}"
 
 [[site]]
 hosts = ["localhost"]
@@ -68,8 +85,8 @@ export const test = base.extend<{ server: Server }>({
   server: async ({ page }, provide) => {
     const directory = mkdtempSync(join(tmpdir(), "elisx-gui-"));
     const config = join(directory, "config.toml");
-    const [site, admin] = [await freePort(), await freePort()];
-    writeFileSync(config, configuration(site, admin));
+    const [site, https, admin] = [await freePort(), await freePort(), await freePort()];
+    writeFileSync(config, configuration(directory, site, https, admin));
     const environment = (state: string) => ({
       ...process.env,
       RUNTIME_DIRECTORY: directory,
@@ -94,6 +111,7 @@ export const test = base.extend<{ server: Server }>({
         stdio: ["ignore", "pipe", "ignore"],
       });
       await provide({
+        port: site,
         url: `https://127.0.0.1:${admin}/`,
         password: password.toString().trim(),
         stopServer: () => server.kill(),

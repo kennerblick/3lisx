@@ -1,0 +1,111 @@
+import type { Certificate, Edit, Listener, Route, Site, Upstream } from "../api.ts";
+
+/** What a site can refer to. */
+export interface Parts {
+  sites: Site[];
+  listeners: Listener[];
+  certificates: Certificate[];
+  upstreams: Upstream[];
+}
+
+/** `server` becomes a new upstream with one server. */
+export type Target = "server" | "upstream" | "root" | "redirect";
+
+export interface DraftRoute {
+  id: number;
+  path: string;
+  target: Target;
+  value: string;
+}
+
+/** A site as the form shows it. */
+export interface Draft {
+  name: string;
+  hosts: string;
+  listeners: string[];
+  certificate: string;
+  routes: DraftRoute[];
+}
+
+/** Stands for a certificate that does not exist yet. No real name contains a plus. */
+export const AUTOMATIC = "+automatic";
+
+let lastId = 0;
+
+export function newRoute(): DraftRoute {
+  lastId += 1;
+  return { id: lastId, path: "/", target: "server", value: "" };
+}
+
+export function newDraft(): Draft {
+  return { name: "", hosts: "", listeners: [], certificate: "", routes: [newRoute()] };
+}
+
+export function draftOf(site: Site): Draft {
+  return {
+    name: site.name ?? "",
+    hosts: site.hosts.join(" "),
+    listeners: site.listeners,
+    certificate: site.certificate ?? "",
+    routes: site.route.map((route) => ({ ...newRoute(), path: route.path, ...targetOf(route) })),
+  };
+}
+
+export function targetOf(route: Route): { target: Target; value: string } {
+  if (route.upstream !== undefined) {
+    return { target: "upstream", value: route.upstream };
+  }
+  if (route.root !== undefined) {
+    return { target: "root", value: route.root };
+  }
+  return { target: "redirect", value: route.redirect ?? "" };
+}
+
+export function needsCertificate(draft: Draft, { listeners }: Parts): boolean {
+  return listeners.some(
+    ({ name, protocol }) => protocol === "https" && draft.listeners.includes(name),
+  );
+}
+
+/** The site together with the upstreams and the certificate that it needs in addition. */
+export function editOf(draft: Draft, parts: Parts): Edit {
+  const upstreams = new Map<string, Upstream>();
+  const route = draft.routes.map(({ path, target, value }) => {
+    if (target !== "server") {
+      return { path, [target]: value };
+    }
+    const taken = [...parts.upstreams, ...upstreams.values()];
+    const upstream = upstreams.get(value) ?? {
+      name: freeName(draft.name, taken),
+      servers: [value],
+    };
+    upstreams.set(value, upstream);
+    return { path, upstream: upstream.name };
+  });
+
+  const site: Site = {
+    hosts: draft.hosts.split(/[\s,]+/).filter(Boolean),
+    listeners: draft.listeners,
+    route,
+  };
+  const edit: Edit = { site: { [draft.name]: site } };
+  if (upstreams.size > 0) {
+    edit.upstream = Object.fromEntries([...upstreams.values()].map((one) => [one.name, one]));
+  }
+  if (needsCertificate(draft, parts) && draft.certificate === AUTOMATIC) {
+    const name = freeName(draft.name, parts.certificates);
+    edit.certificate = { [name]: { name, acme: true } };
+    site.certificate = name;
+  } else if (needsCertificate(draft, parts) && draft.certificate) {
+    site.certificate = draft.certificate;
+  }
+  return edit;
+}
+
+function freeName(wanted: string, taken: { name: string }[]): string {
+  let name = wanted;
+  for (let number = 2; taken.some((part) => part.name === name); number++) {
+    name = `${wanted}-${number}`;
+  }
+  return name;
+}
