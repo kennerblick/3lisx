@@ -44,6 +44,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Static files | Attempts to leave the directory, links, hidden files, parts, large files under load | now |
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
+| Single sites | Only the difference is written, comments stay, conflicts and mistakes change nothing | now |
 | OpenAPI document | Valid, same paths, methods and roles as the API, answers fit the schemas | now |
 | Audit log and history in the API | Entries after known actions, return to an older version | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |

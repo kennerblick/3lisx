@@ -46,6 +46,9 @@ fn single_mistakes() {
     let address = "\"0.0.0.0:443\"";
     let redirect = "https://{host}{uri}";
 
+    let site = "[[site]]";
+    error(site, "[[site]]\nname = \"a b\"", "invalid name");
+    error(site, "[[site]]\nname = \"..\"", "invalid name");
     error("version = 1", "version = 2", "unsupported schema version");
     error(
         "protocol = \"http\"",
@@ -78,6 +81,17 @@ fn single_mistakes() {
     error(redirect, "javascript:alert(1)", "absolute http(s) URL");
     error(redirect, "https://a/\\r\\nX: y", "absolute http(s) URL");
     error(redirect, "https://a/ü", "absolute http(s) URL");
+}
+
+#[test]
+fn names_of_sites_are_optional_and_unique() {
+    let named = |first: &str, second: &str| {
+        let text = VALID.replacen("[[site]]", &format!("[[site]]\nname = {first:?}"), 1);
+        let (start, end) = text.rsplit_once("[[site]]").unwrap();
+        check(&format!("{start}[[site]]\nname = {second:?}{end}"))
+    };
+    assert_eq!(named("shop", "shop-http"), []);
+    assert!(named("shop", "shop")[0].message.contains("duplicate name"));
 }
 
 #[test]

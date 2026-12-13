@@ -4,17 +4,18 @@ use serde_json::Value;
 
 const DOCUMENT: &str = include_str!("../../../admin/src/openapi.json");
 
-/// Fails unless the document describes this answer. Unknown paths and methods are not
-/// part of it.
+/// Fails unless the document describes this answer, or the path or method is unknown.
 pub fn assert_described(method: &str, path: &str, status: u16, body: &str) {
-    if matches!(status, 404 | 405) && !path.starts_with("/config/versions/") {
-        return;
-    }
     let document: Value = serde_json::from_str(DOCUMENT).unwrap();
     let path = path.split('?').next().unwrap();
     let paths = document["paths"].as_object().unwrap();
-    let (_, operations) = paths.iter().find(|(known, _)| fits(known, path)).unwrap();
-    let answer = &operations[method.to_lowercase()]["responses"][status.to_string()];
+    let operations = paths.iter().find(|(known, _)| fits(known, path));
+    let operation = operations.and_then(|(_, o)| o.get(method.to_lowercase()));
+    let Some(operation) = operation else {
+        assert!(matches!(status, 404 | 405), "{method} {path}: {status}");
+        return;
+    };
+    let answer = &operation["responses"][status.to_string()];
     let answer = resolve(&document, answer);
     assert!(answer.is_object(), "{method} {path}: {status}");
     let (kind, content) = answer["content"]
@@ -32,7 +33,7 @@ pub fn assert_described(method: &str, path: &str, status: u16, body: &str) {
 fn fits(known: &str, path: &str) -> bool {
     let (known, path) = (known.split('/'), path.split('/'));
     known.clone().count() == path.clone().count()
-        && known.zip(path).all(|(a, b)| a == b || a == "{id}")
+        && known.zip(path).all(|(a, b)| a == b || a.starts_with('{'))
 }
 
 fn resolve<'a>(document: &'a Value, value: &'a Value) -> &'a Value {

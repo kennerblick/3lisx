@@ -293,3 +293,22 @@ fingerprint on the same machine.
 | `actix-web` | Mature. Brings its own HTTP implementation, so there would be two. |
 
 **Decision.** `axum`, only in the management process. The core does not use it.
+
+## ADR-0018: Names of sites
+
+**Context.** Programs and the GUI should change one site without sending the whole
+configuration, so they must be able to address it. Host names are not suitable: the same
+host often has one site for HTTP and one for HTTPS.
+
+| Option | Assessment |
+| --- | --- |
+| Optional `name` | Every existing configuration stays valid. Sites without a name can only be changed in the file. |
+| Required `name` | Uniform. Makes every existing configuration invalid and needs schema version 2. |
+| Position in the file | No change of the schema. Any other edit shifts the positions, so the wrong site could be changed. |
+
+**Decision.** Sites may have a unique `name`, schema version 1 stays. The API changes the
+text of the file with `toml_edit`, as planned in ADR-0006, and then activates the whole
+configuration like any other.
+
+**Consequence.** Older versions of 3lisx refuse a configuration with names of sites. A name
+is given in the file or with `PUT /config`, the API for single sites cannot rename.

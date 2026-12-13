@@ -46,7 +46,7 @@ Both processes come from the same executable.
 | HTTP server, proxy, routing, backends | `crates/proxy` | forwarding, WebSocket, failover, static files, redirects and metrics exist |
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Control socket, client side | `crates/control` | exists |
-| Management API, users, audit log | `crates/admin` | status, configuration and tokens exist |
+| Management API, users, audit log | `crates/admin` | status, configuration, sites and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | M4 |
 | Security checks | `crates/scan` | M5 |
 | Importers | `crates/import` | M6 |
@@ -90,7 +90,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -385,7 +385,7 @@ the implementation, and every answer in the tests of the management process with
 address = "127.0.0.1:9443"
 ```
 
-Status, configuration, versions, the audit log and access with tokens exist, the rest of
+Status, configuration, versions, sites, the audit log and access with tokens exist, the rest of
 this section is planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
@@ -412,8 +412,10 @@ this section is planned.
 | `PUT /config` | Check and activate; needs `If-Match` with the base version | operator |
 | `GET /config/versions`, `GET /config/versions/{id}` | History | read-only |
 | `POST /config/versions/{id}/activate` | Roll back | operator |
-| `GET /sites`, `GET /upstreams`, `GET /certificates` | Configuration with live state | read-only |
-| `PUT /sites/{name}`, `DELETE /sites/{name}`, same for upstreams | Edit one object; creates a new configuration version | operator |
+| `GET /sites`, `GET /sites/{name}` | Sites of the active configuration | read-only |
+| `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | operator |
+| `GET /upstreams`, `GET /certificates` | Configuration with live state | read-only |
+| `PUT /upstreams/{name}`, `DELETE /upstreams/{name}` | Edit one upstream | operator |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
 | `POST /scans`, `GET /scans/{id}` | Security check | operator |
@@ -427,8 +429,9 @@ this section is planned.
   carry a role and an expiry date.
 - Breaking changes lead to `/api/v2`. Additions do not.
 
-Addressing single sites needs a `name` field that schema version 1 does not have
-yet. It will be added with the API in M3.
+Only sites with a `name` can be addressed, see
+[ADR-0018](DECISIONS.md#adr-0018-names-of-sites). An edit changes only what differs in the
+text of the file. Comments stay, except those of a removed value, route or site.
 
 ## Observability
 

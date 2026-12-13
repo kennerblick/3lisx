@@ -3,7 +3,7 @@
 //!
 //! `server` accepts connections, `caller` finds out who asks, `api` answers,
 //! `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
-//! `database` contains `tokens` and the `audit` log.
+//! `edit` changes single sites, `database` contains `tokens` and the `audit` log.
 
 mod api;
 mod audit;
@@ -12,6 +12,7 @@ mod certificate;
 mod config_file;
 mod core;
 mod database;
+mod edit;
 mod openapi;
 mod problem;
 mod server;

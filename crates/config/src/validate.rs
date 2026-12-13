@@ -40,17 +40,22 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     let listeners = names(
         &mut report,
         "listener",
-        config.listeners.iter().map(|l| &l.name),
+        config.listeners.iter().map(|l| Some(&l.name)),
     );
     let certificates = names(
         &mut report,
         "certificate",
-        config.certificates.iter().map(|c| &c.name),
+        config.certificates.iter().map(|c| Some(&c.name)),
     );
     let upstreams = names(
         &mut report,
         "upstream",
-        config.upstreams.iter().map(|u| &u.name),
+        config.upstreams.iter().map(|u| Some(&u.name)),
+    );
+    names(
+        &mut report,
+        "site",
+        config.sites.iter().map(|s| s.name.as_ref()),
     );
 
     check_listeners(&mut report, &config.listeners);
@@ -86,13 +91,15 @@ pub fn validate(config: &Config) -> Vec<Problem> {
 fn names<'a>(
     report: &mut Report,
     kind: &str,
-    items: impl Iterator<Item = &'a String>,
+    items: impl Iterator<Item = Option<&'a String>>,
 ) -> Names<'a> {
     let mut seen = HashMap::new();
     for (i, name) in items.enumerate() {
+        let Some(name) = name else { continue };
         let at = format!("{kind}[{i}].name");
         let valid = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
-        if name.is_empty() || !name.bytes().all(valid) {
+        // Programs would remove "." and ".." from the address of a site.
+        if name.trim_matches('.').is_empty() || !name.bytes().all(valid) {
             report.error(
                 &at,
                 format!("invalid name {name:?}, use letters, digits, '-', '_' and '.'"),
