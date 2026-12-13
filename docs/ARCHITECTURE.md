@@ -90,7 +90,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits) |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -268,6 +268,7 @@ Useful alarms: `elisx_backend_up == 0`, and less than 14 days left of a certific
 | Connections, all listeners together | 10,000; further clients wait |
 | Connections per client | 200, configurable; further ones are closed at once |
 | Requests per client and site | Off, configurable; further ones get status 429 |
+| Request body that is forwarded | 100 MiB, configurable for each site; larger ones get status 413 |
 | Request header | 64 KiB, 100 fields, 30 seconds |
 | Requests at a time per HTTP/2 connection | 100 |
 | TLS handshake | 10 seconds |
@@ -308,8 +309,20 @@ Do not set this limit for a site that is only reached through another proxy, bec
 its visitors would share it. Neither limit helps against an attack from many addresses.
 
 The other values are fixed for now and defined in
-[`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed and have no size
-limit.
+[`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed.
+
+A larger upload needs an entry in its site
+([ADR-0022](DECISIONS.md#adr-0022-limit-for-the-size-of-bodies)):
+
+```toml
+[[site]]
+hosts = ["cloud.example.com"]
+max_body_mib = 2000
+```
+
+A request that announces a larger body never reaches a backend. Without an announced size,
+the connection to the backend ends as soon as the limit is exceeded, so that it does not
+take the part for the whole. Responses and WebSocket messages have no limit.
 
 Users, roles, API tokens and the audit log are not configuration. They live in
 the management database.

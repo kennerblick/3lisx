@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use elisx_tls::{client_config, system_roots};
-use http_body_util::Empty;
+use http_body_util::{Empty, Limited};
 use hyper::body::{Body, Bytes, Incoming};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
@@ -15,7 +15,7 @@ use crate::{activity::ActiveBody, limits::Limits};
 const IDLE_CONNECTION: Duration = Duration::from_secs(30);
 
 type Connector = HttpsConnector<HttpConnector>;
-pub type RequestClient = legacy::Client<Connector, SharedBody<ActiveBody<Incoming>>>;
+pub type RequestClient = legacy::Client<Connector, SharedBody<ActiveBody<Limited<Incoming>>>>;
 pub type CheckClient = legacy::Client<Connector, Empty<Bytes>>;
 
 /// Connections to backends, shared by all upstreams.

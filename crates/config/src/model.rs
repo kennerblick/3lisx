@@ -182,8 +182,19 @@ pub struct Site {
     pub certificate: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<RequestLimit>,
+    /// The largest body of a request that is forwarded, 100 without an entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_body_mib: Option<u32>,
     #[serde(default, rename = "route")]
     pub routes: Vec<Route>,
+}
+
+impl Site {
+    const DEFAULT_MAX_BODY_MIB: u32 = 100;
+
+    pub fn max_body_bytes(&self) -> u64 {
+        u64::from(self.max_body_mib.unwrap_or(Self::DEFAULT_MAX_BODY_MIB)) << 20
+    }
 }
 
 /// For every client on its own. Addresses of the same IPv6 network (/64) count as

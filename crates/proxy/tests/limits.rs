@@ -222,3 +222,37 @@ async fn one_client_cannot_send_requests_without_end() {
         assert_eq!(status(&request(&proxy, greedy).await), "200");
     }
 }
+
+#[tokio::test]
+async fn large_bodies_are_refused() {
+    const MIB: usize = 1 << 20;
+    const CHUNKED: &str = "Transfer-Encoding: chunked";
+    let backend = Backend::start().await;
+    let by_default = plain_config(backend.address);
+    let small = by_default.replace("[[site]]", "[[site]]\nmax_body_mib = 1");
+    let mut proxy = Proxy::start(&small, Limits::default());
+    let upload = async |proxy: &Proxy, header: &str, body: &str| {
+        let head = "POST / HTTP/1.1\r\nHost: example.com\r\nConnection: close";
+        proxy
+            .exchange(&format!("{head}\r\n{header}\r\n\r\n{body}"))
+            .await
+    };
+    let content_length = |length: usize| format!("Content-Length: {length}");
+    let allowed = "x".repeat(MIB);
+
+    let response = upload(&proxy, &content_length(MIB), &allowed).await;
+    assert!(response.contains("body: 1048576 bytes"), "{response}");
+    let chunk = format!("{MIB:x}\r\n{allowed}\r\n");
+    let response = upload(&proxy, CHUNKED, &format!("{chunk}0\r\n\r\n")).await;
+    assert!(response.contains("body: 1048576 bytes"), "{response}");
+    let response = upload(&proxy, CHUNKED, &format!("{chunk}1\r\nx\r\n")).await;
+    assert_eq!(status(&response), "413");
+
+    let before = backend.requests();
+    let response = upload(&proxy, &content_length(MIB + 1), "").await;
+    assert_eq!(status(&response), "413");
+    proxy.activate(&by_default).unwrap();
+    let response = upload(&proxy, &content_length(100 * MIB + 1), "").await;
+    assert_eq!(status(&response), "413");
+    assert_eq!(backend.requests(), before);
+}

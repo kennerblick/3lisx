@@ -3,8 +3,9 @@ mod check;
 mod client;
 mod servers;
 
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{error::Error, iter, sync::Arc, time::Duration};
 
+use http_body_util::{LengthLimitError, Limited};
 use hyper::{
     Request, Response, StatusCode, Uri, Version,
     body::Incoming,
@@ -76,7 +77,7 @@ impl Upstream {
     /// have had an effect.
     pub async fn forward(
         &self,
-        request: Request<Incoming>,
+        request: Request<Limited<Incoming>>,
         activity: Arc<Activity>,
     ) -> Result<Response<Incoming>, Refusal> {
         let (mut head, body) = request.into_parts();
@@ -139,6 +140,10 @@ fn prepare_for_client(
 }
 
 fn refusal(error: &legacy::Error) -> Refusal {
+    let mut causes = iter::successors(error.source(), |cause| (*cause).source());
+    if causes.any(|cause| cause.is::<LengthLimitError>()) {
+        return Refusal::body_too_large();
+    }
     let request_is_broken = error
         .source()
         .and_then(|cause| cause.downcast_ref::<hyper::Error>())

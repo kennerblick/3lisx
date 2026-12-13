@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0021 on 2026-12-13.
+and 0014 to 0022 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -28,6 +28,7 @@ not rewritten; a new one replaces them.
 | [0019](#adr-0019-how-the-gui-is-built-and-delivered) | GUI with React and TypeScript, part of the executable | Accepted |
 | [0020](#adr-0020-passwords-and-sessions) | Argon2id, sessions in the management database | Accepted |
 | [0021](#adr-0021-limit-for-requests) | Requests per client, configured for each site, off by default | Accepted |
+| [0022](#adr-0022-limit-for-the-size-of-bodies) | Bodies of requests up to 100 MiB, configurable for each site | Accepted |
 
 ## ADR-0001: Rust
 
@@ -380,3 +381,20 @@ Further requests get status 429. The counters are only kept in memory.
 **Consequence.** Sites without an entry have no such limit. Earlier builds refuse a
 configuration that contains one. Activating a configuration resets the counters, which
 allows each client one more burst.
+
+## ADR-0022: Limit for the size of bodies
+
+**Context.** 3lisx passes bodies on without storing them, so their size does not matter for
+itself. A backend without its own limit can run out of memory or disk space.
+
+| Option | Assessment |
+| --- | --- |
+| 100 MiB, configurable for each site | Protects without an entry and is enough for most forms and uploads. Sites with larger uploads need an entry. |
+| 1 MiB, like NGINX | Protects more. Already fails with a photo, which is a common cause of errors. |
+| No limit without an entry | Nothing stops working. Nobody is protected who does not know the setting. |
+
+**Decision.** A site forwards bodies of up to 100 MiB. `max_body_mib` changes that, there
+is no value for "unlimited". Larger requests get status 413.
+
+**Consequence.** Sites that already receive larger uploads need the entry when they update.
+Earlier builds refuse a configuration that contains it.

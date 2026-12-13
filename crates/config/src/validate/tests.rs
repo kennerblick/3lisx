@@ -47,6 +47,7 @@ fn single_mistakes() {
     let redirect = "https://{host}{uri}";
 
     let site = "[[site]]";
+    error(site, "[[site]]\nmax_body_mib = 0", "at least 1");
     error(site, "[[site]]\nname = \"a b\"", "invalid name");
     error(site, "[[site]]\nname = \"..\"", "invalid name");
     error("version = 1", "version = 2", "unsupported schema version");

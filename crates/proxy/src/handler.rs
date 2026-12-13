@@ -4,10 +4,10 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use http_body_util::{Either, Full};
+use http_body_util::{Either, Full, Limited};
 use hyper::{
     Method, Request, Response, StatusCode,
-    body::{Bytes, Incoming},
+    body::{Body as _, Bytes, Incoming},
     header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER, TRANSFER_ENCODING},
     upgrade,
 };
@@ -59,6 +59,13 @@ impl Refusal {
 
     pub fn bad_request(reason: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, reason)
+    }
+
+    pub fn body_too_large() -> Self {
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "body is larger than max_body_mib allows",
+        )
     }
 
     fn misdirected(reason: &str) -> Self {
@@ -144,6 +151,9 @@ async fn respond(
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
+            if request.body().size_hint().lower() > site.max_body {
+                return Err(Refusal::body_too_large());
+            }
             let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
             let host = header_value(authority.as_str())?;
             prepare_for_backend(
@@ -155,6 +165,9 @@ async fn respond(
             if client.is_some() {
                 websocket::announce(request.headers_mut());
             }
+            // Not every client announces the size.
+            let max_body = usize::try_from(site.max_body).unwrap_or(usize::MAX);
+            let request = request.map(|body| Limited::new(body, max_body));
             let mut response = upstream.forward(request, activity.clone()).await?;
             if response.status() == StatusCode::SWITCHING_PROTOCOLS
                 && let Some(client) = client
