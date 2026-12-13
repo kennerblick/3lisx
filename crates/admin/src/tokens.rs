@@ -20,7 +20,7 @@ pub enum Role {
 }
 
 impl Role {
-    const ALL: [Self; 3] = [Self::ReadOnly, Self::Operator, Self::Administrator];
+    pub(crate) const ALL: [Self; 3] = [Self::ReadOnly, Self::Operator, Self::Administrator];
 
     fn name(self) -> &'static str {
         match self {

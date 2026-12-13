@@ -4,7 +4,7 @@ use axum::{
     Router,
     extract::{
         DefaultBodyLimit, Path, Query, State,
-        rejection::{QueryRejection, StringRejection},
+        rejection::{PathRejection, QueryRejection, StringRejection},
     },
     http::{
         HeaderMap, HeaderValue, Request, StatusCode,
@@ -12,7 +12,7 @@ use axum::{
     },
     middleware::map_response,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{MethodRouter, get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ use crate::{
     config_file::{Change, ConfigFile},
     core,
     database::Database,
+    openapi,
     problem::Problem,
     tokens::Role,
 };
@@ -35,6 +36,7 @@ const TOML: &str = "application/toml";
 
 type Answer = Result<Response, Problem>;
 type Body = Result<String, StringRejection>;
+type Version = Result<Path<String>, PathRejection>;
 type Options<T> = Result<Query<T>, QueryRejection>;
 
 #[derive(Clone)]
@@ -43,16 +45,26 @@ pub struct App {
     pub file: Arc<ConfigFile>,
 }
 
-/// Each handler names the role it needs.
+/// Each handler names the role it needs. Described in `openapi.json`.
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 8] {
+    [
+        ("/openapi.json", get(description)),
+        ("/status", get(status)),
+        ("/config", get(config).put(activate)),
+        ("/config/check", post(check)),
+        ("/config/versions", get(versions)),
+        ("/config/versions/{id}", get(version)),
+        ("/config/versions/{id}/activate", post(activate_version)),
+        ("/audit", get(audit)),
+    ]
+}
+
 pub fn routes(app: App) -> Router {
-    let api = Router::new()
-        .route("/status", get(status))
-        .route("/config", get(config).put(activate))
-        .route("/config/check", post(check))
-        .route("/config/versions", get(versions))
-        .route("/config/versions/{id}", get(version))
-        .route("/config/versions/{id}/activate", post(activate_version))
-        .route("/audit", get(audit));
+    let api = endpoints()
+        .into_iter()
+        .fold(Router::new(), |api, (path, handlers)| {
+            api.route(path, handlers)
+        });
     Router::new()
         .nest("/api/v1", api)
         .fallback(async || Problem::new(StatusCode::NOT_FOUND, "unknown path"))
@@ -62,6 +74,11 @@ pub fn routes(app: App) -> Router {
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .layer(map_response(forbid_storing))
         .with_state(app)
+}
+
+async fn description(caller: Caller) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    Ok(([(CONTENT_TYPE, JSON)], openapi::DOCUMENT).into_response())
 }
 
 async fn status(caller: Caller) -> Answer {
@@ -85,9 +102,9 @@ async fn versions(caller: Caller) -> Answer {
     Ok(answer(JSON, core::get("/versions").await?))
 }
 
-async fn version(caller: Caller, Path(id): Path<String>) -> Answer {
+async fn version(caller: Caller, id: Version) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    Ok(answer(TOML, kept(&id).await?))
+    Ok(answer(TOML, kept(id).await?))
 }
 
 async fn activate(
@@ -105,12 +122,12 @@ async fn activate(
 async fn activate_version(
     State(app): State<App>,
     caller: Caller,
-    Path(id): Path<String>,
+    id: Version,
     headers: HeaderMap,
     options: Options<Comment>,
 ) -> Answer {
     caller.needs(Role::Operator)?;
-    let text = kept(&id).await?.into_body();
+    let text = kept(id).await?.into_body();
     change(app, caller, &headers, options, text).await
 }
 
@@ -183,7 +200,8 @@ fn describe(entry: &Entry) -> Value {
 }
 
 /// A version from the history. The beginning of its hash is enough.
-async fn kept(id: &str) -> Result<axum::http::Response<String>, Problem> {
+async fn kept(id: Version) -> Result<axum::http::Response<String>, Problem> {
+    let id = id.map(|Path(id)| id).unwrap_or_default();
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(Problem::new(StatusCode::NOT_FOUND, "no such version"));
     }

@@ -25,26 +25,28 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: OpenAPI document
+## Next task: management process in a container
 
-**Goal.** Other people can write programs for the API without reading its source.
+**Goal.** The API can be used where 3lisx runs in a container.
 
-**Modules.** `crates/admin`, `docs`.
+**Modules.** `packaging`, `docs`.
 
 **Implementation.**
 
-1. An OpenAPI document with all paths, roles, answers and errors that exist.
-2. `GET /api/v1/openapi.json` returns it.
-3. `docs/API.md` explains the first steps with examples.
+1. A second container from the same image runs `3lisx admin`. Both share the directory of
+   the control socket and the one of the configuration, nothing else.
+2. Only the management container may write the configuration.
+3. `docs/INSTALLATION.md` explains it.
 
-**Tests.** The document is valid, and contains exactly the paths that the API answers.
+**Tests.** Change and return to a version with the API, between two containers without
+capabilities and with a read-only file system.
 
 **Finished when** these tests pass in CI.
 
 After that, M3 still needs editing of single sites, which changes the configuration schema,
-the management process in a container, and the rest of the command line.
+and the rest of the command line.
 
 ## Documents that follow with their feature
 
-`QUICKSTART.md`, `CONFIGURATION.md`, `API.md`, `MIGRATION.md`,
+`QUICKSTART.md`, `CONFIGURATION.md`, `MIGRATION.md`,
 `SUPPORT.md` and `CHANGELOG.md` are written when there is something to describe.

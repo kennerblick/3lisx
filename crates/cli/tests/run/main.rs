@@ -7,6 +7,7 @@ mod admin;
 mod common;
 mod control;
 mod history;
+mod openapi;
 
 use std::{path::Path, process::Command};
 
