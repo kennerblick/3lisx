@@ -524,6 +524,7 @@ version = "0.0.0"
 dependencies = [
  "elisx-config",
  "glob",
+ "regex",
  "saphyr-parser",
  "serde",
  "toml",

@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0028 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0029 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -35,6 +35,7 @@ not rewritten; a new one replaces them.
 | [0026](#adr-0026-import-from-nginx) | A command that only reads and reports, doubtful sites are commented out | Accepted |
 | [0027](#adr-0027-import-from-traefik) | From files of Traefik and Compose, without access to Docker | Accepted |
 | [0028](#adr-0028-import-from-caddy) | From the Caddyfile, not from JSON | Accepted |
+| [0029](#adr-0029-import-from-apache) | Files named `.htaccess` are found, but not translated | Accepted |
 
 ## ADR-0001: Rust
 
@@ -547,3 +548,27 @@ the environment come from the environment of the command; one that is missing en
 
 **Consequence.** Who only has JSON cannot import it. If Caddy changes the order of its
 directives, the import has to follow.
+
+## ADR-0029: Import from Apache
+
+**Context.** Apache spreads settings over its main configuration and files named `.htaccess`
+in the directories of websites. These often contain passwords and redirects.
+
+| Option | Assessment |
+| --- | --- |
+| Ignore `.htaccess` | Simple, but protected directories could become open. |
+| Find `.htaccess`, but do not translate it | Safe and honest. Many websites need work by hand. |
+| Translate `.htaccess` | Convenient. Much work and many mistakes, above all with rules of `mod_rewrite`. |
+
+**Decision.** `3lisx import apache <httpd.conf>` reads the main configuration with everything
+that it includes and follows the rules of [ADR-0026](#adr-0026-import-from-nginx). It also
+looks at the names of all files in the directories of the websites. A site is commented out if
+it contains a `.htaccess` that Apache would read, a file that Apache would run, such as
+`index.php`, or a file or directory that Apache protects.
+
+The crate `regex` evaluates conditions and patterns of Apache. It needs linear time for every
+pattern. Patterns that it does not understand count as if they fit everything.
+
+**Consequence.** The import has to run on the server or where the directories of the websites
+are. If it cannot read one, the site is commented out, too. Most websites with PHP need another
+solution, because 3lisx does not run programs.

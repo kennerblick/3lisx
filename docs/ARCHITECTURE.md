@@ -49,7 +49,7 @@ Both processes come from the same executable.
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history, password and second factor exist |
 | Security checks | `crates/scan` | exists |
-| Importers | `crates/import` | NGINX, Traefik and Caddy, see [`MIGRATION.md`](MIGRATION.md) |
+| Importers | `crates/import` | NGINX, Traefik, Caddy and Apache, see [`MIGRATION.md`](MIGRATION.md) |
 
 A crate is created together with its first working code, not in advance.
 Dependencies point one way: everything may use `config`, `config` uses none of

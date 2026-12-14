@@ -64,6 +64,16 @@ impl Notes {
         });
     }
 
+    /// For settings that often appear many times in a row. One note is enough for them.
+    pub fn add_for_all(&mut self, level: Level, place: &impl Place, message: &str) {
+        let is_repeated = self.0.last().is_some_and(|last| {
+            last.setting == place.setting() && last.file == *place.file() && last.message == message
+        });
+        if !is_repeated {
+            self.add(level, place, message);
+        }
+    }
+
     /// Returns the reason for the result, where the site is commented out because of it.
     pub fn doubt(&mut self, place: &impl Place, message: &str) -> String {
         self.add(Level::LeftOut, place, message);

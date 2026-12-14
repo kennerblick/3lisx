@@ -1,5 +1,5 @@
 use super::Place;
-use crate::route::literal;
+use crate::route::{complete, literal};
 
 const CODES: [&str; 8] = [
     "301",
@@ -20,13 +20,7 @@ pub fn target(place: &Place, arguments: &[String]) -> Result<String, &'static st
         _ => return Err("only a target and the code of a redirect are possible"),
     };
     let target = expand(place, target)?;
-    if target.starts_with("http://") || target.starts_with("https://") {
-        return Ok(target);
-    }
-    match target.starts_with('/') && place.has_usual_port() {
-        true => Ok(format!("{}://{{host}}{target}", place.scheme())),
-        false => Err("only a complete address is possible as the target"),
-    }
+    complete(&target, place.scheme(), place.has_usual_port())
 }
 
 /// Replaces the placeholders of Caddy by those of 3lisx.

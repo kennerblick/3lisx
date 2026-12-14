@@ -173,3 +173,54 @@ them from files.
 
 Try the result on other ports while Caddy keeps running, as described in
 [Afterwards](#afterwards).
+
+## From Apache
+
+```console
+3lisx import apache /etc/httpd/conf/httpd.conf > config.toml
+```
+
+On Debian and Ubuntu, the configuration needs the variables from `envvars`:
+
+```console
+sudo sh -c '. /etc/apache2/envvars && 3lisx import apache /etc/apache2/apache2.conf' > config.toml
+```
+
+The command reads the file with everything that it includes. Apache does not have to be
+installed, but run the import where the websites are: it also looks at the names of the files
+in their directories, not at their content.
+
+The notes and the reasons for [sites that are commented out](#sites-that-are-commented-out)
+are the same as for NGINX. If the same setting appears many times in a row, only the first one
+has a note. A site is also commented out if its directory contains
+
+- a `.htaccess` that Apache would read. Move its settings to the main configuration and import
+  again, or translate them by hand.
+- programs such as `index.php`. 3lisx would show their source code.
+- files or directories that Apache protects.
+- something that the import may not read.
+
+### What is translated
+
+| Apache | 3lisx |
+| --- | --- |
+| `Listen`, `<VirtualHost>`, `ServerName`, `ServerAlias` | Listeners and hosts. Sites without a host name are left out |
+| `SSLEngine`, `SSLCertificateFile`, `SSLCertificateKeyFile` | Certificate from files |
+| `MDomain` | Automatic certificate, see [Traefik](#automatic-certificates) |
+| `DocumentRoot`, `Alias` | Directory with files. With `Alias`, it must end with the path |
+| `ProxyPass`, also in `<Location>`, `<Proxy balancer://...>` | Upstream. The path must stay the same |
+| `Redirect`, `RedirectMatch` and `RewriteRule` that redirect | Redirect with status 307 |
+| `RewriteCond` about the host, the port and HTTPS | Decided for each host during the import |
+| `Header set`, `Header unset`, `LimitRequestBody` | `headers` and `max_body_mib`, for a whole site |
+| `<IfModule>`, `<IfDefine>`, `<IfVersion>`, `Define` | Decided during the import |
+
+Left out are, among others, passwords and address rules, `<If>`, PHP, CGI, FastCGI and AJP, other
+rules of `mod_rewrite`, ModSecurity, and macros.
+
+### Differences without a note
+
+- A host that no site has gets status 421. Apache uses the first site instead.
+- Hidden files are never delivered, and links that leave the directory do not work.
+
+Try the result on other ports while Apache keeps running, as described in
+[Afterwards](#afterwards).

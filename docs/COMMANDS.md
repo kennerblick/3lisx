@@ -12,6 +12,7 @@ not run.
 | `3lisx import nginx <nginx.conf>` | Translate a configuration of NGINX and print it, change nothing. The notes about differences go to the standard error, see [Migration](MIGRATION.md) |
 | `3lisx import traefik <file> ...` | The same for all files of Traefik and Compose that belong together |
 | `3lisx import caddy <Caddyfile>` | The same for a Caddyfile with everything that it imports |
+| `3lisx import apache <httpd.conf>` | The same for a configuration of Apache. Also looks into the directories of the websites |
 | `3lisx run <config.toml>` | Check and serve. Usually started by systemd or a container |
 
 ## Running server
