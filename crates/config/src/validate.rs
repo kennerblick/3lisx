@@ -19,6 +19,7 @@ use self::{
     routes::check_routes,
     servers::check_upstream,
 };
+pub use self::{hosts::check_host, routes::check_path, servers::check_server};
 use crate::{Config, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
 
 type Names<'a> = HashMap<&'a str, usize>;

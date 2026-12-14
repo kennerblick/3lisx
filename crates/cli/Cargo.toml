@@ -17,6 +17,7 @@ elisx-admin = { path = "../admin" }
 elisx-certs = { path = "../certs" }
 elisx-config = { path = "../config" }
 elisx-control = { path = "../control" }
+elisx-import = { path = "../import" }
 elisx-proxy = { path = "../proxy" }
 elisx-tls = { path = "../tls" }
 

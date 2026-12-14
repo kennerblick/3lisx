@@ -46,7 +46,7 @@ fn check_servers(report: &mut Report, at: &str, servers: &[String]) {
 }
 
 /// Never echoes the value: it may contain credentials by mistake.
-pub(super) fn check_server(server: &str) -> Result<(), String> {
+pub fn check_server(server: &str) -> Result<(), String> {
     let uri: Uri = server
         .parse()
         .map_err(|e| format!("invalid server URL: {e}"))?;

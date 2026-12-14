@@ -3,6 +3,7 @@ mod check;
 mod client;
 mod control;
 mod history;
+mod import;
 mod run;
 mod service;
 mod signals;
@@ -13,6 +14,7 @@ const USAGE: &str = "\
 Usage:
   3lisx run <config.toml>                  check a configuration and serve it
   3lisx check [--no-files] <config.toml>   validate a configuration, change nothing
+  3lisx import nginx <nginx.conf>          translate a configuration and print it
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
   3lisx config                             print the active configuration
@@ -45,6 +47,7 @@ fn main() -> ExitCode {
         ["run", path] if !path.starts_with('-') => run::run(path),
         ["check", "--no-files", path] => check::check(path, false),
         ["check", path] if !path.starts_with('-') => check::check(path, true),
+        ["import", "nginx", path] if !path.starts_with('-') => import::from_nginx(path),
         ["status"] => client::status(),
         ["reload"] => client::reload(),
         ["config"] => client::config(),

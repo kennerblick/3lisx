@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, and 0025 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 and 0026 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -32,6 +32,7 @@ not rewritten; a new one replaces them.
 | [0023](#adr-0023-headers-in-responses) | Response headers for each site, none by default | Accepted |
 | [0024](#adr-0024-security-checks) | On request, only own sites, ordinary requests from the server | Accepted |
 | [0025](#adr-0025-second-factor) | Codes of authenticator apps, optional for each user | Accepted |
+| [0026](#adr-0026-import-from-nginx) | A command that only reads and reports, doubtful sites are commented out | Accepted |
 
 ## ADR-0001: Rust
 
@@ -471,3 +472,33 @@ password. The login tells somebody who knows the password that a code is missing
 codes block further codes for this user for 15 minutes, from all addresses, so a thief of
 the password can delay its owner. Server and phone need correct clocks. Earlier builds
 refuse the database after the update.
+
+## ADR-0026: Import from NGINX
+
+**Context.** Nobody wants to write the configuration of many sites again. 3lisx can do less
+than NGINX, so a translation is never complete, and a mistake can publish something that was
+protected.
+
+| Option | Assessment |
+| --- | --- |
+| Own reader for the files, result on the standard output | Works without NGINX and on another machine. The rules of NGINX for files, quotes and inheritance have to be implemented. |
+| Output of `nginx -T` | NGINX puts the files together. It has to be installed, and the command needs access to the private keys. |
+| Import in the GUI | Easier to use. The management process must not read files of other programs. |
+
+What happens to settings without a counterpart:
+
+| Option | Assessment |
+| --- | --- |
+| Leave out the location | Requests for it reach the next wider route. A protected `/admin` would become public through the route `/`. |
+| Comment out the whole site in that case | Nothing is published by mistake. More work for the person who imports. |
+| Refuse the import | Safe, but hardly any real configuration could be imported. |
+
+**Decision.** `3lisx import nginx <nginx.conf>` prints a configuration and changes nothing.
+Settings that are translated differently or not at all get a note with file and line. A
+location that 3lisx cannot imitate is left out. If another route would answer its requests,
+or if an unknown setting concerns the whole server, the site is commented out with the
+reason. The import knows which settings are harmless, and treats all others as important.
+
+**Consequence.** Sites with PHP, `rewrite`, conditions or protected areas are usually
+commented out. Private keys are not read, so `3lisx check` has to judge them afterwards. The
+crate `glob` finds included files.

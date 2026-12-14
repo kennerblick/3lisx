@@ -14,7 +14,7 @@ pub(super) fn check_hosts(report: &mut Report, at: &str, hosts: &[String]) {
     }
 }
 
-pub(super) fn check_host(host: &str) -> Result<(), String> {
+pub fn check_host(host: &str) -> Result<(), String> {
     let name = host.strip_prefix("*.").unwrap_or(host);
     let label_ok = |label: &str| {
         (1..=63).contains(&label.len())
