@@ -139,6 +139,10 @@ above before you continue. From another computer, forward the port:
 ssh -L 9443:127.0.0.1:9443 server.example.com
 ```
 
+Under "Change password" you can add the code of an authenticator app to your login. Store the
+recovery codes that it shows. If both are lost, an administrator of the server helps with
+`sudo -u elisx-admin 3lisx user remove-second-factor kim`.
+
 The GUI shows the state and the configuration. With the role `operator`, sites can be
 created, changed and removed, and earlier versions restored. Every change is shown as a
 comparison before it becomes active.

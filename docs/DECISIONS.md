@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0024 on 2026-12-13.
+0014 to 0024 on 2026-12-13, and 0025 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -31,6 +31,7 @@ not rewritten; a new one replaces them.
 | [0022](#adr-0022-limit-for-the-size-of-bodies) | Bodies of requests up to 100 MiB, configurable for each site | Accepted |
 | [0023](#adr-0023-headers-in-responses) | Response headers for each site, none by default | Accepted |
 | [0024](#adr-0024-security-checks) | On request, only own sites, ordinary requests from the server | Accepted |
+| [0025](#adr-0025-second-factor) | Codes of authenticator apps, optional for each user | Accepted |
 
 ## ADR-0001: Rust
 
@@ -439,3 +440,34 @@ allowed, and there are no attack attempts. The result is shown and not stored.
 **Consequence.** The management process now opens connections to the network. Installations
 that forbid this to it can still use everything else. Sites without a name in the
 configuration cannot be checked, and wildcards are not asked for.
+
+## ADR-0025: Second factor
+
+**Context.** A stolen password gives access to the management until somebody notices.
+
+| Option | Assessment |
+| --- | --- |
+| Codes of authenticator apps (TOTP, RFC 6238) | Work everywhere and without another service. A false login page can ask for them, and the server must be able to read the shared secret. |
+| Passkeys (WebAuthn) | False login pages get nothing. Need a domain name, but the management usually runs on `127.0.0.1`. Can be added later. |
+| Codes by mail or text message | Need another service. Both can be redirected. |
+
+Whether it is required:
+
+| Option | Assessment |
+| --- | --- |
+| Each user decides | Nobody is locked out by an update. An administrator cannot enforce it. |
+| Required for everybody | Protects everybody. The first login becomes harder, and a lost phone needs help at once. |
+
+**Decision.** Users can add an authenticator app. SHA-1, six digits and 30 seconds, because
+many apps ignore other values; SHA-1 is not weak in this use. HMAC comes from `aws-lc-rs`,
+and only the step from its result to six digits is own code, tested with the values of the
+RFC. The QR code comes from the crate `qrcodegen`, which has no dependencies. Each code
+works once. Ten recovery codes with 100 random bits replace the app, and only their hashes
+are stored. `3lisx user remove-second-factor` helps if they are lost as well. Tokens need no
+code.
+
+**Consequence.** Whoever steals the database can calculate codes, but still needs the
+password. The login tells somebody who knows the password that a code is missing. Five wrong
+codes block further codes for this user for 15 minutes, from all addresses, so a thief of
+the password can delay its owner. Server and phone need correct clocks. Earlier builds
+refuse the database after the update.

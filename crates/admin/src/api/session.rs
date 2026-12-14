@@ -16,6 +16,7 @@ use serde_json::json;
 use super::{Answer, App, Body, json_answer, text};
 use crate::{
     caller::{COOKIE_NAME, Caller, must_be_same_origin},
+    login::Proof,
     problem::Problem,
     tokens::Role,
     users::{LONGEST_PASSWORD, SHORTEST_PASSWORD},
@@ -30,6 +31,9 @@ pub struct Client(pub IpAddr);
 struct Credentials {
     name: String,
     password: String,
+    /// Of the second factor.
+    #[serde(default)]
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -47,12 +51,18 @@ pub async fn log_in(
 ) -> Answer {
     // Otherwise another website could log somebody in with a foreign account.
     must_be_same_origin(&headers)?;
-    let Credentials { name, password } = read(body)?;
-    if !app.login.check(client, &name, &password).await? {
+    let Credentials {
+        name,
+        password,
+        code,
+    } = read(body)?;
+    let proof = app.login.check_both(client, &name, &password, &code);
+    let proof = proof.await?;
+    if proof != Proof::Complete {
         // Not in the audit log: otherwise anyone could fill the disk.
-        event("login refused", client);
-        let message = "name or password is wrong";
-        return Err(Problem::new(StatusCode::UNAUTHORIZED, message));
+        let problem = proof.problem(StatusCode::UNAUTHORIZED, "name or password is wrong");
+        event("login refused", format!("{client}: {}", problem.detail));
+        return Err(problem);
     }
     let key = app.database.create_session(&name);
     let key = key.map_err(Problem::internal)?;
@@ -109,7 +119,7 @@ fn describe(caller: &Caller) -> Response {
     json_answer(&json!({ "name": account.name, "role": account.role.name() }))
 }
 
-fn session_of(caller: &Caller) -> Result<&str, Problem> {
+pub fn session_of(caller: &Caller) -> Result<&str, Problem> {
     let message = "this needs a session, not a token";
     let key = caller.session.as_deref();
     key.ok_or_else(|| Problem::new(StatusCode::BAD_REQUEST, message))
@@ -123,7 +133,7 @@ fn cookie(key: &str, end: &str) -> Result<HeaderValue, Problem> {
 }
 
 /// The message does not repeat what was sent, because it may contain a password.
-fn read<T: DeserializeOwned>(body: Body) -> Result<T, Problem> {
+pub fn read<T: DeserializeOwned>(body: Body) -> Result<T, Problem> {
     let text = text(body)?;
     serde_json::from_str(&text)
         .map_err(|_| Problem::new(StatusCode::BAD_REQUEST, "unexpected content"))

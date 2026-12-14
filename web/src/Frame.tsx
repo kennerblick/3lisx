@@ -6,6 +6,7 @@ import { History } from "./pages/History.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Password } from "./pages/Password.tsx";
 import { PastVersion } from "./pages/PastVersion.tsx";
+import { SecondFactor } from "./pages/SecondFactor.tsx";
 import { SecurityCheck } from "./pages/SecurityCheck.tsx";
 import { SiteEditor } from "./pages/SiteEditor.tsx";
 import { Sites } from "./pages/Sites.tsx";
@@ -80,6 +81,8 @@ function Page({ page, account, onLeave }: Properties & { page: string }) {
       return <PastVersion key={name} id={name ?? ""} mayChange={mayChange} />;
     case "password":
       return <Password name={account.name} onChanged={() => onLeave(texts.passwordChanged)} />;
+    case "second-factor":
+      return <SecondFactor name={account.name} />;
     default:
       return <Overview />;
   }

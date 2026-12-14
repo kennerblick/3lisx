@@ -4,7 +4,8 @@
 //! `server` accepts connections, `caller` finds out who asks, `api` answers,
 //! `gui` delivers the pages, `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
 //! `rollback` is for the command line, `edit` changes single parts, `login` checks passwords.
-//! `database` contains `users`, `sessions`, `tokens` and the `audit` log, `secret` creates keys.
+//! `database` contains `users`, `second_factor`, `sessions`, `tokens` and the `audit` log,
+//! `secret` creates keys, `one_time_code` calculates codes of authenticator apps.
 
 mod api;
 mod audit;
@@ -16,9 +17,11 @@ mod database;
 mod edit;
 mod gui;
 mod login;
+mod one_time_code;
 mod openapi;
 mod problem;
 mod rollback;
+mod second_factor;
 mod secret;
 mod server;
 mod sessions;

@@ -40,7 +40,7 @@ access and the backends.
 | | Cache poisoning | No caching until M7; then only explicitly cacheable responses, with the full host and path in the key |
 | On the network path | Downgrade or recording for later decryption | TLS 1.3 and hybrid key exchange by default |
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
-| On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, origin check, strict Content Security Policy |
+| On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, optional second factor, origin check, strict Content Security Policy |
 | Operator with limited rights | Gaining more rights | Roles checked in the API, not in the GUI; audit log |
 | | Reaching internal systems with a [security check](#security-checks-for-users) | Only names of the active configuration and ports of own listeners; no contents in the result; one check at a time |
 | Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner, and one group if set up so |
@@ -61,7 +61,9 @@ that saturate the network link.
 - Runs as its own user that cannot read private keys
   ([ADR-0015](DECISIONS.md#adr-0015-rights-of-the-management-process)).
 - The GUI may only run its own script and load its own files, and no other page may embed it.
-- Multi-factor login follows after the first GUI release.
+- Users can protect their login with the code of an authenticator app
+  ([ADR-0025](DECISIONS.md#adr-0025-second-factor)). It is optional, and tokens do not need it.
+- `management.db` contains the secrets of these apps in readable form. Protect backups of it.
 
 ## TLS and post-quantum policy
 

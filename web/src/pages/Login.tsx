@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { type Account, ApiError, logIn } from "../api.ts";
 import { Failure } from "../Failure.tsx";
 import { Field } from "../Field.tsx";
+import { CodeField } from "../second-factor/CodeField.tsx";
 import { texts } from "../texts.ts";
 
 interface Properties {
@@ -12,6 +13,8 @@ interface Properties {
 export function Login({ notice, onLogin }: Properties) {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -19,8 +22,12 @@ export function Login({ notice, onLogin }: Properties) {
     event.preventDefault();
     setBusy(true);
     setFailure("");
-    logIn(name, password).then(onLogin, (error: unknown) => {
-      setFailure(explain(error));
+    logIn(name, password, code).then(onLogin, (error: unknown) => {
+      if (error instanceof ApiError && error.reason === "code-missing") {
+        setNeedsCode(true);
+      } else {
+        setFailure(explain(error));
+      }
       setBusy(false);
     });
   };
@@ -38,6 +45,7 @@ export function Login({ notice, onLogin }: Properties) {
           onValue={setPassword}
           autoComplete="current-password"
         />
+        {needsCode && <CodeField hint={texts.codeHint} value={code} onValue={setCode} />}
         {failure && <Failure text={failure} />}
         <button type="submit" disabled={busy}>
           {texts.logIn}
@@ -56,7 +64,7 @@ function explain(error: unknown): string {
   }
   switch (error.status) {
     case 401:
-      return texts.wrongCredentials;
+      return error.reason ? texts.wrongCode : texts.wrongCredentials;
     case 429:
       return texts.tooManyAttempts;
     default:

@@ -64,6 +64,9 @@ export function Password({ name, onChanged }: Properties) {
           {texts.changePassword}
         </button>
       </form>
+      <p>
+        <a href="#second-factor">{texts.secondFactor}</a>
+      </p>
     </>
   );
 }

@@ -11,7 +11,7 @@ use crate::rollback::COMMAND_LINE;
 
 /// Each step leads from one version of the schema to the next. Existing steps must
 /// never change, because databases have already been through them.
-const STEPS: [&str; 3] = [
+const STEPS: [&str; 4] = [
     "CREATE TABLE token (
          name TEXT PRIMARY KEY,
          hash BLOB NOT NULL UNIQUE,
@@ -36,6 +36,15 @@ const STEPS: [&str; 3] = [
          user TEXT NOT NULL REFERENCES user ON DELETE CASCADE,
          created INTEGER NOT NULL,
          used INTEGER NOT NULL
+     ) STRICT",
+    "CREATE TABLE second_factor (
+         user TEXT PRIMARY KEY REFERENCES user ON DELETE CASCADE,
+         secret TEXT NOT NULL,
+         used INTEGER NOT NULL
+     ) STRICT;
+     CREATE TABLE recovery_code (
+         hash BLOB PRIMARY KEY,
+         user TEXT NOT NULL REFERENCES second_factor ON DELETE CASCADE
      ) STRICT",
 ];
 

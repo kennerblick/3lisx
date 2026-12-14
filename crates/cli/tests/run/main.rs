@@ -9,6 +9,7 @@ mod control;
 mod history;
 mod login;
 mod openapi;
+mod second_factor;
 
 use std::{path::Path, process::Command};
 

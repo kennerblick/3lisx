@@ -20,6 +20,7 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"]
 axum = { version = "0.8", default-features = false, features = ["query"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
+qrcodegen = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

@@ -79,6 +79,17 @@ pub fn reset_password(name: &str) -> ExitCode {
     })
 }
 
+/// For somebody who has lost the app and the recovery codes.
+pub fn remove_second_factor(name: &str) -> ExitCode {
+    with_database(|database| {
+        if !database.remove_second_factor(name)? {
+            return Err(format!("no user {name:?} with a second factor"));
+        }
+        let action = format!("remove second factor {name}");
+        database.record(COMMAND_LINE, &action, true, "")
+    })
+}
+
 pub fn delete_user(name: &str) -> ExitCode {
     with_database(|database| {
         if !database.delete_user(name)? {

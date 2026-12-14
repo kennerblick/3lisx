@@ -1,5 +1,6 @@
 mod active;
 mod parts;
+mod second_factor;
 mod session;
 mod sites;
 
@@ -59,7 +60,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 17] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 19] {
     [
         ("/openapi.json", get(description)),
         (
@@ -69,6 +70,13 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 17] {
                 .delete(session::log_out),
         ),
         ("/session/password", put(session::change_password)),
+        (
+            "/session/second-factor",
+            get(second_factor::show)
+                .post(second_factor::propose)
+                .put(second_factor::add),
+        ),
+        ("/session/second-factor/remove", post(second_factor::remove)),
         ("/status", get(status)),
         ("/config", get(config).put(activate)),
         ("/config/check", post(check)),

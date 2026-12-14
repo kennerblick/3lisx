@@ -10,8 +10,8 @@ when its criterion is met by automated tests and its documentation exists.
 | **M2 Operation** (done) | Host and path routing, static files, WebSocket, load balancing, health checks, atomic activation with rollback, ACME with ARI, metrics, systemd unit, container image | A site runs with automatic certificates and changes configuration under load without failed requests |
 | **M3 Management API** (done) | Control socket, REST API, OpenAPI, roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
 | **M4 GUI** (done) | Login of users, dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
-| **M5 Security tools** (current) | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
-| **M6 Migration** | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
+| **M5 Security tools** (done) | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
+| **M6 Migration** (current) | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
 | **M7 Performance** | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
 | **M8 Release 1.0** | Packages, signed images, software bill of materials, upgrade and restore tests, independent security review | Review findings are resolved |
 
@@ -25,12 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: multi-factor login
+## Next task: import from NGINX
 
-**Goal.** A stolen password alone does not give access to the management.
+**Goal.** An NGINX configuration becomes a configuration of 3lisx, and nothing is dropped
+silently.
 
-**Open decisions.** Which second factors are supported, whether they are required, and how a
-user gets back in after losing one.
+**Open decisions.** Where the import runs, how it reads the files, and what happens to
+settings that 3lisx does not support.
 
 ## Documents that follow with their feature
 

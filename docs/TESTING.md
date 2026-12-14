@@ -61,6 +61,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Audit log and history in the API | Entries after known actions, return to an older version | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |
 | Login | Sessions and their end, requests from other websites, guessing, changed passwords | now |
+| Second factor | Codes of RFC 6238, used and recovery codes, guessing from many addresses, removal | now |
 | Security check | Every finding, names that are left out, roles, entry in the audit log | now |
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
@@ -71,7 +72,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
-| GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, end of a session, small screens, strict policy; in Chromium and Firefox | now |
+| GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
 | Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
 
 Performance numbers are only published with the method and raw data.

@@ -101,6 +101,94 @@
         }
       }
     },
+    "/session/second-factor": {
+      "get": {
+        "operationId": "getSecondFactor",
+        "summary": "Whether the own login needs a code",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "The state of the second factor.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SecondFactor" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      },
+      "post": {
+        "operationId": "proposeSecondFactor",
+        "summary": "Propose a secret for an authenticator app",
+        "description": "Changes nothing yet.",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "A new random secret.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Proposal" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      },
+      "put": {
+        "operationId": "addSecondFactor",
+        "summary": "Ask for a code at every login from now on",
+        "description": "Ends all other sessions of the user.",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/NewSecondFactor" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logins need a code now. The recovery codes are not shown again.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecoveryCodes" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": {
+            "description": "There already is a second factor.",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "429": { "$ref": "#/components/responses/TooManyAttempts" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      }
+    },
+    "/session/second-factor/remove": {
+      "post": {
+        "operationId": "removeSecondFactor",
+        "summary": "Let the password be enough again",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/SecondFactorRemoval" } }
+          }
+        },
+        "responses": {
+          "204": { "description": "Logins do not need a code." },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "429": { "$ref": "#/components/responses/TooManyAttempts" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      }
+    },
     "/status": {
       "get": {
         "operationId": "getStatus",
@@ -556,7 +644,7 @@
         }
       },
       "TooManyAttempts": {
-        "description": "Five wrong passwords from this address within 15 minutes. Retry-After names the pause in seconds.",
+        "description": "Five failed attempts from this address, or five wrong codes for this user, within 15 minutes. Retry-After names the pause in seconds.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "Activated": {
@@ -570,11 +658,11 @@
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "Unauthorized": {
-        "description": "The token or session is missing, unknown or has expired, or the password is wrong.",
+        "description": "The token or session is missing, unknown or has expired, or the password or the code is wrong or missing, see the reason.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "Forbidden": {
-        "description": "The role does not allow this, the request comes from another website, or the current password is wrong.",
+        "description": "The role does not allow this, the request comes from another website, or the current password or the code is wrong, see the reason.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "NoVersion": {
@@ -636,7 +724,57 @@
         "required": ["name", "password"],
         "properties": {
           "name": { "type": "string" },
-          "password": { "type": "string", "format": "password" }
+          "password": { "type": "string", "format": "password" },
+          "code": { "type": "string", "description": "From the app or a recovery code, only with a second factor." }
+        }
+      },
+      "SecondFactor": {
+        "type": "object",
+        "required": ["active", "recovery_codes"],
+        "properties": {
+          "active": { "type": "boolean" },
+          "recovery_codes": { "type": "integer", "description": "How many are left." }
+        }
+      },
+      "Proposal": {
+        "type": "object",
+        "required": ["secret", "uri", "qr_code"],
+        "properties": {
+          "secret": { "type": "string", "description": "160 bits in Base32." },
+          "uri": { "type": "string", "description": "The same for apps." },
+          "qr_code": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Picture of the uri for the camera of a phone: rows from top to bottom, 1 for dark and 0 for light. Needs a light margin of four squares."
+          }
+        }
+      },
+      "NewSecondFactor": {
+        "type": "object",
+        "required": ["password", "secret", "code"],
+        "properties": {
+          "password": { "type": "string", "format": "password" },
+          "secret": { "type": "string", "description": "As proposed." },
+          "code": { "type": "string", "description": "From the app, proves that it knows the secret." }
+        }
+      },
+      "SecondFactorRemoval": {
+        "type": "object",
+        "required": ["password", "code"],
+        "properties": {
+          "password": { "type": "string", "format": "password" },
+          "code": { "type": "string", "description": "From the app or a recovery code." }
+        }
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "required": ["recovery_codes"],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Each one works once instead of a code from the app."
+          }
         }
       },
       "NewPassword": {
@@ -872,6 +1010,7 @@
           "title": { "type": "string" },
           "status": { "type": "integer" },
           "detail": { "type": "string" },
+          "reason": { "type": "string", "enum": ["code-missing", "wrong-code"], "description": "Only where the status is not enough." },
           "problems": {
             "type": "array",
             "description": "Mistakes in a refused configuration.",
