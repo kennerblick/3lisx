@@ -58,6 +58,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "import_haproxy"
+path = "fuzz_targets/import_haproxy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "import_nginx"
 path = "fuzz_targets/import_nginx.rs"
 test = false

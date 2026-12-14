@@ -3,16 +3,20 @@
 //! Whatever is not translated exactly appears in the notes. Where leaving something out
 //! would open what was closed, the whole site is commented out in the result (ADR-0026).
 //!
-//! `apache`, `caddy`, `nginx` and `traefik` read and translate. `arrange` decides which routes a host
-//! can get, `group` turns hosts into sites, `output` writes the result, and `note` explains it.
+//! `apache`, `caddy`, `haproxy`, `nginx` and `traefik` read and translate. `arrange` decides
+//! which routes a host can get, `group` turns hosts into sites, `output` writes the result,
+//! and `note` explains it.
 
 pub mod apache;
 mod arrange;
 pub mod caddy;
 mod certificate;
 mod directive;
+mod disk;
+mod expression;
 mod files;
 mod group;
+pub mod haproxy;
 pub mod nginx;
 mod note;
 mod output;

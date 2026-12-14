@@ -2,8 +2,8 @@ use std::path::Path;
 
 use elisx_config::{Config, Route, Severity, parse, validate};
 
-use super::{convert, disk::Disk, import_text};
-use crate::Import;
+use super::{convert, import_text};
+use crate::{Import, disk::Disk};
 
 /// What exists in the tests.
 const FILES: [&str; 11] = [

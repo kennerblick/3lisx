@@ -90,6 +90,9 @@ pub fn difference(path: &Path) -> Option<String> {
         Path::Prefix(path) if !path.ends_with('/') => Some(format!(
             "only whole parts of a path count, so not for \"{path}x\""
         )),
+        Path::Prefix(path) if path != "/" => {
+            Some(format!("also counts for {:?}", path.trim_end_matches('/')))
+        }
         Path::Prefix(_) | Path::Below(_) => None,
     }
 }

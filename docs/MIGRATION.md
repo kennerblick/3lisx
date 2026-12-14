@@ -224,3 +224,66 @@ rules of `mod_rewrite`, ModSecurity, and macros.
 
 Try the result on other ports while Apache keeps running, as described in
 [Afterwards](#afterwards).
+
+## From HAProxy
+
+```console
+3lisx import haproxy /etc/haproxy/haproxy.cfg > config.toml
+```
+
+If HAProxy gets several files with `-f`, name all of them in the same order. HAProxy does not
+have to be installed. The command also reads lists and maps that conditions use, and looks at
+the names of certificate files, not at their content.
+
+The notes and the reasons for [sites that are commented out](#sites-that-are-commented-out)
+are the same as for NGINX. Sections with `mode tcp` are only reported: 3lisx does not forward
+TCP, so they still need HAProxy.
+
+### Conditions
+
+The import follows the requests for each host through all rules in the order of HAProxy. It
+understands conditions for
+
+- the host, such as `hdr(host)`, `hdr_dom(host)`, `hdr_end(host)` and `ssl_fc_sni`,
+- the path, such as `path`, `path_beg` and simple expressions with `path_reg`,
+- HTTPS and the port, with `ssl_fc` and `dst_port`,
+
+also with `acl`, `!`, `or` and `unless`. Everything else counts as unknown, for example
+addresses, methods, cookies and counters. If 3lisx would then answer requests that such a rule
+could have refused or sent elsewhere, the site is commented out.
+
+The names of the sites come from these conditions, too. A frontend without any host name is
+left out.
+
+### What is translated
+
+| HAProxy | 3lisx |
+| --- | --- |
+| `bind`, also with `ssl` | Listeners |
+| `crt`, `crt-list`, `crt-base` | Certificate from files. The chain and the key can be in the same file |
+| `use_backend`, `default_backend`, also with a map of hosts | Routes |
+| `server`, `default-server` | Upstream. Servers with `backup` are left out |
+| `option httpchk`, `http-check` | Check of the servers |
+| `redirect`, `http-request redirect` | Redirect with status 307 |
+| `http-response set-header`, `http-response del-header` | `headers`, for a whole site |
+| `defaults`, also with names and `from` | Counts for the sections that use them |
+
+Left out are, among others, `deny`, passwords, changes of the path, the PROXY protocol, Lua,
+`server-template` and certificates of visitors. If a directory contains several certificates,
+the name of the file must say for which host it is, for example `example.com.pem` or
+`_.example.com.pem` for `*.example.com`.
+
+Conditions of the form `.if` are not possible. Remove them from a copy of the file first.
+
+### Certificates from Certbot
+
+If HAProxy sends requests for `/.well-known/acme-challenge/` to a program such as Certbot, 3lisx
+does the same, and the program can still renew the certificates. 3lisx can also
+[obtain them itself](#automatic-certificates) if you replace the files by `acme = true`.
+
+### Differences without a note
+
+- A host that no site has gets status 421. HAProxy uses `default_backend` instead.
+
+Try the result on other ports while HAProxy keeps running, as described in
+[Afterwards](#afterwards).

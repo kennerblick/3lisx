@@ -5,7 +5,7 @@ use std::{collections::HashSet, path::PathBuf};
 
 use super::{
     Context, Place, files, headers,
-    pattern::{Pattern, Rule, below},
+    pattern::Pattern,
     proxy::{self, Pass},
     rewrite::{self, Effect},
     server::Server,
@@ -15,6 +15,7 @@ use crate::{
     Level::{Differs, LeftOut, NotNeeded},
     arrange::{Answer, Candidates, Settings, arrange},
     directive::Directive,
+    expression::{Rule, below},
     note::Notes,
     route::{ALWAYS_TEMPORARY, Action, Path, literal},
 };

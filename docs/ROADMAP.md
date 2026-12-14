@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: import from HAProxy
+## Next task: importers with real configurations
 
-**Goal.** A configuration of HAProxy becomes a configuration of 3lisx, with the same rules as
-for [NGINX, Traefik, Caddy and Apache](MIGRATION.md).
+**Goal.** The [importers](MIGRATION.md) have translated configurations from real servers, and
+nothing disappeared without a note. So far, they only know examples and generated ones.
 
-**Open decisions.** How much of its language for conditions is translated, and what happens
-with TCP, which 3lisx does not forward.
+**Open decisions.** Where the configurations come from. They can contain names, addresses and
+passwords, so they must not become part of the repository.
 
 ## Documents that follow with their feature
 

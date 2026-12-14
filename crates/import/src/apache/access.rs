@@ -104,10 +104,7 @@ fn old(lines: &[Directive]) -> Option<(Access, &Directive)> {
 #[cfg(test)]
 mod tests {
     use super::{Access, of};
-    use crate::{
-        apache::{disk::Disk, reader::Reader},
-        note::Notes,
-    };
+    use crate::{apache::reader::Reader, disk::Disk, note::Notes};
 
     #[test]
     fn only_everybody_is_everybody() {
