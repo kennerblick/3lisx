@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0027 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0028 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -34,6 +34,7 @@ not rewritten; a new one replaces them.
 | [0025](#adr-0025-second-factor) | Codes of authenticator apps, optional for each user | Accepted |
 | [0026](#adr-0026-import-from-nginx) | A command that only reads and reports, doubtful sites are commented out | Accepted |
 | [0027](#adr-0027-import-from-traefik) | From files of Traefik and Compose, without access to Docker | Accepted |
+| [0028](#adr-0028-import-from-caddy) | From the Caddyfile, not from JSON | Accepted |
 
 ## ADR-0001: Rust
 
@@ -526,3 +527,23 @@ result. This now applies to NGINX, too.
 
 **Consequence.** Names of containers as backends only work if 3lisx runs in the same Docker
 network. Kubernetes and other sources of Traefik are not supported.
+
+## ADR-0028: Import from Caddy
+
+**Context.** People write a Caddyfile, but Caddy itself works with JSON, into which it can
+translate every Caddyfile.
+
+| Option | Assessment |
+| --- | --- |
+| Read the Caddyfile | Works without Caddy, and notes name file and line. The order of the directives and all abbreviations have to be rebuilt. |
+| Read JSON | Everything is already in order. Needs Caddy with all its plugins for the translation, and the notes cannot name a line that a person has written. |
+| Read both | Twice the work for few users who only have JSON. |
+
+**Decision.** `3lisx import caddy <Caddyfile>` reads the Caddyfile with everything that it
+imports and follows the rules of [ADR-0026](#adr-0026-import-from-nginx). Caddy turns on HTTPS
+by itself, so the result contains automatic certificates and the redirects from HTTP. As with
+Traefik, a person has to agree to the terms of the certificate authority first. Variables of
+the environment come from the environment of the command; one that is missing ends the import.
+
+**Consequence.** Who only has JSON cannot import it. If Caddy changes the order of its
+directives, the import has to follow.

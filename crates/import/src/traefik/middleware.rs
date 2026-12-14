@@ -1,22 +1,14 @@
-use std::collections::BTreeMap;
-
 use elisx_config::RequestLimit;
 
 use super::{Context, Refusal, entry::redirect_to, known::refuse_unknown, regex, tree::Node};
 use crate::{
     Level::{Differs, NotNeeded},
-    route::{ALWAYS_TEMPORARY, is_only_from_backends},
+    arrange::Settings,
+    route::{ALWAYS_TEMPORARY, backend_header, is_only_from_backends},
+    units::seconds,
 };
 
 const DEEPEST_CHAIN: usize = 16;
-
-/// What 3lisx can only do for a whole site.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Settings {
-    pub headers: BTreeMap<String, String>,
-    pub limit: Option<RequestLimit>,
-    pub max_body_mib: Option<u32>,
-}
 
 /// Where a request arrives.
 pub struct Visit<'a> {
@@ -161,7 +153,7 @@ fn headers<'a>(
     if let Some(requests) = node.get("customRequestHeaders") {
         for (name, header) in requests.entries() {
             header.use_it();
-            let message = request_header(name).map_err(|message| (header, message.into()))?;
+            let message = backend_header(name).map_err(|message| (header, message.into()))?;
             context.notes.add(Differs, header, message);
         }
     }
@@ -188,7 +180,7 @@ fn headers<'a>(
     ];
     for (name, value) in found {
         if let Some(value) = value {
-            set(&mut settings.headers, name, value);
+            settings.set_header(name, value);
         }
     }
     let (subdomains, preload) = (is_on("stsIncludeSubdomains"), is_on("stsPreload"));
@@ -201,7 +193,7 @@ fn headers<'a>(
             ""
         };
         value += if preload { "; preload" } else { "" };
-        set(&mut settings.headers, "Strict-Transport-Security", &value);
+        settings.set_header("Strict-Transport-Security", &value);
     }
     if let Some(responses) = node.get("customResponseHeaders") {
         for (name, header) in responses.entries() {
@@ -213,32 +205,10 @@ fn headers<'a>(
                 continue;
             }
             let value = header.text().unwrap_or_default().trim();
-            set(&mut settings.headers, name, value);
+            settings.set_header(name, value);
         }
     }
     Ok(())
-}
-
-/// What happens to a header that the backend should get, or why this is not possible.
-fn request_header(name: &str) -> Result<&'static str, &'static str> {
-    match name.to_ascii_lowercase().as_str() {
-        "x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" => {
-            Ok("3lisx sets this header itself, from the connection of the visitor")
-        }
-        "forwarded" | "x-forwarded-port" | "x-forwarded-prefix" | "x-real-ip" => {
-            Ok("the backend does not get this header")
-        }
-        _ => Err(
-            "the backend would not get this header from 3lisx, but could get a forged one from \
-             visitors",
-        ),
-    }
-}
-
-/// Upper and lower case are the same in names of headers. The last middleware wins.
-fn set(headers: &mut BTreeMap<String, String>, name: &str, value: &str) {
-    headers.retain(|known, _| !known.eq_ignore_ascii_case(name));
-    headers.insert(name.into(), value.into());
 }
 
 fn limit_body<'a>(
@@ -293,34 +263,6 @@ fn limit_requests<'a>(
         burst: whole(burst),
     });
     Ok(())
-}
-
-/// `90`, `90s` or `1m30s`.
-pub fn seconds(text: &str) -> Option<f64> {
-    if let Ok(number) = text.parse::<u32>() {
-        return Some(number.into());
-    }
-    let mut rest = text;
-    let mut sum = 0.0;
-    while !rest.is_empty() {
-        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.')?;
-        let number = rest[..end].parse::<f64>().ok()?;
-        rest = &rest[end..];
-        let end = rest.find(|c: char| !c.is_alphabetic());
-        let (unit, after) = rest.split_at(end.unwrap_or(rest.len()));
-        rest = after;
-        sum += number
-            * match unit {
-                "ns" => 1e-9,
-                "us" | "µs" => 1e-6,
-                "ms" => 1e-3,
-                "s" => 1.0,
-                "m" => 60.0,
-                "h" => 3600.0,
-                _ => return None,
-            };
-    }
-    (!text.is_empty()).then_some(sum)
 }
 
 fn redirect_to_scheme<'a>(node: &'a Node, visit: &Visit) -> Result<Option<String>, Refusal<'a>> {

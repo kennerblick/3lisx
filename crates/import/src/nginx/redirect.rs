@@ -1,4 +1,4 @@
-use super::parser::Directive;
+use crate::{directive::Directive, route::literal};
 
 const REDIRECTS: [&str; 5] = ["301", "302", "303", "307", "308"];
 
@@ -98,13 +98,5 @@ impl Origin {
             };
         }
         Ok(result + literal(rest)?)
-    }
-}
-
-/// Braces mean something else in 3lisx.
-fn literal(text: &str) -> Result<&str, &'static str> {
-    match text.contains(['{', '}']) {
-        true => Err("braces are not possible in the target"),
-        false => Ok(text),
     }
 }

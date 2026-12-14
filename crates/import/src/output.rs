@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     iter::once,
-    net::SocketAddr,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     slice::from_ref,
 };
 
@@ -196,25 +196,34 @@ pub fn upstream_for(
     name
 }
 
-/// The name of the certificate with these files. It is added if it does not exist yet.
-pub fn certificate_for(
-    known: &mut Vec<Certificate>,
-    name: &str,
-    chain: Option<String>,
-    key: Option<String>,
-) -> String {
-    let is_same = |c: &&Certificate| !c.acme && c.chain == chain && c.key == key;
-    if let Some(known) = known.iter().find(is_same) {
-        return known.name.clone();
+/// One listener for each address, unless another one has the same port on all addresses.
+/// An address speaks HTTPS as soon as one of its sites needs it.
+pub fn listeners(
+    sockets: impl Iterator<Item = (SocketAddr, bool)>,
+) -> BTreeMap<SocketAddr, Listener> {
+    let mut protocols = BTreeMap::new();
+    for (address, https) in sockets {
+        *protocols.entry(address).or_insert(false) |= https;
     }
-    let name = new_name(name, known.iter().map(|c| c.name.as_str()));
-    known.push(Certificate {
-        name: name.clone(),
-        chain,
-        key,
-        acme: false,
-    });
-    name
+    let mut listeners = BTreeMap::<SocketAddr, Listener>::new();
+    for (&address, &https) in &protocols {
+        // NGINX and Caddy allow both at the same time, 3lisx does not.
+        let everywhere = everywhere(&address);
+        if address != everywhere && protocols.contains_key(&everywhere) {
+            continue;
+        }
+        let used = listeners.values().map(|l| l.name.as_str());
+        let listener = new_listener(address, https, used);
+        listeners.insert(address, listener);
+    }
+    listeners
+}
+
+fn everywhere(address: &SocketAddr) -> SocketAddr {
+    match address {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, address.port()).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, address.port()).into(),
+    }
 }
 
 pub fn new_listener<'a>(

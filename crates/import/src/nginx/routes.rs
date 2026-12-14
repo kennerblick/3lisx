@@ -5,12 +5,12 @@ use elisx_config::Route;
 use super::{
     Context,
     location::{self, Location, Matcher},
-    parser::Directive,
     redirect::Origin,
     scope::{Place, Scope},
 };
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
+    directive::Directive,
     route::{Action, contains, difference, is_same},
 };
 

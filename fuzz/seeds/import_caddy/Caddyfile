@@ -1,0 +1,61 @@
+{
+	http_port 8080
+	email me@a.example
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+(proxy) {
+	reverse_proxy {args[0]} {
+		header_up Host {host}
+		health_uri /up
+		{block}
+	}
+}
+
+&(closed) {
+	basic_auth {
+		me hash
+	}
+}
+
+a.example, http://b.example:8081 {
+	tls /a.pem /a.key
+	header {
+		X-Frame-Options DENY
+		-Server
+	}
+	encode gzip
+	redir /old /new permanent
+	import proxy app:{$PORT:3000} {
+		lb_policy first
+	}
+	handle_path /files/* {
+		root * /srv/files
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+*.c.example {
+	@one host one.c.example
+	handle @one {
+		reverse_proxy /api* https://one
+		request_body {
+			max_size 10MB
+		}
+	}
+	@two {
+		host two.c.example
+		path /x /y/*
+		not remote_ip 192.0.2.0/24
+	}
+	route @two {
+		invoke closed
+		respond "`no`" 403
+	}
+	handle {
+		abort
+	}
+}

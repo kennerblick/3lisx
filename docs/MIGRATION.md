@@ -121,3 +121,55 @@ certificates over port 80, even if Traefik used DNS.
 Try the result on other ports while Traefik keeps running, as described in
 [Afterwards](#afterwards). Names of containers only work as backends if 3lisx runs in the same
 Docker network. Otherwise replace them by addresses.
+
+## From Caddy
+
+```console
+3lisx import caddy /etc/caddy/Caddyfile > config.toml
+```
+
+The command reads the Caddyfile with everything that it imports. Caddy does not have to be
+installed. A configuration in JSON cannot be imported.
+
+If the Caddyfile contains variables such as `{$DOMAIN}`, start the command with the same
+variables as Caddy. One that is missing and has no default ends the import. Their values
+become part of the result.
+
+The notes and the reasons for [sites that are commented out](#sites-that-are-commented-out)
+are the same as for NGINX. Unknown directives, for example those of plugins, count as a
+protection that 3lisx does not have.
+
+### What is translated
+
+| Caddy | 3lisx |
+| --- | --- |
+| Addresses, `bind`, `http_port`, `https_port`, `default_bind` | Listeners and hosts. Sites without a host name are left out, except for hosts in their matchers |
+| HTTPS that Caddy turns on by itself | Automatic certificate and a redirect from HTTP |
+| `tls` with two files | Certificate from files |
+| `handle`, `handle_path`, `route`, `invoke`, matchers with `host` and `path` | Routes, in the order in which Caddy uses the directives |
+| `reverse_proxy` with fixed addresses, `health_uri` | Upstream. The path must stay the same |
+| `root` and `file_server` | Directory with files. With `handle_path`, it must end with the path that is removed |
+| `redir` | Redirect with status 307 |
+| `header`, `header_down`, `request_body` | `headers` and `max_body_mib`, for a whole site |
+
+Left out are, among others, passwords, `forward_auth`, `respond`, changed paths, PHP, and
+certificates that Caddy issues itself, for example for `localhost`.
+
+`try_files {path} /index.html` is translated without its last part, which single-page
+applications need: addresses that are no files lead to status 404. A note says so.
+
+### Automatic certificates
+
+They need your agreement in the result, as described for
+[Traefik](#automatic-certificates). Certificates for wildcards need DNS, so 3lisx can only use
+them from files.
+
+### Differences without a note
+
+- Caddy ignores upper and lower case in the paths of matchers, 3lisx does not.
+- `/app/` also stands for `/app`.
+- Hidden files are never delivered, and links that leave the directory do not work.
+- A host that no site has gets status 421. Caddy answers with an empty page.
+
+Try the result on other ports while Caddy keeps running, as described in
+[Afterwards](#afterwards).

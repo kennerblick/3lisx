@@ -16,6 +16,7 @@ Usage:
   3lisx check [--no-files] <config.toml>   validate a configuration, change nothing
   3lisx import nginx <nginx.conf>          translate a configuration and print it
   3lisx import traefik <file> ...          the same for files of Traefik and Compose
+  3lisx import caddy <Caddyfile>           the same for a configuration of Caddy
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
   3lisx config                             print the active configuration
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
         ["run", path] if !path.starts_with('-') => run::run(path),
         ["check", "--no-files", path] => check::check(path, false),
         ["check", path] if !path.starts_with('-') => check::check(path, true),
+        ["import", "caddy", path] if !path.starts_with('-') => import::from_caddy(path),
         ["import", "nginx", path] if !path.starts_with('-') => import::from_nginx(path),
         ["import", "traefik", ref paths @ ..]
             if !paths.is_empty() && !paths.iter().any(|path| path.starts_with('-')) =>

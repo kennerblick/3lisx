@@ -3,14 +3,21 @@
 //! Whatever is not translated exactly appears in the notes. Where leaving something out
 //! would open what was closed, the whole site is commented out in the result (ADR-0026).
 //!
-//! `nginx` and `traefik` read and translate. `output` writes the result, `note` explains it,
-//! and `route` describes what is possible.
+//! `caddy`, `nginx` and `traefik` read and translate. `arrange` decides which routes a host
+//! can get, `group` turns hosts into sites, `output` writes the result, and `note` explains it.
 
+mod arrange;
+pub mod caddy;
+mod certificate;
+mod directive;
+mod files;
+mod group;
 pub mod nginx;
 mod note;
 mod output;
 mod route;
 pub mod traefik;
+mod units;
 
 pub use note::{Level, Note};
 

@@ -1,8 +1,12 @@
 use std::{fs::File, path::Path, process::ExitCode};
 
-use elisx_import::{Import, nginx, traefik};
+use elisx_import::{Import, caddy, nginx, traefik};
 
 use crate::check::examine;
+
+pub fn from_caddy(path: &str) -> ExitCode {
+    translate(&[path], |paths| caddy::import(paths[0]))
+}
 
 pub fn from_nginx(path: &str) -> ExitCode {
     translate(&[path], |paths| nginx::import(paths[0]))

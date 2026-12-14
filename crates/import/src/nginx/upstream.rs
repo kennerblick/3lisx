@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use elisx_config::{Upstream, check_server};
 
-use super::parser::Directive;
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
+    directive::Directive,
     note::Notes,
     output::{upstream_for, with_port},
 };

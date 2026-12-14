@@ -2,13 +2,14 @@ use super::{
     Context, Refusal, Source, certificate,
     entry::EntryPoint,
     known::refuse_unknown,
-    middleware::{self, Settings, Visit},
+    middleware::{self, Visit},
     rule::{self, Case, Hosts},
     service,
     tree::{Node, Value},
 };
 use crate::{
     Level::{LeftOut, NotNeeded},
+    arrange::Settings,
     route::Action,
 };
 

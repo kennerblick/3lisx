@@ -1,12 +1,11 @@
 use elisx_config::{Check, check_server};
 
-use super::{
-    Context, Refusal, known::refuse_unknown, middleware::seconds, router::Router, tree::Node,
-};
+use super::{Context, Refusal, known::refuse_unknown, router::Router, tree::Node};
 use crate::{
     Level::Differs,
     note::Notes,
     output::{upstream_for, with_port},
+    units::seconds,
 };
 
 const LONGEST_INTERVAL: f64 = 3600.0;

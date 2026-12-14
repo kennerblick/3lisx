@@ -1,17 +1,9 @@
 use std::{fs, path::Path};
 
-use glob::{MatchOptions, glob_with};
-
-use super::parser::{Directive, parse};
+use super::parser::parse;
+use crate::{directive::Directive, files::matching};
 
 const DEEPEST_INCLUDE: usize = 16;
-
-/// As in a shell, `*` does not mean hidden files.
-const PATTERNS: MatchOptions = MatchOptions {
-    case_sensitive: true,
-    require_literal_separator: true,
-    require_literal_leading_dot: true,
-};
 
 /// Reads a file with everything that it includes. `directory` is the one of the main file.
 pub fn read(path: &Path, directory: &Path) -> Result<Vec<Directive>, String> {
@@ -55,11 +47,8 @@ fn included(include: &Directive, directory: &Path, depth: usize) -> Result<Vec<D
     if !name.contains(['*', '?', '[']) {
         return read_file(&path, directory, depth + 1);
     }
-    let pattern = path.to_string_lossy();
-    let files = glob_with(&pattern, PATTERNS).map_err(|e| format!("{pattern}: {e}"))?;
     let mut result = Vec::new();
-    for file in files {
-        let file = file.map_err(|e| format!("cannot read {e}"))?;
+    for file in matching(&path)? {
         result.extend(read_file(&file, directory, depth + 1)?);
     }
     Ok(result)

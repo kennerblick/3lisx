@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 
 use elisx_config::RequestLimit;
 
-use super::{Context, known, parser::Directive};
+use super::{Context, known};
 use crate::{
     Level::{Differs, LeftOut},
+    directive::Directive,
     route::is_only_from_backends,
 };
 

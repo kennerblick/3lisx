@@ -1,15 +1,15 @@
 use std::{
     collections::BTreeMap,
-    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{Ipv4Addr, SocketAddr},
 };
 
 use elisx_config::{Listener, Protocol};
 
-use super::parser::Directive;
 use crate::{
     Level::{Differs, LeftOut},
+    directive::Directive,
     note::Notes,
-    output::new_listener,
+    output::listeners,
 };
 
 /// All addresses of the configuration.
@@ -19,22 +19,8 @@ pub struct Listeners(BTreeMap<SocketAddr, Listener>);
 impl Listeners {
     /// An address speaks HTTPS as soon as one server says so.
     pub fn collect<'a>(servers: impl Iterator<Item = &'a Directive>) -> Self {
-        let mut protocols = BTreeMap::new();
-        for (address, https) in servers.flat_map(sockets).filter_map(|(_, s)| s.ok()) {
-            *protocols.entry(address).or_insert(false) |= https;
-        }
-        let mut listeners = BTreeMap::<SocketAddr, Listener>::new();
-        for (&address, &https) in &protocols {
-            // NGINX allows both at the same time, 3lisx does not.
-            let everywhere = everywhere(&address);
-            if address != everywhere && protocols.contains_key(&everywhere) {
-                continue;
-            }
-            let used = listeners.values().map(|l| l.name.as_str());
-            let listener = new_listener(address, https, used);
-            listeners.insert(address, listener);
-        }
-        Self(listeners)
+        let sockets = servers.flat_map(sockets);
+        Self(listeners(sockets.filter_map(|(_, socket)| socket.ok())))
     }
 
     /// Those of one server.
@@ -100,13 +86,6 @@ fn socket(listen: &Directive, https: bool) -> Socket {
     let address = address.filter(|address| address.port() > 0);
     let address = address.ok_or("only a port with or without an IP address is possible")?;
     Ok((address, https || listen.has("ssl")))
-}
-
-fn everywhere(address: &SocketAddr) -> SocketAddr {
-    match address {
-        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, address.port()).into(),
-        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, address.port()).into(),
-    }
 }
 
 fn explain(notes: &mut Notes, listen: &Directive, listener: &Listener) {

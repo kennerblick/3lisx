@@ -1,6 +1,6 @@
 use elisx_config::{check_host, check_path};
 
-use crate::output::covers;
+use crate::{output::covers, route::Path};
 
 const DEEPEST: usize = 32;
 
@@ -22,13 +22,6 @@ pub enum Hosts {
     One(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Path {
-    Exact(String),
-    /// Traefik compares it as text, so `/a` also stands for `/ab`.
-    Prefix(String),
-}
-
 impl Case {
     /// For a rule that is not understood. Every request could fit.
     pub fn unknown() -> Self {
@@ -43,26 +36,6 @@ impl Case {
         match &self.hosts {
             Hosts::All => true,
             Hosts::One(own) => own == host || covers(own, host),
-        }
-    }
-}
-
-impl Path {
-    fn everything() -> Self {
-        Self::Prefix("/".into())
-    }
-
-    pub fn text(&self) -> &str {
-        match self {
-            Self::Exact(path) | Self::Prefix(path) => path,
-        }
-    }
-
-    /// Whether every request for `other` fits here, too.
-    pub fn contains(&self, other: &Self) -> bool {
-        match self {
-            Self::Exact(_) => self == other,
-            Self::Prefix(path) => other.text().starts_with(path),
         }
     }
 }
