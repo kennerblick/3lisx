@@ -25,10 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [authority, config, headers, import_nginx, import_traefik, route_path]
+        target: [authority, config, headers, import_caddy, import_nginx, import_traefik, route_path]
         include:
           - target: config
             seeds: examples
+          - target: import_caddy
+            seeds: fuzz/seeds/import_caddy
           - target: import_nginx
             seeds: fuzz/seeds/import_nginx
           - target: import_traefik

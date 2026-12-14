@@ -8,6 +8,7 @@ mod common;
 mod control;
 mod history;
 mod import;
+mod import_caddy;
 mod import_traefik;
 mod login;
 mod openapi;

@@ -1,57 +1,8 @@
 use std::sync::Arc;
 
-use crate::note::Place;
+use crate::directive::Directive;
 
 const DEEPEST_BLOCK: usize = 32;
-
-/// `name arguments;` or `name arguments { block }`.
-#[derive(Debug, Clone)]
-pub struct Directive {
-    pub name: String,
-    pub arguments: Vec<String>,
-    pub block: Option<Vec<Directive>>,
-    pub file: Arc<str>,
-    pub line: usize,
-}
-
-impl Place for Directive {
-    fn file(&self) -> &Arc<str> {
-        &self.file
-    }
-
-    fn line(&self) -> usize {
-        self.line
-    }
-
-    fn setting(&self) -> &str {
-        &self.name
-    }
-}
-
-impl Directive {
-    /// The argument with this number, or an empty text.
-    pub fn argument(&self, number: usize) -> &str {
-        self.arguments.get(number).map_or("", String::as_str)
-    }
-
-    /// What follows `name=` in one of the arguments.
-    pub fn option(&self, name: &str) -> Option<&str> {
-        let mut arguments = self.arguments.iter();
-        arguments.find_map(|argument| argument.strip_prefix(name)?.strip_prefix('='))
-    }
-
-    pub fn has(&self, argument: &str) -> bool {
-        self.arguments.iter().any(|known| known == argument)
-    }
-
-    pub fn children(&self) -> &[Self] {
-        self.block.as_deref().unwrap_or_default()
-    }
-
-    pub fn named<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a Self> + Clone {
-        self.children().iter().filter(move |d| d.name == name)
-    }
-}
 
 /// Splits one file as NGINX does. Files that it includes are not read.
 pub fn parse(file: &str, text: &str) -> Result<Vec<Directive>, String> {

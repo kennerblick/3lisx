@@ -1,15 +1,8 @@
 use super::{Context, Refusal, known::refuse_unknown, tree::Node};
-use crate::{Level::Differs, output::certificate_for};
-
-/// What Traefik uses unless another authority is named.
-const USUAL_AUTHORITY: &str = "https://acme-v02.api.letsencrypt.org/directory";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    /// The name of a certificate from files.
-    Files(String),
-    Automatic,
-}
+use crate::{
+    Level::Differs,
+    certificate::{Source, TERMS, USUAL_AUTHORITY, certificate_for, choose_authority},
+};
 
 /// Makes sure that nobody needs a certificate to visit what this router serves.
 pub fn check_options<'a>(
@@ -86,15 +79,8 @@ fn automatic<'a>(
     }
     let authority = acme.get("caServer").and_then(Node::text);
     let authority = authority.unwrap_or(USUAL_AUTHORITY);
-    let chosen = context.authority.get_or_insert_with(|| authority.into());
-    if chosen != authority {
-        let message = "3lisx only uses one certificate authority, and another site has a \
-                       different one";
-        return Err((place, message.into()));
-    }
-    let message = "3lisx obtains the certificate after you have agreed to the terms of the \
-                   authority in the result";
-    context.notes.add(Differs, acme, message);
+    choose_authority(&mut context.authority, authority).map_err(|e| (place, e.into()))?;
+    context.notes.add(Differs, acme, TERMS);
     Ok(Source::Automatic)
 }
 

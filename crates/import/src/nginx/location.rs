@@ -2,12 +2,12 @@ use elisx_config::check_path;
 
 use super::{
     Context,
-    parser::Directive,
     redirect::{Origin, Reply},
     scope::{Place, Scope, is_fixed_path},
 };
 use crate::{
     Level::Differs,
+    directive::Directive,
     route::{ALWAYS_TEMPORARY, Action},
 };
 

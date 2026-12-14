@@ -2,13 +2,13 @@ use elisx_config::{Listener, Protocol, Site, check_host};
 
 use super::{
     Context,
-    parser::Directive,
     redirect::{Origin, Reply},
     routes::{self, all_locations},
     scope::{Place, Scope},
 };
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
+    directive::Directive,
     output::{ImportedSite, new_name},
     route::{ALWAYS_TEMPORARY, Action},
 };

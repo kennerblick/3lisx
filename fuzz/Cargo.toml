@@ -44,6 +44,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "import_caddy"
+path = "fuzz_targets/import_caddy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "import_nginx"
 path = "fuzz_targets/import_nginx.rs"
 test = false

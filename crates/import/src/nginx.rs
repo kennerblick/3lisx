@@ -23,14 +23,15 @@ use std::{
 
 use elisx_config::Certificate;
 use listen::Listeners;
-use parser::Directive;
 use scope::{Place, Scope};
 use upstream::Upstreams;
 
 use crate::{
     Import, Level,
+    certificate::certificate_for,
+    directive::Directive,
     note::Notes,
-    output::{ImportedSite, Parts, certificate_for},
+    output::{ImportedSite, Parts},
 };
 
 /// Reads `nginx.conf` and everything that it includes. NGINX does not have to be installed.

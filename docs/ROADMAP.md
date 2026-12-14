@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: import from Caddy
+## Next task: import from Apache
 
-**Goal.** A Caddy configuration becomes a configuration of 3lisx, with the same rules as
-for [NGINX and Traefik](MIGRATION.md).
+**Goal.** A configuration of the Apache HTTP Server becomes a configuration of 3lisx, with the
+same rules as for [NGINX, Traefik and Caddy](MIGRATION.md).
 
-**Open decisions.** Which format is read. People write a Caddyfile, but Caddy itself works
-with JSON, into which it can translate every Caddyfile.
+**Open decisions.** Whether `.htaccess` files are read as well. They are spread over the
+directories of the websites and can protect parts of them.
 
 ## Documents that follow with their feature
 
