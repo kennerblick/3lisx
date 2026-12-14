@@ -48,7 +48,7 @@ Both processes come from the same executable.
 | Control socket, client side | `crates/control` | exists |
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history and password exist |
-| Security checks | `crates/scan` | M5 |
+| Security checks | `crates/scan` | exists |
 | Importers | `crates/import` | M6 |
 
 A crate is created together with its first working code, not in advance.
@@ -484,7 +484,7 @@ exist, the rest of this section is planned.
 | `GET /listeners`, `GET /upstreams`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
-| `POST /scans`, `GET /scans/{id}` | Security check | operator |
+| `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site | operator |
 | `/users`, `/tokens`, `/audit` | Accounts and audit log | administrator |
 
 - Errors follow RFC 9457 (Problem Details) and include the list of problems with

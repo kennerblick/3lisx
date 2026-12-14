@@ -35,9 +35,14 @@ function Card({ site, mayChange }: { site: Site; mayChange: boolean }) {
       <div className="title">
         <h2>{site.hosts.join(", ")}</h2>
         {mayChange && site.name && (
-          <a href={`#site/${site.name}`} aria-label={`${texts.change}: ${site.name}`}>
-            {texts.change}
-          </a>
+          <nav aria-label={site.name} className="buttons">
+            <a href={`#check/${site.name}`} aria-label={`${texts.securityCheck}: ${site.name}`}>
+              {texts.securityCheck}
+            </a>
+            <a href={`#site/${site.name}`} aria-label={`${texts.change}: ${site.name}`}>
+              {texts.change}
+            </a>
+          </nav>
         )}
       </div>
       <p className="hint">

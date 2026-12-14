@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-and 0014 to 0023 on 2026-12-13.
+and 0014 to 0024 on 2026-12-13.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -30,6 +30,7 @@ not rewritten; a new one replaces them.
 | [0021](#adr-0021-limit-for-requests) | Requests per client, configured for each site, off by default | Accepted |
 | [0022](#adr-0022-limit-for-the-size-of-bodies) | Bodies of requests up to 100 MiB, configurable for each site | Accepted |
 | [0023](#adr-0023-headers-in-responses) | Response headers for each site, none by default | Accepted |
+| [0024](#adr-0024-security-checks) | On request, only own sites, ordinary requests from the server | Accepted |
 
 ## ADR-0001: Rust
 
@@ -418,3 +419,23 @@ headers.
 **Consequence.** Sites without an entry stay as their backend sends them. A header can only
 have one value, so several `Set-Cookie` cannot be added. Headers for single routes and for
 requests to backends are not possible. Earlier builds refuse a configuration with the table.
+
+## ADR-0024: Security checks
+
+**Context.** A valid configuration can still leave a site badly protected, and some mistakes
+are only visible in what visitors receive.
+
+| Option | Assessment |
+| --- | --- |
+| Settings and one request per name, from the management process | Needs no other service. Does not see what a firewall does to visitors. |
+| Settings only | No connections. Misses headers of backends, wrong DNS entries and broken certificates. |
+| External service | Sees the site from the internet. Learns the names of all sites and has to be trusted. |
+| Regular checks | Finds changes without a click. Sends requests that nobody asked for. |
+
+**Decision.** An operator starts a check of one site. It judges the settings and asks for the
+start page of each name on its listeners. Only names of the active configuration are
+allowed, and there are no attack attempts. The result is shown and not stored.
+
+**Consequence.** The management process now opens connections to the network. Installations
+that forbid this to it can still use everything else. Sites without a name in the
+configuration cannot be checked, and wildcards are not asked for.

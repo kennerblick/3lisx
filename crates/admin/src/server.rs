@@ -38,6 +38,7 @@ pub async fn serve(
         login: Arc::new(Login::new(database.clone())),
         database,
         file: Arc::new(ConfigFile::new(config.into())),
+        scan: Arc::default(),
     };
     let certificate = load_or_create(state)?;
     let socket = TcpListener::bind(address)

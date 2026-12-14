@@ -1,0 +1,25 @@
+[package]
+name = "elisx-scan"
+description = "Security checks of the own sites for 3lisx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+elisx-config = { path = "../config" }
+elisx-tls = { path = "../tls" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["net", "rt", "time"] }
+tokio-rustls = { version = "0.26", default-features = false }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros"] }
+
+[lints]
+workspace = true

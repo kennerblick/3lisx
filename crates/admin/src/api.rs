@@ -25,6 +25,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::sync::Mutex;
 
 use crate::{
     audit::Entry,
@@ -53,10 +54,12 @@ pub struct App {
     pub database: Arc<Database>,
     pub file: Arc<ConfigFile>,
     pub login: Arc<Login>,
+    /// Held during a security check, so that there is only one at a time.
+    pub scan: Arc<Mutex<()>>,
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 16] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 17] {
     [
         ("/openapi.json", get(description)),
         (
@@ -81,6 +84,7 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 16] {
             "/sites/{name}",
             get(sites::show).put(sites::put).delete(sites::delete),
         ),
+        ("/sites/{name}/scan", post(sites::scan)),
         ("/audit", get(audit)),
     ]
 }

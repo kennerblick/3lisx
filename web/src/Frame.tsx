@@ -6,6 +6,7 @@ import { History } from "./pages/History.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Password } from "./pages/Password.tsx";
 import { PastVersion } from "./pages/PastVersion.tsx";
+import { SecurityCheck } from "./pages/SecurityCheck.tsx";
 import { SiteEditor } from "./pages/SiteEditor.tsx";
 import { Sites } from "./pages/Sites.tsx";
 import { texts } from "./texts.ts";
@@ -69,6 +70,8 @@ function Page({ page, account, onLeave }: Properties & { page: string }) {
       return <SiteEditor />;
     case "site":
       return <SiteEditor key={name} name={name ?? ""} />;
+    case "check":
+      return <SecurityCheck key={name} name={name ?? ""} />;
     case "certificates":
       return <Certificates />;
     case "history":

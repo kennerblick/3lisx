@@ -79,6 +79,18 @@ const en = {
     redirect: "Address",
   },
 
+  securityCheck: "Security check",
+  securityCheckHint:
+    "Looks at the settings and asks once for the start page of every host name, as a visitor would. The requests come from this server, so the view from the internet can be different.",
+  startCheck: "Start check",
+  checking: "Checking …",
+  checkedHosts: "Asked for",
+  skippedHosts: "Not asked for",
+  nothingFound: "No weaknesses were found.",
+  severities: { important: "Important", recommended: "Recommended" },
+  /** The server sends English texts. */
+  weaknesses: {} as Record<string, { summary: string; advice: string }>,
+
   certificates: "Certificates",
   noCertificates: "There are no certificates.",
   needAttention: "Certificates need attention:",
@@ -195,6 +207,70 @@ const de: typeof en = {
     upstream: "Upstream",
     root: "Verzeichnis",
     redirect: "Adresse",
+  },
+
+  securityCheck: "Sicherheitsprüfung",
+  securityCheckHint:
+    "Sieht sich die Einstellungen an und ruft die Startseite jedes Hostnamens einmal auf wie ein Besucher. Die Anfragen kommen von diesem Server, aus dem Internet kann es anders aussehen.",
+  startCheck: "Prüfung starten",
+  checking: "Wird geprüft …",
+  checkedHosts: "Aufgerufen",
+  skippedHosts: "Nicht aufgerufen",
+  nothingFound: "Es wurden keine Schwächen gefunden.",
+  severities: { important: "Wichtig", recommended: "Empfohlen" },
+  weaknesses: {
+    unencrypted: {
+      summary: "Inhalte werden unverschlüsselt ausgeliefert.",
+      advice: "Leite über HTTP alle Pfade der Website auf https://{host}{uri} um.",
+    },
+    "old-clients": {
+      summary: "Die Verschlüsselung ist schwächer als nötig, um alte Geräte zu unterstützen.",
+      advice: "Nutze das TLS-Profil modern, außer Besucher sind auf alte Geräte angewiesen.",
+    },
+    "no-request-limit": {
+      summary: "Ein einzelner Client kann dem Backend beliebig viele Anfragen schicken.",
+      advice:
+        "Setze eine Begrenzung für die Website, außer sie ist nur über einen anderen Proxy erreichbar.",
+    },
+    unreachable: {
+      summary: "Die Website ist unter ihrem Namen nicht erreichbar.",
+      advice:
+        "Prüfe den DNS-Eintrag, die Firewall und die Weiterleitung des Ports. Manche Netze lehnen nur Verbindungen von innen ab.",
+    },
+    "tls-failed": {
+      summary: "Eine sichere Verbindung ist nicht möglich.",
+      advice:
+        "Prüfe, ob das Zertifikat gültig, vollständig und von einer Stelle ist, der Browser vertrauen, und ob der Name zu diesem Server führt.",
+    },
+    failing: {
+      summary: "Die Startseite kann nicht ausgeliefert werden.",
+      advice: "Sieh in das Protokoll von 3lisx und des Backends.",
+    },
+    "no-redirect": {
+      summary: "Die unverschlüsselte Adresse führt nicht zur verschlüsselten.",
+      advice:
+        "In der Konfiguration steht eine Umleitung, also antwortet vermutlich ein anderer Server. Prüfe den DNS-Eintrag und die Weiterleitung des Ports.",
+    },
+    "no-hsts": {
+      summary: "Browser können die Website noch unverschlüsselt öffnen.",
+      advice: "Sende den Header Strict-Transport-Security, zuerst mit einer kurzen max-age.",
+    },
+    "type-guessing": {
+      summary: "Browser könnten eine Datei als etwas anderes ausführen, als sie ist.",
+      advice: "Sende den Header X-Content-Type-Options mit dem Wert nosniff.",
+    },
+    embedding: {
+      summary: "Andere Websites können diese einbetten und Besucher zu Klicks verleiten.",
+      advice: "Sende den Header X-Frame-Options mit dem Wert DENY oder SAMEORIGIN.",
+    },
+    "version-shown": {
+      summary: "Die Antwort nennt die Version der Software des Backends.",
+      advice: "Entferne den Header, indem du ihm einen leeren Wert gibst.",
+    },
+    "insecure-cookie": {
+      summary: "Browser könnten ein Cookie unverschlüsselt senden.",
+      advice: "Lass das Backend das Cookie mit dem Attribut Secure setzen.",
+    },
   },
 
   certificates: "Zertifikate",

@@ -1,0 +1,188 @@
+use std::{sync::Arc, time::Duration};
+
+use elisx_config::{Config, Protocol, Site};
+use elisx_tls::{client_config, system_roots};
+use http_body_util::Empty;
+use hyper::{
+    Request,
+    body::Bytes,
+    client::conn::http1,
+    header::{HOST, HeaderValue, USER_AGENT},
+    http::response::Parts,
+};
+use hyper_util::rt::TokioIo;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    task::JoinSet,
+    time::timeout,
+};
+use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
+
+use crate::{
+    Finding,
+    answer::{judge_encrypted, judge_unencrypted},
+    configuration::{listeners_of, unencrypted},
+    rules::{FAILING, Rule, TLS_FAILED, UNREACHABLE},
+};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+type Found = (&'static Rule, String);
+
+/// Asks for the start page of every host on every listener of the site, once.
+pub async fn check(config: &Config, site: &Site, hosts: &[String]) -> Result<Vec<Finding>, String> {
+    let tls = client_config(system_roots()).map_err(|e| e.to_string())?;
+    let tls = TlsConnector::from(Arc::new(tls));
+    let redirects = unencrypted(site).next().is_none();
+    let mut visits = JoinSet::new();
+    for listener in listeners_of(config, site) {
+        let tls = match listener.protocol {
+            Protocol::Https => Some(tls.clone()),
+            Protocol::Http if redirects => None,
+            // Already known to serve content.
+            Protocol::Http => continue,
+        };
+        for host in hosts {
+            let visit = visit(host.clone(), listener.address.port(), tls.clone());
+            let host = host.clone();
+            visits.spawn(async move { (host, visit.await) });
+        }
+    }
+    let mut results = visits.join_all().await;
+    results.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let findings = results.into_iter().flat_map(|(host, found)| {
+        found.into_iter().map(move |(rule, observed)| Finding {
+            rule,
+            host: Some(host.clone()),
+            observed,
+        })
+    });
+    Ok(findings.collect())
+}
+
+async fn visit(host: String, port: u16, tls: Option<TlsConnector>) -> Vec<Found> {
+    let answer = async {
+        let stream = in_time(&UNREACHABLE, TcpStream::connect((host.as_str(), port))).await?;
+        let Some(tls) = &tls else {
+            let request = ask(stream, with_port(&host, port, 80));
+            return in_time(&FAILING, request).await;
+        };
+        let name = ServerName::try_from(host.clone())
+            .map_err(|e| (&TLS_FAILED, format!("port {port}: {e}")))?;
+        let stream = in_time(&TLS_FAILED, tls.connect(name, stream)).await?;
+        let request = ask(stream, with_port(&host, port, 443));
+        in_time(&FAILING, request).await
+    };
+    match answer.await {
+        Ok(answer) if tls.is_some() => judge_encrypted(&answer),
+        Ok(answer) => judge_unencrypted(&answer).into_iter().collect(),
+        Err((rule, reason)) => vec![(rule, format!("port {port}: {reason}"))],
+    }
+}
+
+/// A failed step leads to this finding.
+async fn in_time<T, E: ToString>(
+    rule: &'static Rule,
+    step: impl Future<Output = Result<T, E>>,
+) -> Result<T, Found> {
+    match timeout(PATIENCE, step).await {
+        Ok(result) => result.map_err(|e| (rule, e.to_string())),
+        Err(_) => Err((rule, "no answer in time".into())),
+    }
+}
+
+fn with_port(host: &str, port: u16, usual: u16) -> String {
+    if port == usual {
+        host.into()
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// Only the head of the answer is read.
+async fn ask(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    host: String,
+) -> Result<Parts, hyper::Error> {
+    let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await?;
+    let mut task = JoinSet::new();
+    task.spawn(connection);
+    let mut request = Request::new(Empty::<Bytes>::new());
+    let headers = request.headers_mut();
+    if let Ok(host) = host.parse() {
+        headers.insert(HOST, host);
+    }
+    headers.insert(USER_AGENT, HeaderValue::from_static("3lisx-check"));
+    Ok(sender.send_request(request).await?.into_parts().0)
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    const REDIRECT: &str = "HTTP/1.1 301 Moved\r\nLocation: https://a.example/\r\n\r\n";
+
+    fn site(protocol: &str, port: u16) -> Config {
+        let text = format!(
+            r#"
+            version = 1
+            [[listener]]
+            name = "front"
+            address = "127.0.0.1:{port}"
+            protocol = "{protocol}"
+            [[site]]
+            hosts = ["localhost"]
+            listeners = ["front"]
+            [[site.route]]
+            path = "/"
+            redirect = "https://{{host}}{{uri}}"
+            "#
+        );
+        elisx_config::parse(&text).unwrap()
+    }
+
+    /// Checks a site whose name leads to a server with this answer.
+    async fn found(protocol: &'static str, answer: &'static str) -> Vec<&'static str> {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = site(protocol, server.local_addr().unwrap().port());
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            let (mut stream, _) = server.accept().await.unwrap();
+            let mut request = [0; 1024];
+            let length = stream.read(&mut request).await.unwrap();
+            let request = String::from_utf8_lossy(&request[..length]);
+            if protocol == "http" {
+                assert!(request.starts_with("GET / HTTP/1.1\r\n"), "{request}");
+                assert!(request.contains("host: localhost:"), "{request}");
+            }
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        });
+        ids(&config).await
+    }
+
+    async fn ids(config: &Config) -> Vec<&'static str> {
+        let site = &config.sites[0];
+        let findings = check(config, site, &site.hosts).await.unwrap();
+        findings.iter().map(|finding| finding.rule.id).collect()
+    }
+
+    #[tokio::test]
+    async fn every_step_can_fail() {
+        assert_eq!(found("http", REDIRECT).await, Vec::<&str>::new());
+        let page = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(found("http", page).await, ["no-redirect"]);
+        assert_eq!(found("http", "").await, ["failing"]);
+        assert_eq!(found("https", page).await, ["tls-failed"]);
+
+        let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = site("http", unused.local_addr().unwrap().port());
+        drop(unused);
+        assert_eq!(ids(&config).await, ["unreachable"]);
+    }
+}

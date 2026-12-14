@@ -435,6 +435,29 @@
         }
       }
     },
+    "/sites/{name}/scan": {
+      "parameters": [{ "$ref": "#/components/parameters/Site" }],
+      "post": {
+        "operationId": "scanSite",
+        "summary": "Look for weaknesses of a site",
+        "description": "Judges the settings of an active site and asks once for the start page of each of its host names, as a visitor would. Changes nothing and stores nothing except an entry in the audit log.",
+        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "responses": {
+          "200": {
+            "description": "What was found.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Report" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NoSite" },
+          "429": { "$ref": "#/components/responses/ScanRunning" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/audit": {
       "get": {
         "operationId": "listAuditLog",
@@ -560,6 +583,10 @@
       },
       "NoSite": {
         "description": "There is no site with this name.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "ScanRunning": {
+        "description": "Only one security check runs at a time.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "NoPart": {
@@ -761,6 +788,35 @@
             "description": "Set in every response of the site. An empty value removes the header."
           },
           "route": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "required": ["checked", "skipped", "findings"],
+        "properties": {
+          "checked": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Host names that were asked for."
+          },
+          "skipped": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Wildcards and everything after the first 20 names."
+          },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/Weakness" } }
+        }
+      },
+      "Weakness": {
+        "type": "object",
+        "required": ["id", "severity", "summary", "advice", "observed"],
+        "properties": {
+          "id": { "type": "string", "description": "Stays the same when the texts change." },
+          "severity": { "type": "string", "enum": ["important", "recommended"] },
+          "summary": { "type": "string" },
+          "advice": { "type": "string", "description": "How to fix it." },
+          "host": { "type": "string", "description": "Missing if it does not depend on the host name." },
+          "observed": { "type": "string" }
         }
       },
       "RequestLimit": {
