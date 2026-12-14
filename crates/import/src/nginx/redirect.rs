@@ -2,8 +2,6 @@ use super::parser::Directive;
 
 const REDIRECTS: [&str; 5] = ["301", "302", "303", "307", "308"];
 
-pub const ALWAYS_TEMPORARY: &str = "redirects are always temporary (status 307)";
-
 /// What is known about the requests of a server.
 pub struct Origin {
     /// `None` if it speaks both.

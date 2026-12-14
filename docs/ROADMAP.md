@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: import from Traefik
+## Next task: import from Caddy
 
-**Goal.** A Traefik configuration becomes a configuration of 3lisx, with the same rules as
-for [NGINX](MIGRATION.md).
+**Goal.** A Caddy configuration becomes a configuration of 3lisx, with the same rules as
+for [NGINX and Traefik](MIGRATION.md).
 
-**Open decisions.** Which sources are read. Traefik gets its routes from files, but usually
-from labels of containers.
+**Open decisions.** Which format is read. People write a Caddyfile, but Caddy itself works
+with JSON, into which it can translate every Caddyfile.
 
 ## Documents that follow with their feature
 

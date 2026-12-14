@@ -17,7 +17,7 @@ mod tests;
 mod upstream;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     path::{self, Path},
 };
 
@@ -28,8 +28,9 @@ use scope::{Place, Scope};
 use upstream::Upstreams;
 
 use crate::{
-    Import, Level, Note,
-    output::{ImportedSite, Parts, new_name},
+    Import, Level,
+    note::Notes,
+    output::{ImportedSite, Parts, certificate_for},
 };
 
 /// Reads `nginx.conf` and everything that it includes. NGINX does not have to be installed.
@@ -59,7 +60,7 @@ struct Context {
     /// Requests per second that `limit_req_zone` allows, by name.
     rates: HashMap<String, u32>,
     /// Listeners with the hosts that they already serve.
-    hosts: HashSet<(String, String)>,
+    hosts: BTreeSet<(String, String)>,
     site_names: Vec<String>,
 }
 
@@ -90,15 +91,10 @@ fn convert(directives: &[Directive], source: &str, directory: String) -> Result<
         certificates: context.certificates,
         upstreams: context.upstreams.into_parts(&mut notes),
         sites,
+        hosts: context.hosts,
+        authority: None,
     };
-    let active = parts.sites.iter().filter(|site| site.doubts.is_empty());
-    let active_sites = active.count();
-    Ok(Import {
-        text: parts.write(source)?,
-        notes: notes.sorted(),
-        active_sites,
-        inactive_sites: parts.sites.len() - active_sites,
-    })
+    parts.into_import(source, notes)
 }
 
 fn convert_http(context: &mut Context, http: &Directive, outside: &Scope) -> Vec<ImportedSite> {
@@ -126,48 +122,6 @@ impl Context {
             false => format!("{}/{file}", self.directory),
         };
         let (chain, key) = (Some(absolute(chain)), Some(absolute(key)));
-        let mut known = self.certificates.iter();
-        if let Some(known) = known.find(|c| c.chain == chain && c.key == key) {
-            return known.name.clone();
-        }
-        let name = new_name(host, self.certificates.iter().map(|c| c.name.as_str()));
-        self.certificates.push(Certificate {
-            name: name.clone(),
-            chain,
-            key,
-            acme: false,
-        });
-        name
-    }
-}
-
-#[derive(Default)]
-struct Notes(Vec<Note>);
-
-impl Notes {
-    fn add(&mut self, level: Level, setting: &Directive, message: impl Into<String>) {
-        self.0.push(Note {
-            level,
-            file: setting.file.clone(),
-            line: setting.line,
-            setting: setting.name.clone(),
-            message: message.into(),
-        });
-    }
-
-    /// The most important ones first. A file that is included several times gets its notes
-    /// only once.
-    fn sorted(mut self) -> Vec<Note> {
-        let mut seen = HashSet::new();
-        self.0.retain(|note| {
-            seen.insert((
-                note.file.clone(),
-                note.line,
-                note.setting.clone(),
-                note.message.clone(),
-            ))
-        });
-        self.0.sort_by_key(|note| note.level);
-        self.0
+        certificate_for(&mut self.certificates, host, chain, key)
     }
 }

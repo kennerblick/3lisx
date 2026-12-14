@@ -4,12 +4,15 @@ use elisx_config::Route;
 
 use super::{
     Context,
-    location::{self, Action, Location, Matcher},
+    location::{self, Location, Matcher},
     parser::Directive,
     redirect::Origin,
     scope::{Place, Scope},
 };
-use crate::Level::{Differs, LeftOut, NotNeeded};
+use crate::{
+    Level::{Differs, LeftOut, NotNeeded},
+    route::{Action, contains, difference, is_same},
+};
 
 /// How regular expressions for names that begin with a dot start.
 const HIDDEN: [&str; 5] = [r"/\.", r"\/\.", r"^/\.", r"(^|/)\.", r"(?:^|/)\."];
@@ -132,7 +135,7 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
             continue;
         };
         let is_exact = matches!(location.matcher, Matcher::Exact(_));
-        let same_path = |kept: &&Kept| trim(&kept.route.path) == trim(&path);
+        let same_path = |kept: &&Kept| is_same(&kept.route.path, &path);
         let known = kept.iter().find(same_path);
         if known.is_some_and(|known| known.action == action) {
             continue;
@@ -144,7 +147,9 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
             missing.push((location.setting, path));
             continue;
         }
-        explain_path(context, location.setting, &path, is_exact);
+        if let Some(message) = difference(&path, is_exact) {
+            context.notes.add(Differs, location.setting, message);
+        }
         kept.push(Kept {
             route: action.route(path),
             action,
@@ -177,25 +182,4 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
         }
     }
     kept.into_iter().map(|kept| kept.route).collect()
-}
-
-fn explain_path(context: &mut Context, setting: &Directive, path: &str, is_exact: bool) {
-    let message = if is_exact {
-        format!("also counts for everything below {path:?}")
-    } else if path.ends_with('/') {
-        return;
-    } else {
-        format!("only whole parts of a path count, so not for \"{path}x\"")
-    };
-    context.notes.add(Differs, setting, message);
-}
-
-fn trim(path: &str) -> &str {
-    path.trim_end_matches('/')
-}
-
-/// Whether a route for `outer` also answers requests for `inner`.
-fn contains(outer: &str, inner: &str) -> bool {
-    let rest = trim(inner).strip_prefix(trim(outer));
-    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }

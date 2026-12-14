@@ -147,7 +147,7 @@ pub struct Upstream {
 }
 
 /// Servers that fail this check get no requests while others work.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Check {
     /// Requested with `GET`, may contain a query.
@@ -202,7 +202,7 @@ impl Site {
 
 /// For every client on its own. Addresses of the same IPv6 network (/64) count as
 /// one client.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestLimit {
     pub requests_per_second: u32,

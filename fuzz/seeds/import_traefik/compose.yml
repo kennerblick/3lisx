@@ -1,0 +1,18 @@
+x-labels: &labels { traefik.enable: "true" }
+services:
+  traefik:
+    command:
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+  app:
+    labels:
+      <<: *labels
+      traefik.http.routers.app.rule: Host(`app.example`)
+      traefik.http.routers.app.middlewares: size
+      traefik.http.middlewares.size.buffering.maxrequestbodybytes: 2000000
+      traefik.http.services.app.loadbalancer.server.port: 3000
+  other:
+    deploy:
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.other.rule=Host(`other.example`) && Method(`GET`)

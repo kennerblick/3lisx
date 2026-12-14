@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::note::Place;
+
 const DEEPEST_BLOCK: usize = 32;
 
 /// `name arguments;` or `name arguments { block }`.
@@ -10,6 +12,20 @@ pub struct Directive {
     pub block: Option<Vec<Directive>>,
     pub file: Arc<str>,
     pub line: usize,
+}
+
+impl Place for Directive {
+    fn file(&self) -> &Arc<str> {
+        &self.file
+    }
+
+    fn line(&self) -> usize {
+        self.line
+    }
+
+    fn setting(&self) -> &str {
+        &self.name
+    }
 }
 
 impl Directive {

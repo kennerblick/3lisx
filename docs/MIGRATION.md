@@ -23,7 +23,8 @@ The notes appear separately, each with file and line:
 3lisx has no passwords, address rules, conditions or regular expressions. A location that
 needs them is left out. If another route would then answer its requests, for example `/` for
 a protected `/admin`, the whole site is commented out, and the reason is written above it.
-The same happens with settings that the import does not know.
+The same happens with settings that the import does not know, and with a wildcard such as
+`*.example.com` if `admin.example.com` is missing in the result.
 
 Remove the `#` only after you have found another solution, for example a login in the
 application itself.
@@ -64,3 +65,59 @@ application itself.
 Certificates of Certbot stay in use, but Certbot needs a way to renew them without NGINX.
 Usually it is easier to let 3lisx obtain them, see
 [automatic certificates](ARCHITECTURE.md#automatic-certificates).
+
+## From Traefik
+
+```console
+3lisx import traefik traefik.yml dynamic.yml compose.yml > config.toml
+```
+
+Give the command all files that belong together, in any order: the static and the dynamic
+configuration in YAML or TOML, and Compose files with labels. It must find the entry points
+in one of them, also as arguments of the container that runs Traefik. Neither Traefik nor
+Docker has to be installed, and running containers are not asked.
+
+The notes and the reasons for [sites that are commented out](#sites-that-are-commented-out)
+are the same as for NGINX. Passwords in labels and files are never repeated.
+
+Compose replaces variables such as `${DOMAIN}` and can spread a service over several files.
+In both cases, import its own output. It can contain passwords, so delete the file afterwards:
+
+```console
+docker compose config > all.yml
+3lisx import traefik all.yml > config.toml
+```
+
+### What is translated
+
+| Traefik | 3lisx |
+| --- | --- |
+| `entryPoints` | Listeners, for either HTTP or HTTPS. A redirect to another entry point becomes a site |
+| Rules with `Host`, `Path`, `PathPrefix`, `&&`, `\|\|` and parentheses | Hosts and routes, also according to `priority` |
+| `loadBalancer` with addresses or the port of a container, `healthCheck` | Upstream |
+| `redirectScheme`, and `redirectRegex` if the path stays the same | Redirect with status 307 |
+| `headers` | `headers`, for a whole site |
+| `rateLimit`, `buffering.maxRequestBodyBytes` | `limit` and `max_body_mib`, for a whole site |
+| `certResolver` with ACME | Automatic certificate |
+| `tls.certificates` with one certificate | Certificate from files |
+
+Left out are, among others, passwords, address rules, `forwardAuth`, certificates of visitors,
+changed paths such as `stripPrefix`, plugins, weighted services, TCP and UDP.
+
+### Automatic certificates
+
+The result contains the certificate authority with `terms_of_service_agreed = false`, so it is
+not valid yet. Read the terms of the authority and write `true` if you agree. 3lisx obtains new
+certificates over port 80, even if Traefik used DNS.
+
+### Differences without a note
+
+- Containers without a router are not mentioned, even if Traefik would make one up for them.
+- `/app/` also stands for `/app`.
+- The header `X-Real-Ip` does not reach the backend.
+- The addresses are those inside the container of Traefik. If Docker forwards other ports to
+  them, the listeners need these ports when 3lisx runs without a container.
+
+Try the result on other ports while Traefik keeps running, as described in
+[Afterwards](#afterwards). Names of containers only work as backends if 3lisx runs in the same
+Docker network. Otherwise replace them by addresses.

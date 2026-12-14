@@ -2,15 +2,15 @@ use elisx_config::{Listener, Protocol, Site, check_host};
 
 use super::{
     Context,
-    location::Action,
     parser::Directive,
-    redirect::{ALWAYS_TEMPORARY, Origin, Reply},
+    redirect::{Origin, Reply},
     routes::{self, all_locations},
     scope::{Place, Scope},
 };
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
     output::{ImportedSite, new_name},
+    route::{ALWAYS_TEMPORARY, Action},
 };
 
 /// Settings that belong to this module and `routes`, all others to `scope`.

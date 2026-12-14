@@ -1,11 +1,14 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     iter::once,
+    net::SocketAddr,
     slice::from_ref,
 };
 
-use elisx_config::{Certificate, Listener, SCHEMA_VERSION, Site, Upstream};
+use elisx_config::{Certificate, Check, Listener, Protocol, SCHEMA_VERSION, Site, Upstream};
 use serde::Serialize;
+
+use crate::{Import, note::Notes};
 
 pub struct ImportedSite {
     pub site: Site,
@@ -19,6 +22,10 @@ pub struct Parts {
     pub certificates: Vec<Certificate>,
     pub upstreams: Vec<Upstream>,
     pub sites: Vec<ImportedSite>,
+    /// Names of listeners with the hosts that the other server knows there.
+    pub hosts: BTreeSet<(String, String)>,
+    /// The directory of the authority for automatic certificates.
+    pub authority: Option<String>,
 }
 
 /// The names of all parts that some sites use.
@@ -29,8 +36,42 @@ struct Used<'a> {
 }
 
 impl Parts {
+    pub fn into_import(mut self, source: &str, notes: Notes) -> Result<Import, String> {
+        self.doubt_wildcards();
+        let active = self.sites.iter().filter(|site| site.doubts.is_empty());
+        let active_sites = active.count();
+        Ok(Import {
+            text: self.write(source)?,
+            notes: notes.sorted(),
+            active_sites,
+            inactive_sites: self.sites.len() - active_sites,
+        })
+    }
+
+    /// A site for `*.example.com` would also answer for `a.example.com` if that host is
+    /// missing.
+    fn doubt_wildcards(&mut self) {
+        let mut missing = self.hosts.clone();
+        for ImportedSite { site, doubts } in &self.sites {
+            for listener in site.listeners.iter().filter(|_| doubts.is_empty()) {
+                for host in &site.hosts {
+                    missing.remove(&(listener.clone(), host.clone()));
+                }
+            }
+        }
+        for ImportedSite { site, doubts } in &mut self.sites {
+            let is_affected = |(listener, host): &&(String, String)| {
+                let mut hosts = site.hosts.iter();
+                site.listeners.contains(listener) && hosts.any(|wildcard| covers(wildcard, host))
+            };
+            if let Some((_, host)) = missing.iter().find(is_affected) {
+                doubts.push(format!("requests for {host:?} would reach it"));
+            }
+        }
+    }
+
     /// Sites with doubts are commented out, and so is everything that only they use.
-    pub fn write(&self, source: &str) -> Result<String, String> {
+    fn write(&self, source: &str) -> Result<String, String> {
         let all = self.used_by(|_| true);
         let active = self.used_by(|site| site.doubts.is_empty());
         let mut text = format!(
@@ -38,6 +79,12 @@ impl Parts {
              version = {SCHEMA_VERSION}\n",
             source.escape_debug()
         );
+        if let Some(authority) = &self.authority {
+            let mut certificates = self.certificates.iter();
+            let is_active =
+                certificates.any(|c| c.acme && active.certificates.contains(c.name.as_str()));
+            push_authority(&mut text, authority, is_active);
+        }
         for listener in &self.listeners {
             if all.listeners.contains(&*listener.name) {
                 let active = active.listeners.contains(&*listener.name);
@@ -96,15 +143,122 @@ fn push(
 ) -> Result<(), String> {
     let table =
         toml::to_string(&BTreeMap::from([(list, from_ref(element))])).map_err(|e| e.to_string())?;
+    push_lines(text, &table, active);
+    Ok(())
+}
+
+/// Nobody but the operator can agree to the terms.
+fn push_authority(text: &mut String, directory: &str, active: bool) {
+    let directory = toml::Value::from(directory);
+    let table = format!(
+        "# Read the terms of service of this certificate authority. If you agree, write true.\n\
+         [acme]\n\
+         directory = {directory}\n\
+         terms_of_service_agreed = false\n"
+    );
+    push_lines(text, &table, active);
+}
+
+fn push_lines(text: &mut String, lines: &str, active: bool) {
     text.push('\n');
-    for line in table.lines() {
+    for line in lines.lines() {
         if !active {
             text.push_str(if line.is_empty() { "#" } else { "# " });
         }
         text.push_str(line);
         text.push('\n');
     }
-    Ok(())
+}
+
+/// Whether the wildcard stands for this host.
+pub fn covers(wildcard: &str, host: &str) -> bool {
+    let parent = host.split_once('.').map(|(_, parent)| parent);
+    parent.is_some() && wildcard.strip_prefix("*.") == parent && !host.starts_with('*')
+}
+
+/// The name of the upstream with these servers. It is added if it does not exist yet.
+pub fn upstream_for(
+    known: &mut Vec<Upstream>,
+    name: &str,
+    servers: Vec<String>,
+    check: Option<Check>,
+) -> String {
+    let is_same = |u: &&Upstream| u.servers == servers && u.check == check;
+    if let Some(known) = known.iter().find(is_same) {
+        return known.name.clone();
+    }
+    let name = new_name(name, known.iter().map(|u| u.name.as_str()));
+    known.push(Upstream {
+        name: name.clone(),
+        servers,
+        check,
+    });
+    name
+}
+
+/// The name of the certificate with these files. It is added if it does not exist yet.
+pub fn certificate_for(
+    known: &mut Vec<Certificate>,
+    name: &str,
+    chain: Option<String>,
+    key: Option<String>,
+) -> String {
+    let is_same = |c: &&Certificate| !c.acme && c.chain == chain && c.key == key;
+    if let Some(known) = known.iter().find(is_same) {
+        return known.name.clone();
+    }
+    let name = new_name(name, known.iter().map(|c| c.name.as_str()));
+    known.push(Certificate {
+        name: name.clone(),
+        chain,
+        key,
+        acme: false,
+    });
+    name
+}
+
+pub fn new_listener<'a>(
+    address: SocketAddr,
+    https: bool,
+    used: impl Iterator<Item = &'a str> + Clone,
+) -> Listener {
+    Listener {
+        name: new_name(&describe(&address, https), used),
+        address,
+        protocol: if https {
+            Protocol::Https
+        } else {
+            Protocol::Http
+        },
+        tls_profile: None,
+    }
+}
+
+/// `http`, `https6-8443` or `http-127.0.0.1-8080`.
+fn describe(address: &SocketAddr, https: bool) -> String {
+    let (protocol, usual_port) = if https { ("https", 443) } else { ("http", 80) };
+    let mut name = protocol.to_owned();
+    if address.is_ipv6() {
+        name.push('6');
+    }
+    if !address.ip().is_unspecified() {
+        name += &format!("-{}", address.ip());
+    }
+    if address.port() != usual_port {
+        name += &format!("-{}", address.port());
+    }
+    name
+}
+
+pub fn with_port(host: &str, port: u16) -> String {
+    let has_port = host
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
+    if has_port {
+        host.into()
+    } else {
+        format!("{host}:{port}")
+    }
 }
 
 /// Turns the text into a name that the configuration accepts and that is not used yet.
