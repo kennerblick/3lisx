@@ -458,6 +458,7 @@ dependencies = [
  "elisx-config",
  "elisx-control",
  "elisx-proxy",
+ "elisx-scan",
  "elisx-tls",
  "hyper",
  "hyper-util",
@@ -529,6 +530,20 @@ dependencies = [
  "serde_json",
  "socket2",
  "time",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "elisx-scan"
+version = "0.0.0"
+dependencies = [
+ "elisx-config",
+ "elisx-tls",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
  "tokio",
  "tokio-rustls",
 ]

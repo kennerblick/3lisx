@@ -42,6 +42,7 @@ access and the backends.
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
 | On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, origin check, strict Content Security Policy |
 | Operator with limited rights | Gaining more rights | Roles checked in the API, not in the GUI; audit log |
+| | Reaching internal systems with a [security check](#security-checks-for-users) | Only names of the active configuration and ports of own listeners; no contents in the result; one check at a time |
 | Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner, and one group if set up so |
 | Supply chain | Malicious or vulnerable dependency | `cargo-deny`, locked versions, CI actions pinned to commits, few dependencies |
 
@@ -155,11 +156,26 @@ that a certificate is always a classic X.509 chain.
 
 ## Security checks for users
 
-Planned for M5. The internal check examines the own configuration, certificates
-and file permissions. The external check connects to a site like a client would,
-only for host names that are in the own configuration and that an operator has
-approved. It sends no attack traffic. Every finding states what was observed and
-how to fix it.
+An operator can let 3lisx look for weaknesses of a site, in the GUI or with
+`POST /sites/{name}/scan` ([ADR-0024](DECISIONS.md#adr-0024-security-checks)). Nothing runs
+by itself. Every finding states what was observed and how to fix it.
+
+| Source | Findings |
+| --- | --- |
+| Settings | Content without encryption, TLS profile `compatibility`, no limit for requests |
+| Start page over HTTPS | Not reachable, certificate not accepted, server error, missing `Strict-Transport-Security`, `X-Content-Type-Options` or protection against embedding, software version in a header, cookies without `Secure` |
+| Start page over HTTP | Not reachable, no redirect to HTTPS |
+
+- Only host names of the active configuration are asked for, on the ports of their
+  listeners. At most 20 names, wildcards are left out.
+- Each name gets one ordinary request per listener, with `3lisx-check` as `User-Agent`.
+  Redirects are not followed, and contents are not read.
+- Values of cookies are never shown. Results are not stored, the start of a check appears
+  in the audit log.
+- The requests come from the server itself. A firewall may treat visitors differently, and
+  a port that a router or container publishes under another number is not found.
+- Only the start page is looked at, so a check without findings does not prove that a site
+  is secure.
 
 ## Review
 

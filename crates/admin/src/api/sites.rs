@@ -8,7 +8,7 @@ use elisx_config::Site;
 use serde_json::json;
 
 use super::{
-    Active, Answer, App, Body, Comment, Options, change,
+    Active, Answer, App, Body, Comment, Options, change, json_answer,
     parts::{read, unknown},
     text,
 };
@@ -68,6 +68,22 @@ pub async fn delete(
     let text = remove::<Site>(&active.text, &name).map_err(failure)?;
     let text = text.ok_or_else(|| unknown::<Site>(&name))?;
     change(app, caller, &headers, options, text).await
+}
+
+/// Looks for weaknesses of an active site. Asks for it by its name, see ADR-0024.
+pub async fn scan(State(app): State<App>, caller: Caller, name: Name) -> Answer {
+    caller.needs(Role::Operator)?;
+    let name = plain(name);
+    let config = Active::load().await?.config()?;
+    let index = find::<Site>(&config, &name).ok_or_else(|| unknown::<Site>(&name))?;
+    let _only_one = app.scan.try_lock().map_err(|_| {
+        let message = "another security check is running";
+        Problem::new(StatusCode::TOO_MANY_REQUESTS, message)
+    })?;
+    let site = &config.sites[index];
+    caller.record(true, &site.hosts.join(" "));
+    let report = elisx_scan::check(&config, site).await.map_err(failure)?;
+    Ok(json_answer(&json!(report)))
 }
 
 /// A path that is not valid text is not the name of any site.

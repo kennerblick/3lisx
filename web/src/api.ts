@@ -72,6 +72,22 @@ export interface Problem {
   message: string;
 }
 
+/** Of a security check. */
+export interface Report {
+  checked: string[];
+  skipped: string[];
+  findings: Finding[];
+}
+
+export interface Finding {
+  id: string;
+  severity: "important" | "recommended";
+  summary: string;
+  advice: string;
+  host?: string;
+  observed: string;
+}
+
 /** Of a check. */
 export interface Result {
   valid: boolean;
@@ -181,6 +197,11 @@ function baseOf(response: Response): string {
 
 export async function getSites(): Promise<Site[]> {
   return (await request("GET", "/sites")).json();
+}
+
+/** Asks for the site by its name. */
+export async function scanSite(name: string): Promise<Report> {
+  return (await request("POST", `/sites/${name}/scan`)).json();
 }
 
 export async function getListeners(): Promise<Listener[]> {

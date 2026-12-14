@@ -12,6 +12,7 @@ publish.workspace = true
 elisx-config = { path = "../config" }
 elisx-control = { path = "../control" }
 elisx-proxy = { path = "../proxy" }
+elisx-scan = { path = "../scan" }
 elisx-tls = { path = "../tls" }
 
 argon2 = "0.6"

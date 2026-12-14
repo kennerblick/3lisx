@@ -44,6 +44,7 @@ impl Management {
             .arg(server.directory.join("config.toml"))
             .env("STATE_DIRECTORY", &state)
             .env("RUNTIME_DIRECTORY", &server.directory)
+            .env("SSL_CERT_FILE", server.directory.join("localhost"))
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -308,6 +309,35 @@ fn single_sites_are_changed() {
     for path in ["/sites/new", "/sites/%FF"] {
         assert_eq!(management.ask("GET", path, &[access], "").status, 404);
     }
+}
+
+#[test]
+fn weaknesses_of_a_site_are_found() {
+    let management = Management::start("admin-scan");
+    let access = &management.access("operator");
+    let (base, text) = management.active(access);
+    let named = text.replacen("[[site]]", "[[site]]\nname = \"shop\"", 1);
+    let answer = management.ask("PUT", "/config", &[access, &base], &named);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+
+    let reader = &management.access("read-only");
+    let scan = |access: &str, name: &str| {
+        management.ask("POST", &format!("/sites/{name}/scan"), &[access], "")
+    };
+    assert_eq!(scan(reader, "shop").status, 403);
+    assert_eq!(scan(access, "other").status, 404);
+    let answer = scan(access, "shop");
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let report: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(report["checked"], serde_json::json!(["localhost"]));
+    assert_eq!(report["skipped"], serde_json::json!([]));
+    let findings = report["findings"].as_array().unwrap();
+    let ids: Vec<_> = findings.iter().map(|one| &one["id"]).collect();
+    assert_eq!(ids, ["no-request-limit", "no-hsts"], "{report}");
+
+    let administrator = &management.access("administrator");
+    let log = management.ask("GET", "/audit", &[administrator], "").body;
+    assert!(log.contains("POST /sites/shop/scan"), "{log}");
 }
 
 #[test]

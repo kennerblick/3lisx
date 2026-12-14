@@ -25,13 +25,12 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: security checks
+## Next task: multi-factor login
 
-**Goal.** 3lisx looks for weaknesses of a site, for example missing headers or an unsuitable
-TLS profile, and explains each finding.
+**Goal.** A stolen password alone does not give access to the management.
 
-**Open decisions.** What is checked, where the results appear and which addresses may be
-checked from outside.
+**Open decisions.** Which second factors are supported, whether they are required, and how a
+user gets back in after losing one.
 
 ## Documents that follow with their feature
 

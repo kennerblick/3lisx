@@ -64,6 +64,7 @@ mod tests {
         });
         let database = Arc::new(database);
         let api = routes(App {
+            scan: Arc::default(),
             login: Arc::new(Login::new(database.clone())),
             database,
             file: Arc::new(ConfigFile::new(directory.0.join("missing.toml"))),
