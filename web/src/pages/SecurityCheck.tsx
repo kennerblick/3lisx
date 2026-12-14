@@ -34,7 +34,9 @@ export function SecurityCheck({ name }: { name: string }) {
         <a href="#sites">{texts.back}</a>
       </div>
       {failure && <Failure text={failure} />}
-      <div role="status">{report && <Result report={report} />}</div>
+      <section aria-live="polite" aria-label={texts.result}>
+        {report && <Result report={report} />}
+      </section>
     </>
   );
 }

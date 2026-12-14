@@ -83,6 +83,7 @@ const en = {
   securityCheckHint:
     "Looks at the settings and asks once for the start page of every host name, as a visitor would. The requests come from this server, so the view from the internet can be different.",
   startCheck: "Start check",
+  result: "Result",
   checking: "Checking …",
   checkedHosts: "Asked for",
   skippedHosts: "Not asked for",
@@ -213,6 +214,7 @@ const de: typeof en = {
   securityCheckHint:
     "Sieht sich die Einstellungen an und ruft die Startseite jedes Hostnamens einmal auf wie ein Besucher. Die Anfragen kommen von diesem Server, aus dem Internet kann es anders aussehen.",
   startCheck: "Prüfung starten",
+  result: "Ergebnis",
   checking: "Wird geprüft …",
   checkedHosts: "Aufgerufen",
   skippedHosts: "Nicht aufgerufen",
