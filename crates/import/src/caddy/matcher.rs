@@ -29,13 +29,8 @@ impl Part {
 
     /// The requests that fit both.
     pub fn and(&self, other: &Self) -> Option<Self> {
-        let narrow = match (&self.path, &other.path) {
-            (one, other) if other.contains(one) => one,
-            (one, other) if one.contains(other) => other,
-            _ => return None,
-        };
         Some(Self {
-            path: narrow.clone(),
+            path: self.path.and(&other.path)?.clone(),
             is_partial: self.is_partial || other.is_partial,
         })
     }

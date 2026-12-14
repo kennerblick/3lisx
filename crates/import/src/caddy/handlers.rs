@@ -1,7 +1,7 @@
 //! Follows the directives of a site in the order in which Caddy uses them, and finds out
 //! who answers which requests.
 
-use std::{ptr, slice::from_ref};
+use std::slice::from_ref;
 
 use super::{
     Context, Place, files, headers, known,
@@ -9,8 +9,8 @@ use super::{
     order, proxy, redirect,
 };
 use crate::{
-    Level::{Differs, LeftOut, NotNeeded},
-    arrange::{Answer, Candidate, Settings, arrange, covering},
+    Level::{Differs, LeftOut},
+    arrange::{Answer, Candidates, Settings, arrange},
     directive::Directive,
     route::{ALWAYS_TEMPORARY, Action},
     units::bytes,
@@ -43,7 +43,7 @@ pub struct Scope<'a> {
 struct Walk<'c, 'a> {
     context: &'c mut Context<'a>,
     place: &'c Place<'a>,
-    candidates: Vec<Candidate<'a, Directive>>,
+    candidates: Candidates<'a>,
     depth: usize,
     steps: usize,
 }
@@ -53,7 +53,7 @@ pub fn convert<'a>(context: &mut Context<'a>, place: &Place<'a>) -> Answer {
     let mut walk = Walk {
         context,
         place,
-        candidates: Vec::new(),
+        candidates: Candidates::default(),
         depth: 0,
         steps: 0,
     };
@@ -71,7 +71,7 @@ pub fn convert<'a>(context: &mut Context<'a>, place: &Place<'a>) -> Answer {
     let lines = lines.filter(|line| !["bind", "tls"].contains(&line.name.as_str()));
     walk.block(lines.collect(), scope, true);
     let candidates = walk.candidates;
-    arrange(&mut context.notes, &place.host, &candidates)
+    arrange(&mut context.notes, &place.host, &candidates.0)
 }
 
 impl<'a> Walk<'_, 'a> {
@@ -206,22 +206,9 @@ impl<'a> Walk<'_, 'a> {
     }
 
     fn add(&mut self, line: &'a Directive, part: &Part, result: Option<(Action, Settings)>) {
-        if let Some(first) = covering(&self.candidates, &part.path) {
-            if !ptr::eq(first.place, line) {
-                let message = format!("{} always comes first", first.name);
-                self.context.notes.add(NotNeeded, line, message);
-            }
-            return;
-        }
-        let number = i64::try_from(self.candidates.len()).unwrap_or(i64::MAX);
-        self.candidates.push(Candidate {
-            place: line,
-            name: format!("{} in line {}", line.name, line.line),
-            path: part.path.clone(),
-            is_partial: part.is_partial,
-            priority: -number,
-            result,
-        });
+        let notes = &mut self.context.notes;
+        self.candidates
+            .add(notes, line, &part.path, part.is_partial, result);
     }
 
     fn limit_body(&mut self, line: &Directive, scope: &mut Scope) -> Result<(), &'static str> {
@@ -307,7 +294,7 @@ impl<'a> Walk<'_, 'a> {
                     Err(message) => self.refuse(root, &[part], message),
                 }
             }
-            if covering(&self.candidates, &part.path).is_none() {
+            if !self.candidates.covers(&part.path) {
                 let message = "there is no usable directory for its files";
                 self.refuse(line, from_ref(part), message);
             }
@@ -348,7 +335,7 @@ impl<'a> Walk<'_, 'a> {
         self.block(block.children().iter().collect(), scope, is_group);
         self.depth -= 1;
         // Other groups do not get what this one leaves.
-        if is_group && covering(&self.candidates, &part.path).is_none() {
+        if is_group && !self.candidates.covers(&part.path) {
             let message = "some of its requests do not get an answer from it";
             self.refuse(line, from_ref(part), message);
         }

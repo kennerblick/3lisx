@@ -1,11 +1,12 @@
 //! Decides which routes a host can get when another server tries its own ones in an order.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ptr};
 
 use elisx_config::RequestLimit;
 
 use crate::{
-    Level::{Differs, LeftOut},
+    Level::{Differs, LeftOut, NotNeeded},
+    directive::Directive,
     note::{Notes, Place},
     route::{Action, Path, contains, difference, is_same},
 };
@@ -49,6 +50,43 @@ pub struct Candidate<'a, P> {
     pub result: Option<(Action, Settings)>,
 }
 
+/// Candidates in the order in which the other server looks at them.
+#[derive(Default)]
+pub struct Candidates<'a>(pub Vec<Candidate<'a, Directive>>);
+
+impl<'a> Candidates<'a> {
+    /// Leaves it out if an earlier one answers all of its requests.
+    pub fn add(
+        &mut self,
+        notes: &mut Notes,
+        line: &'a Directive,
+        path: &Path,
+        is_partial: bool,
+        result: Option<(Action, Settings)>,
+    ) {
+        if let Some(first) = covering(&self.0, path) {
+            if !ptr::eq(first.place, line) {
+                let message = format!("{} always comes first", first.name);
+                notes.add(NotNeeded, line, message);
+            }
+            return;
+        }
+        let number = i64::try_from(self.0.len()).unwrap_or(i64::MAX);
+        self.0.push(Candidate {
+            place: line,
+            name: format!("{} in line {}", line.name, line.line),
+            path: path.clone(),
+            is_partial,
+            priority: -number,
+            result,
+        });
+    }
+
+    pub fn covers(&self, path: &Path) -> bool {
+        covering(&self.0, path).is_some()
+    }
+}
+
 struct Kept<'a, P> {
     candidate: &'a Candidate<'a, P>,
     path: String,
@@ -90,7 +128,7 @@ pub fn arrange<P: Place>(notes: &mut Notes, host: &str, candidates: &[Candidate<
             missing.push(candidate);
             continue;
         }
-        if let Some(message) = difference(path, is_exact) {
+        if let Some(message) = difference(&candidate.path) {
             notes.add(Differs, candidate.place, message);
         }
         kept.push(Kept {
@@ -105,8 +143,11 @@ pub fn arrange<P: Place>(notes: &mut Notes, host: &str, candidates: &[Candidate<
     let mut doubts = Vec::new();
     for missing in missing {
         let answers = |kept: &&Kept<P>| {
-            let is_inside =
-                matches!(&missing.path, Path::Prefix(path) if kept.path.starts_with(path));
+            let is_inside = match &missing.path {
+                Path::Exact(_) => false,
+                Path::Prefix(path) => kept.path.starts_with(path),
+                Path::Below(path) => contains(path, &kept.path),
+            };
             let is_first = kept.candidate.priority > missing.priority;
             let can_be_wrong = !is_first || kept.is_widened;
             can_be_wrong && (is_inside || contains(&kept.path, missing.path.text()))

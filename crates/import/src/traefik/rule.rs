@@ -186,7 +186,7 @@ mod tests {
             };
             let path = match case.path {
                 Path::Exact(path) => format!("={path}"),
-                Path::Prefix(path) => path,
+                Path::Prefix(path) | Path::Below(path) => path,
             };
             let partial = if case.is_partial { "?" } else { "" };
             format!("{host}{path}{partial}")

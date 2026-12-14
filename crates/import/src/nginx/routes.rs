@@ -11,7 +11,7 @@ use super::{
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
     directive::Directive,
-    route::{Action, contains, difference, is_same},
+    route::{Action, Path, contains, difference, is_same},
 };
 
 /// How regular expressions for names that begin with a dot start.
@@ -147,7 +147,11 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
             missing.push((location.setting, path));
             continue;
         }
-        if let Some(message) = difference(&path, is_exact) {
+        let compared = match is_exact {
+            true => Path::Exact(path.clone()),
+            false => Path::Prefix(path.clone()),
+        };
+        if let Some(message) = difference(&compared) {
             context.notes.add(Differs, location.setting, message);
         }
         kept.push(Kept {

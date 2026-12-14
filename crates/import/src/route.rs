@@ -33,6 +33,8 @@ pub enum Path {
     Exact(String),
     /// Compared as text, so `/a` also stands for `/ab`.
     Prefix(String),
+    /// `/a` and `/a/b`, but not `/ab`. This is what 3lisx does.
+    Below(String),
 }
 
 impl Path {
@@ -42,7 +44,16 @@ impl Path {
 
     pub fn text(&self) -> &str {
         match self {
-            Self::Exact(path) | Self::Prefix(path) => path,
+            Self::Exact(path) | Self::Prefix(path) | Self::Below(path) => path,
+        }
+    }
+
+    /// The requests that fit both.
+    pub fn and<'a>(&'a self, other: &'a Self) -> Option<&'a Self> {
+        match (self, other) {
+            (one, other) if other.contains(one) => Some(one),
+            (one, other) if one.contains(other) => Some(other),
+            _ => None,
         }
     }
 
@@ -51,6 +62,12 @@ impl Path {
         match self {
             Self::Exact(_) => self == other,
             Self::Prefix(path) => other.text().starts_with(path),
+            // As text, `/a` also stands for `/ab`.
+            Self::Below(path) if matches!(other, Self::Prefix(_)) => {
+                let rest = other.text().strip_prefix(path.as_str());
+                rest.is_some_and(|rest| rest.starts_with('/'))
+            }
+            Self::Below(path) => contains(path, other.text()),
         }
     }
 }
@@ -67,15 +84,13 @@ pub fn contains(outer: &str, inner: &str) -> bool {
 }
 
 /// What a route does differently from a server that compares paths as text.
-pub fn difference(path: &str, is_exact: bool) -> Option<String> {
-    if is_exact {
-        Some(format!("also counts for everything below {path:?}"))
-    } else if path.ends_with('/') {
-        None
-    } else {
-        Some(format!(
+pub fn difference(path: &Path) -> Option<String> {
+    match path {
+        Path::Exact(path) => Some(format!("also counts for everything below {path:?}")),
+        Path::Prefix(path) if !path.ends_with('/') => Some(format!(
             "only whole parts of a path count, so not for \"{path}x\""
-        ))
+        )),
+        Path::Prefix(_) | Path::Below(_) => None,
     }
 }
 
@@ -106,6 +121,17 @@ pub fn literal(text: &str) -> Result<&str, &'static str> {
     match text.contains(['{', '}']) {
         true => Err("braces are not possible in the target"),
         false => Ok(text),
+    }
+}
+
+/// Adds scheme and host if the target is only a path.
+pub fn complete(target: &str, scheme: &str, has_usual_port: bool) -> Result<String, &'static str> {
+    if target.starts_with("http://") || target.starts_with("https://") {
+        return Ok(target.into());
+    }
+    match target.starts_with('/') && has_usual_port {
+        true => Ok(format!("{scheme}://{{host}}{target}")),
+        false => Err("only a complete address is possible as the target"),
     }
 }
 

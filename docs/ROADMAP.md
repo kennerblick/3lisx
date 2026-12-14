@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: import from Apache
+## Next task: import from HAProxy
 
-**Goal.** A configuration of the Apache HTTP Server becomes a configuration of 3lisx, with the
-same rules as for [NGINX, Traefik and Caddy](MIGRATION.md).
+**Goal.** A configuration of HAProxy becomes a configuration of 3lisx, with the same rules as
+for [NGINX, Traefik, Caddy and Apache](MIGRATION.md).
 
-**Open decisions.** Whether `.htaccess` files are read as well. They are spread over the
-directories of the websites and can protect parts of them.
+**Open decisions.** How much of its language for conditions is translated, and what happens
+with TCP, which 3lisx does not forward.
 
 ## Documents that follow with their feature
 
