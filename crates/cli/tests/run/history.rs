@@ -97,7 +97,8 @@ fn rollback_activates_and_writes_an_older_version() {
     let other = fs::File::open(&server.directory).unwrap();
     other.lock().unwrap();
     assert_eq!(rollback(&first, ""), 1, "another program is changing it");
-    drop(other);
+    // Closing the file is not enough while another test starts a program, which inherits it.
+    other.unlock().unwrap();
     assert_eq!(active(), changed);
 
     assert_eq!(rollback(&first, "too slow"), 0);
