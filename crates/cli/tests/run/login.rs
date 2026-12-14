@@ -11,14 +11,14 @@ impl Management {
         self.command("user", args)
     }
 
-    fn password(&self, args: &[&str]) -> String {
+    pub fn password(&self, args: &[&str]) -> String {
         let output = self.user(args);
         assert!(output.status.success());
         String::from_utf8(output.stdout).unwrap().trim().into()
     }
 
     /// What browsers add to requests of the own pages.
-    fn origin(&self) -> String {
+    pub fn origin(&self) -> String {
         format!("Origin: https://127.0.0.1:{}", self.port)
     }
 
@@ -28,14 +28,14 @@ impl Management {
     }
 
     /// The header with the cookie of a new session.
-    fn session(&self, name: &str, password: &str) -> String {
+    pub fn session(&self, name: &str, password: &str) -> String {
         let answer = self.log_in(name, password);
         assert_eq!(answer.status, 200);
         let cookie = set_cookie(&answer);
         format!("Cookie: other=1; {}", cookie.split(';').next().unwrap())
     }
 
-    fn status_with(&self, access: &str) -> u16 {
+    pub fn status_with(&self, access: &str) -> u16 {
         self.ask("GET", "/status", &[access], "").status
     }
 }

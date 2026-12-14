@@ -47,7 +47,7 @@ Both processes come from the same executable.
 | Automatic certificates (ACME) | `crates/certs` | exists |
 | Control socket, client side | `crates/control` | exists |
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
-| Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history and password exist |
+| Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history, password and second factor exist |
 | Security checks | `crates/scan` | exists |
 | Importers | `crates/import` | M6 |
 
@@ -454,6 +454,9 @@ exist, the rest of this section is planned.
   ends all sessions of the user.
 - Five wrong passwords from an address block its logins for 15 minutes, with status 429.
   IPv6 addresses count by their /64 network. At most two passwords are checked at a time.
+- Users can add a [second factor](DECISIONS.md#adr-0025-second-factor). Nothing is stored
+  until the app has proved with a code that it knows the secret. Adding it ends the other
+  sessions of the user. Five wrong codes block further ones for this user for 15 minutes.
 - `PUT /config` is refused with 409 if somebody has edited the configuration file without
   activating it. No edit is lost that way.
 - At most 64 connections, 60 seconds each, 1 MiB per request.
@@ -472,6 +475,8 @@ exist, the rest of this section is planned.
 | `POST /session` | Log in | none |
 | `GET /session`, `DELETE /session` | Own name and role, log out | read-only |
 | `PUT /session/password` | Change the own password | read-only |
+| `GET`, `POST`, `PUT /session/second-factor` | Show the own second factor, propose one, add it | read-only |
+| `POST /session/second-factor/remove` | Remove the own second factor | read-only |
 | `GET /status` | Version, start, active configuration | read-only |
 | `GET /config` | Active configuration | read-only |
 | `POST /config/check` | Check a configuration, change nothing | read-only |

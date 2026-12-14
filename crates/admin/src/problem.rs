@@ -10,6 +10,8 @@ use crate::login::PAUSE;
 pub struct Problem {
     pub status: StatusCode,
     pub detail: String,
+    /// For programs, where the status is not enough.
+    pub reason: Option<&'static str>,
     /// Mistakes in a configuration.
     pub problems: Option<Value>,
 }
@@ -19,6 +21,7 @@ impl Problem {
         Self {
             status,
             detail: detail.into(),
+            reason: None,
             problems: None,
         }
     }
@@ -33,6 +36,7 @@ impl Problem {
         Self {
             status: response.status(),
             detail: content["error"].as_str().unwrap_or_default().into(),
+            reason: None,
             problems: content.get_mut("problems").map(Value::take),
         }
     }
@@ -45,6 +49,9 @@ impl IntoResponse for Problem {
             "status": self.status.as_u16(),
             "detail": self.detail,
         });
+        if let Some(reason) = self.reason {
+            content["reason"] = reason.into();
+        }
         if let Some(problems) = self.problems {
             content["problems"] = problems;
         }

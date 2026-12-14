@@ -8,7 +8,7 @@ const en = {
   name: "Name",
   password: "Password",
   wrongCredentials: "Name or password is wrong.",
-  tooManyAttempts: "Too many wrong passwords. Try again in 15 minutes.",
+  tooManyAttempts: "Too many failed attempts. Try again in 15 minutes.",
   firstUser: "Users are created on the server:",
 
   navigation: "Pages",
@@ -123,6 +123,31 @@ const en = {
   wrongPassword: "The current password is wrong.",
   passwordChanged: "The password has been changed. Log in with the new one.",
 
+  secondFactor: "Second factor",
+  secondFactorHint:
+    "With a second factor, a stolen password is not enough to log in. An authenticator app on your phone shows a new code every 30 seconds, and the login asks for it.",
+  setUp: "Set up",
+  scan: "Scan this picture with an authenticator app:",
+  qrCode: "QR code with the key for the app",
+  orType: "Or type this key into the app:",
+  openApp: "Open the app on this device",
+  code: "Code",
+  codeHint: "From the app, or one of your recovery codes.",
+  newCodeHint: "The six digits that the app shows now. All your other sessions will end.",
+  wrongCode: "The code is wrong or was already used. If this happens again, check the clocks.",
+  switchOn: "Switch on",
+  switchOff: "Switch off",
+  factorAdded: "From now on, the login asks for a code.",
+  recoveryCodes: "Recovery codes",
+  recoveryCodesHint:
+    "If you lose the app, each of these works once instead of a code. Store them in a safe place now, they are not shown again.",
+  codesStored: "I have stored them",
+  secondFactorOn: "The login asks for a code.",
+  codesLeft: "Unused recovery codes",
+  removeFactor: "Switch off or set up anew",
+  removeFactorHint:
+    "For a new phone or new recovery codes, switch the second factor off and set it up again.",
+
   roles: {
     "read-only": "read only",
     operator: "operator",
@@ -140,7 +165,7 @@ const de: typeof en = {
   name: "Name",
   password: "Passwort",
   wrongCredentials: "Name oder Passwort ist falsch.",
-  tooManyAttempts: "Zu viele falsche Passwörter. Bitte in 15 Minuten erneut versuchen.",
+  tooManyAttempts: "Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.",
   firstUser: "Benutzer werden auf dem Server angelegt:",
 
   navigation: "Seiten",
@@ -305,6 +330,33 @@ const de: typeof en = {
   passwordsDiffer: "Die neuen Passwörter stimmen nicht überein.",
   wrongPassword: "Das aktuelle Passwort ist falsch.",
   passwordChanged: "Das Passwort wurde geändert. Melde dich mit dem neuen an.",
+
+  secondFactor: "Zweiter Faktor",
+  secondFactorHint:
+    "Mit einem zweiten Faktor reicht ein gestohlenes Passwort nicht für die Anmeldung. Eine Authenticator-App auf deinem Handy zeigt alle 30 Sekunden einen neuen Code, nach dem die Anmeldung fragt.",
+  setUp: "Einrichten",
+  scan: "Scanne dieses Bild mit einer Authenticator-App:",
+  qrCode: "QR-Code mit dem Schlüssel für die App",
+  orType: "Oder gib diesen Schlüssel in die App ein:",
+  openApp: "App auf diesem Gerät öffnen",
+  code: "Code",
+  codeHint: "Aus der App oder einer deiner Ersatzcodes.",
+  newCodeHint:
+    "Die sechs Ziffern, die die App jetzt zeigt. Alle deine anderen Sitzungen werden beendet.",
+  wrongCode:
+    "Der Code ist falsch oder wurde schon benutzt. Wenn das wieder passiert, prüfe die Uhren.",
+  switchOn: "Einschalten",
+  switchOff: "Ausschalten",
+  factorAdded: "Ab jetzt fragt die Anmeldung nach einem Code.",
+  recoveryCodes: "Ersatzcodes",
+  recoveryCodesHint:
+    "Wenn du die App verlierst, gilt jeder davon einmal anstelle eines Codes. Bewahre sie jetzt sicher auf, sie werden nicht noch einmal angezeigt.",
+  codesStored: "Ich habe sie aufbewahrt",
+  secondFactorOn: "Die Anmeldung fragt nach einem Code.",
+  codesLeft: "Unbenutzte Ersatzcodes",
+  removeFactor: "Ausschalten oder neu einrichten",
+  removeFactorHint:
+    "Für ein neues Handy oder neue Ersatzcodes schalte den zweiten Faktor aus und richte ihn wieder ein.",
 
   roles: {
     "read-only": "nur lesen",

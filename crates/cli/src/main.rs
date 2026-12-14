@@ -24,6 +24,7 @@ Usage:
   3lisx user create <name> <role>          create a user and print the first password
   3lisx user list                          list names and roles of the users
   3lisx user reset-password <name>         print a new password, end all sessions
+  3lisx user remove-second-factor <name>   let the password be enough again
   3lisx user delete <name>                 end the access of a user
   3lisx token create <name> <role> <days>  create a token for this API and print it
   3lisx token list                         list names, roles and expiry of the tokens
@@ -59,6 +60,7 @@ fn main() -> ExitCode {
         ["user", "create", name, role] => admin::create_user(name, role),
         ["user", "list"] => admin::list_users(),
         ["user", "reset-password", name] => admin::reset_password(name),
+        ["user", "remove-second-factor", name] => admin::remove_second_factor(name),
         ["user", "delete", name] => admin::delete_user(name),
         ["token", "create", name, role, days] => admin::create_token(name, role, days),
         ["token", "list"] => admin::list_tokens(),

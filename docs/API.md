@@ -54,7 +54,19 @@ management. Browsers add it by themselves. `DELETE /session` logs out.
 `PUT /session/password` with `{"current": "…", "new": "…"}` changes the password and ends
 all sessions of the user. It has at least 12 characters and at most 1000 bytes.
 
-After five wrong passwords, the answer is 429 for 15 minutes.
+After five failed attempts, the answer is 429 for 15 minutes.
+
+### Second factor
+
+If the user has a second factor, the login also needs `"code"`. Without it, the answer is
+401 with `"reason": "code-missing"`. A code from the app and a recovery code work once each.
+
+| Request to `/session/second-factor` | Purpose |
+| --- | --- |
+| `GET` | Whether it is active and how many recovery codes are left |
+| `POST` | Propose a secret, change nothing |
+| `PUT` with `{"password": "…", "secret": "…", "code": "…"}` | Add it, end the other sessions and get the recovery codes |
+| `POST …/remove` with `{"password": "…", "code": "…"}` | Remove it |
 
 ## Change the configuration
 

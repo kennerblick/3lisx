@@ -5,6 +5,19 @@ export interface Account {
   role: "read-only" | "operator" | "administrator";
 }
 
+export interface SecondFactor {
+  active: boolean;
+  /** How many are left. */
+  recovery_codes: number;
+}
+
+/** A secret for an authenticator app. */
+export interface Proposal {
+  secret: string;
+  uri: string;
+  qr_code: string[];
+}
+
 export interface Status {
   version: string;
   started: string;
@@ -118,6 +131,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly reason?: "code-missing" | "wrong-code",
   ) {
     super(message);
   }
@@ -146,17 +160,19 @@ async function send(path: string, options: RequestInit): Promise<Response> {
   if (response.status === 401) {
     sessionEnded();
   }
-  const { detail, problems } = (await response.json().catch(() => ({}))) as {
+  const { detail, reason, problems } = (await response.json().catch(() => ({}))) as {
     detail?: string;
+    reason?: "code-missing" | "wrong-code";
     problems?: Problem[];
   };
   const mistakes = problems?.map(({ at, message }) => `${at}: ${message}`) ?? [];
   const message = [detail ?? response.statusText, ...mistakes].join("\n");
-  throw new ApiError(response.status, message);
+  throw new ApiError(response.status, message, reason);
 }
 
-export async function logIn(name: string, password: string): Promise<Account> {
-  return (await request("POST", "/session", { name, password })).json();
+/** The code may be empty if the user has no second factor. */
+export async function logIn(name: string, password: string, code: string): Promise<Account> {
+  return (await request("POST", "/session", { name, password, code })).json();
 }
 
 export async function getAccount(): Promise<Account> {
@@ -169,6 +185,30 @@ export async function logOut() {
 
 export async function changePassword(current: string, password: string) {
   await request("PUT", "/session/password", { current, new: password });
+}
+
+export async function getSecondFactor(): Promise<SecondFactor> {
+  return (await request("GET", "/session/second-factor")).json();
+}
+
+/** Changes nothing yet. */
+export async function proposeSecondFactor(): Promise<Proposal> {
+  return (await request("POST", "/session/second-factor")).json();
+}
+
+/** Returns the recovery codes. */
+export async function addSecondFactor(
+  password: string,
+  secret: string,
+  code: string,
+): Promise<string[]> {
+  const content = { password, secret, code };
+  const response = await request("PUT", "/session/second-factor", content);
+  return (await response.json()).recovery_codes;
+}
+
+export async function removeSecondFactor(password: string, code: string) {
+  await request("POST", "/session/second-factor/remove", { password, code });
 }
 
 export async function getStatus(): Promise<Status> {
