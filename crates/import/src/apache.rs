@@ -5,7 +5,6 @@
 //! certificate. `known` contains what 3lisx can do without.
 
 mod access;
-mod disk;
 mod files;
 mod headers;
 mod hosts;
@@ -30,7 +29,6 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-use disk::Disk;
 use elisx_config::{Certificate, Listener, Protocol, Upstream};
 use files::Content;
 use hosts::{Bound, Claims, Sockets};
@@ -41,6 +39,7 @@ use crate::{
     Import,
     Level::{Differs, LeftOut},
     directive::Directive,
+    disk::Disk,
     group::{self, Group},
     note::Notes,
     output::{Parts, listeners},

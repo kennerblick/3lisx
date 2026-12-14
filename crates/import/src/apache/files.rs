@@ -5,7 +5,6 @@ use std::{collections::HashSet, rc::Rc};
 use super::{
     Context, Place,
     access::Access,
-    disk::Disk,
     pattern::Pattern,
     section::{Kind, Reason, Section},
     server::Server,
@@ -13,6 +12,7 @@ use super::{
 use crate::{
     Level::{Differs, NotNeeded},
     directive::Directive,
+    disk::Disk,
     note::Notes,
 };
 

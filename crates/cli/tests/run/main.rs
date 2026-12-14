@@ -10,6 +10,7 @@ mod history;
 mod import;
 mod import_apache;
 mod import_caddy;
+mod import_haproxy;
 mod import_traefik;
 mod login;
 mod openapi;

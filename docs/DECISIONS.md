@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0029 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -36,6 +36,7 @@ not rewritten; a new one replaces them.
 | [0027](#adr-0027-import-from-traefik) | From files of Traefik and Compose, without access to Docker | Accepted |
 | [0028](#adr-0028-import-from-caddy) | From the Caddyfile, not from JSON | Accepted |
 | [0029](#adr-0029-import-from-apache) | Files named `.htaccess` are found, but not translated | Accepted |
+| [0030](#adr-0030-import-from-haproxy) | Only conditions for host, path and HTTPS are translated, TCP is only reported | Accepted |
 
 ## ADR-0001: Rust
 
@@ -572,3 +573,25 @@ pattern. Patterns that it does not understand count as if they fit everything.
 **Consequence.** The import has to run on the server or where the directories of the websites
 are. If it cannot read one, the site is commented out, too. Most websites with PHP need another
 solution, because 3lisx does not run programs.
+
+## ADR-0030: Import from HAProxy
+
+**Context.** In HAProxy, conditions decide about everything: which backend answers, who is
+refused, and what changes. They can ask for nearly everything, for example addresses,
+cookies, counters and the state of servers. HAProxy also forwards TCP without HTTP.
+
+| Option | Assessment |
+| --- | --- |
+| Translate conditions for host, path and HTTPS | These are the ones that routes of 3lisx can express. Other sites need work by hand. |
+| Rebuild as many conditions as possible | 3lisx would need a language for conditions, too. |
+| No import | The report alone already shows what is missing for a migration. |
+
+**Decision.** `3lisx import haproxy <haproxy.cfg> ...` follows the rules of
+[ADR-0026](#adr-0026-import-from-nginx). It follows the requests for each host through the
+rules in the order of HAProxy. A condition for something else counts as unknown: if other
+rules would then answer requests that it could have refused or sent elsewhere, the site is
+commented out. Sections with `mode tcp` are only reported.
+
+**Consequence.** Sites with address rules, passwords or limits from counters are commented
+out. Sections without a host name in their conditions are left out, because 3lisx needs one.
+Whoever forwards TCP still needs HAProxy for it.

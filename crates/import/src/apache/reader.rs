@@ -5,11 +5,8 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-use super::{
-    disk::Disk,
-    parser::{Line, parse, words},
-};
-use crate::{Level::NotNeeded, directive::Directive, note::Notes};
+use super::parser::{Line, parse, words};
+use crate::{Level::NotNeeded, directive::Directive, disk::Disk, note::Notes};
 
 const DEEPEST_INCLUDE: usize = 16;
 

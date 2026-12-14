@@ -149,7 +149,11 @@ pub fn arrange<P: Place>(notes: &mut Notes, host: &str, candidates: &[Candidate<
                 Path::Below(path) => contains(path, &kept.path),
             };
             let is_first = kept.candidate.priority > missing.priority;
-            let can_be_wrong = !is_first || kept.is_widened;
+            // A route for `/a/` also answers `/a`.
+            let is_refused_without_slash = missing.result.is_none()
+                && is_same(&kept.path, missing.path.text())
+                && kept.path != missing.path.text();
+            let can_be_wrong = !is_first || kept.is_widened || is_refused_without_slash;
             can_be_wrong && (is_inside || contains(&kept.path, missing.path.text()))
         };
         if let Some(kept) = kept.iter().find(answers) {

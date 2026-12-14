@@ -1,6 +1,6 @@
 use std::{fs::File, path::Path, process::ExitCode};
 
-use elisx_import::{Import, apache, caddy, nginx, traefik};
+use elisx_import::{Import, apache, caddy, haproxy, nginx, traefik};
 
 use crate::check::examine;
 
@@ -10,6 +10,10 @@ pub fn from_apache(path: &str) -> ExitCode {
 
 pub fn from_caddy(path: &str) -> ExitCode {
     translate(&[path], |paths| caddy::import(paths[0]))
+}
+
+pub fn from_haproxy(paths: &[&str]) -> ExitCode {
+    translate(paths, haproxy::import)
 }
 
 pub fn from_nginx(path: &str) -> ExitCode {

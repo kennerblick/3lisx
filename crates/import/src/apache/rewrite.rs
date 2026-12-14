@@ -2,12 +2,12 @@
 
 use super::{
     Place,
-    pattern::{Rule as Expression, expression},
     target::{Found, expand, status},
 };
 use crate::{
     Level::{Differs, NotNeeded},
     directive::Directive,
+    expression::{Rule as Expression, expression},
     note::Notes,
     route::Path,
 };
