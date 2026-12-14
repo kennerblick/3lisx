@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
     thread::{sleep, spawn},
     time::Duration,
@@ -112,14 +112,14 @@ const SAME: [(&str, &str, &str); 19] = [
     ("moved.test", "/", "3xx https://new.test/"),
 ];
 
-struct Ports {
-    http: u16,
-    https: u16,
+pub struct Ports {
+    pub http: u16,
+    pub https: u16,
 }
 
 impl Ports {
     /// Status, target of a redirect, `X-Frame-Options` and, after a success, the content.
-    fn ask(&self, directory: &Path, host: &str, path: &str) -> String {
+    pub fn ask(&self, directory: &Path, host: &str, path: &str) -> String {
         let (scheme, port) = match host {
             "localhost" => ("https", self.https),
             _ => ("http", self.http),
@@ -152,7 +152,7 @@ impl Ports {
 }
 
 /// Answers every request with what it received.
-fn start_backend() -> u16 {
+pub fn start_backend() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     spawn(move || {
@@ -241,9 +241,9 @@ fn ask_nginx(directory: &Path, ports: &Ports) -> Vec<String> {
     answers
 }
 
-fn import(path: &Path) -> Output {
+pub fn import(program: &str, files: &[PathBuf]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_3lisx"));
-    command.args(["import", "nginx"]).arg(path);
+    command.args(["import", program]).args(files);
     command.output().unwrap()
 }
 
@@ -259,7 +259,7 @@ fn imported_sites_answer_like_nginx() {
     let server = Running::start("import", |directory| {
         write_files(directory, &ports, backend);
         expected = ask_nginx(directory, &ports);
-        let output = import(&directory.join("nginx/nginx.conf"));
+        let output = import("nginx", &[directory.join("nginx/nginx.conf")]);
         notes = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{notes}");
         String::from_utf8(output.stdout).unwrap()
@@ -288,19 +288,23 @@ fn imported_sites_answer_like_nginx() {
 fn mistakes_are_found_where_they_are() {
     let directory = std::env::temp_dir().join(format!("elisx-mistakes-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();
-    let main = directory.join("nginx.conf");
+    let main = [directory.join("nginx.conf")];
     for (text, expected) in [
         ("http {", "nginx.conf:1: a block is not closed"),
         ("http { include missing.conf; }", "missing.conf"),
         ("include nginx.conf;", "include each other"),
         ("events {}", "at least one listener is required"),
     ] {
-        fs::write(&main, text).unwrap();
-        let output = import(&main);
+        fs::write(&main[0], text).unwrap();
+        let output = import("nginx", &main);
         let message = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(1), "{text}");
         assert!(message.contains(expected), "{message}");
     }
     fs::remove_dir_all(&directory).unwrap();
-    assert_eq!(import(&main).status.code(), Some(2), "does not exist");
+    assert_eq!(
+        import("nginx", &main).status.code(),
+        Some(2),
+        "does not exist"
+    );
 }

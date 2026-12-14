@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use elisx_config::{Upstream, check_server};
 
-use super::{Notes, parser::Directive};
+use super::parser::Directive;
 use crate::{
     Level::{Differs, LeftOut, NotNeeded},
-    output::new_name,
+    note::Notes,
+    output::{upstream_for, with_port},
 };
 
 #[derive(Default)]
@@ -88,16 +89,7 @@ impl Upstreams {
         for server in &servers {
             check_server(server)?;
         }
-        if let Some(known) = self.used.iter().find(|u| u.servers == servers) {
-            return Ok(known.name.clone());
-        }
-        let name = new_name(host, self.used.iter().map(|u| u.name.as_str()));
-        self.used.push(Upstream {
-            name: name.clone(),
-            servers,
-            check: None,
-        });
-        Ok(name)
+        Ok(upstream_for(&mut self.used, host, servers, None))
     }
 
     pub fn into_parts(self, notes: &mut Notes) -> Vec<Upstream> {
@@ -130,15 +122,4 @@ fn server(notes: &mut Notes, setting: &Directive) -> Option<String> {
         notes.add(Differs, setting, message);
     }
     Some(with_port(address, 80))
-}
-
-fn with_port(host: &str, port: u16) -> String {
-    let has_port = host
-        .rsplit_once(':')
-        .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
-    if has_port {
-        host.into()
-    } else {
-        format!("{host}:{port}")
-    }
 }

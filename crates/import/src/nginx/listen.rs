@@ -5,10 +5,11 @@ use std::{
 
 use elisx_config::{Listener, Protocol};
 
-use super::{Notes, parser::Directive};
+use super::parser::Directive;
 use crate::{
     Level::{Differs, LeftOut},
-    output::new_name,
+    note::Notes,
+    output::new_listener,
 };
 
 /// All addresses of the configuration.
@@ -30,16 +31,7 @@ impl Listeners {
                 continue;
             }
             let used = listeners.values().map(|l| l.name.as_str());
-            let listener = Listener {
-                name: new_name(&describe(&address, https), used),
-                address,
-                protocol: if https {
-                    Protocol::Https
-                } else {
-                    Protocol::Http
-                },
-                tls_profile: None,
-            };
+            let listener = new_listener(address, https, used);
             listeners.insert(address, listener);
         }
         Self(listeners)
@@ -115,22 +107,6 @@ fn everywhere(address: &SocketAddr) -> SocketAddr {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, address.port()).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, address.port()).into(),
     }
-}
-
-/// `http`, `https6-8443` or `http-127.0.0.1-8080`.
-fn describe(address: &SocketAddr, https: bool) -> String {
-    let (protocol, usual_port) = if https { ("https", 443) } else { ("http", 80) };
-    let mut name = protocol.to_owned();
-    if address.is_ipv6() {
-        name.push('6');
-    }
-    if !address.ip().is_unspecified() {
-        name += &format!("-{}", address.ip());
-    }
-    if address.port() != usual_port {
-        name += &format!("-{}", address.port());
-    }
-    name
 }
 
 fn explain(notes: &mut Notes, listen: &Directive, listener: &Listener) {

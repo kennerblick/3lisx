@@ -360,3 +360,17 @@ fn comments_cannot_be_left_by_strange_names() {
     assert_eq!(import.inactive_sites, 1);
     assert!(config.admin.is_none() && config.sites.is_empty());
 }
+
+#[test]
+fn wildcards_do_not_replace_missing_hosts() {
+    let (import, config) = import(
+        "server { server_name *.example; location / { proxy_pass http://app; } }
+         server { server_name admin.example; location / { auth_basic on; proxy_pass http://b; } }",
+    );
+    assert!(config.sites.is_empty(), "{}", import.text);
+    assert!(
+        import
+            .text
+            .contains("requests for \"admin.example\" would reach it")
+    );
+}

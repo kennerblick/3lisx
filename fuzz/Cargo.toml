@@ -50,5 +50,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "import_traefik"
+path = "fuzz_targets/import_traefik.rs"
+test = false
+doc = false
+bench = false
+
 # Separate from the main workspace, because it needs a nightly compiler.
 [workspace]

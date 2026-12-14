@@ -1,16 +1,27 @@
 use std::{fs::File, path::Path, process::ExitCode};
 
-use elisx_import::nginx;
+use elisx_import::{Import, nginx, traefik};
 
 use crate::check::examine;
 
-/// Prints a configuration for 3lisx and, separately, what is missing or different in it.
 pub fn from_nginx(path: &str) -> ExitCode {
-    if let Err(e) = File::open(path) {
-        eprintln!("error: cannot read {path}: {e}");
-        return ExitCode::from(2);
+    translate(&[path], |paths| nginx::import(paths[0]))
+}
+
+pub fn from_traefik(paths: &[&str]) -> ExitCode {
+    translate(paths, traefik::import)
+}
+
+/// Prints a configuration for 3lisx and, separately, what is missing or different in it.
+fn translate(paths: &[&str], import: fn(&[&Path]) -> Result<Import, String>) -> ExitCode {
+    for path in paths {
+        if let Err(e) = File::open(path) {
+            eprintln!("error: cannot read {path}: {e}");
+            return ExitCode::from(2);
+        }
     }
-    let import = match nginx::import(Path::new(path)) {
+    let paths: Vec<&Path> = paths.iter().map(Path::new).collect();
+    let import = match import(&paths) {
         Ok(import) => import,
         Err(message) => {
             eprintln!("error: {message}");

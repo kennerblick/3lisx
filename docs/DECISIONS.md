@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 and 0026 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0027 on 2026-12-14.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -33,6 +33,7 @@ not rewritten; a new one replaces them.
 | [0024](#adr-0024-security-checks) | On request, only own sites, ordinary requests from the server | Accepted |
 | [0025](#adr-0025-second-factor) | Codes of authenticator apps, optional for each user | Accepted |
 | [0026](#adr-0026-import-from-nginx) | A command that only reads and reports, doubtful sites are commented out | Accepted |
+| [0027](#adr-0027-import-from-traefik) | From files of Traefik and Compose, without access to Docker | Accepted |
 
 ## ADR-0001: Rust
 
@@ -502,3 +503,26 @@ reason. The import knows which settings are harmless, and treats all others as i
 **Consequence.** Sites with PHP, `rewrite`, conditions or protected areas are usually
 commented out. Private keys are not read, so `3lisx check` has to judge them afterwards. The
 crate `glob` finds included files.
+
+## ADR-0027: Import from Traefik
+
+**Context.** Traefik collects its routes from several places, most often from the labels of
+containers.
+
+| Option | Assessment |
+| --- | --- |
+| Files of Traefik in YAML and TOML, labels in Compose files | Works without Docker and on another machine. Containers that were started without Compose are missing. |
+| Ask Docker for the running containers | Finds all labels. Access to Docker means the rights of root in practice. |
+| Ask the API of Traefik | Everything is already combined. It is often switched off or protected, and passwords are part of its answers. |
+
+**Decision.** `3lisx import traefik <file> ...` reads the files that it gets and follows the
+rules of [ADR-0026](#adr-0026-import-from-nginx). The crate `saphyr-parser` reads YAML,
+because the notes need the numbers of the lines. Variables of Compose end the import, since
+their values are unknown. Automatic certificates are translated, but the result is only valid
+after a person has agreed to the terms of the certificate authority in it.
+
+A site is also commented out if its wildcard would answer for a host that is missing in the
+result. This now applies to NGINX, too.
+
+**Consequence.** Names of containers as backends only work if 3lisx runs in the same Docker
+network. Kubernetes and other sources of Traefik are not supported.

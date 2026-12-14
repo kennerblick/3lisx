@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use elisx_config::RequestLimit;
 
 use super::{Context, known, parser::Directive};
-use crate::Level::{Differs, LeftOut};
+use crate::{
+    Level::{Differs, LeftOut},
+    route::is_only_from_backends,
+};
 
 /// Without an entry, NGINX accepts bodies of 1 MiB.
 const DEFAULT_MAX_BODY_MIB: u32 = 1;
@@ -15,9 +18,6 @@ const FOR_SITES: [&str; 4] = [
     "limit_req",
     "proxy_hide_header",
 ];
-
-/// 3lisx would replace what the backend sends, which can break logins.
-const ONLY_FROM_BACKENDS: [&str; 3] = ["link", "set-cookie", "www-authenticate"];
 
 /// What backends get from 3lisx in any case.
 const REQUESTED_HOST: [&str; 4] = [
@@ -155,12 +155,7 @@ impl Scope {
 
     /// The block cannot be used without somebody looking at it.
     pub fn doubt(&mut self, context: &mut Context, setting: &Directive, message: &str) {
-        context.notes.add(LeftOut, setting, message);
-        let Directive {
-            name, file, line, ..
-        } = setting;
-        self.doubts
-            .push(format!("{file}:{line}: {name}: {message}"));
+        self.doubts.push(context.notes.doubt(setting, message));
     }
 
     fn protect(
@@ -226,7 +221,7 @@ impl Scope {
         let (name, value) = (setting.argument(0), setting.argument(1));
         let message = if value.contains('$') {
             "variables are not possible, so the header is missing"
-        } else if ONLY_FROM_BACKENDS.contains(&name.to_ascii_lowercase().as_str()) {
+        } else if is_only_from_backends(name) {
             "3lisx would replace the headers of the backend, so this one is missing"
         } else if contains(&self.added_headers, name) {
             "a header can only have one value, so this one is missing"

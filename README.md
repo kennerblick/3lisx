@@ -78,7 +78,7 @@ or I/O errors.
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, data model, API, configuration activation |
 | [Command line](docs/COMMANDS.md) | All commands |
-| [Migration](docs/MIGRATION.md) | Import from NGINX |
+| [Migration](docs/MIGRATION.md) | Import from NGINX and Traefik |
 | [API](docs/API.md) | First steps with the management API |
 | [Security](docs/SECURITY.md) | Reporting vulnerabilities, threat model, TLS and post-quantum policy |
 | [Decisions](docs/DECISIONS.md) | Architecture decision records |

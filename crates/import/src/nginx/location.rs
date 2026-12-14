@@ -1,12 +1,15 @@
-use elisx_config::{Route, check_path};
+use elisx_config::check_path;
 
 use super::{
     Context,
     parser::Directive,
-    redirect::{ALWAYS_TEMPORARY, Origin, Reply},
+    redirect::{Origin, Reply},
     scope::{Place, Scope, is_fixed_path},
 };
-use crate::Level::{Differs, LeftOut};
+use crate::{
+    Level::Differs,
+    route::{ALWAYS_TEMPORARY, Action},
+};
 
 /// Settings that belong to this module, all others to `scope`.
 const OWN: [&str; 12] = [
@@ -60,30 +63,6 @@ impl Matcher {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Action {
-    Upstream(String),
-    Root(String),
-    Redirect(String),
-}
-
-impl Action {
-    pub fn route(&self, path: String) -> Route {
-        let mut route = Route {
-            path,
-            upstream: None,
-            root: None,
-            redirect: None,
-        };
-        match self {
-            Self::Upstream(name) => route.upstream = Some(name.clone()),
-            Self::Root(directory) => route.root = Some(directory.clone()),
-            Self::Redirect(target) => route.redirect = Some(target.clone()),
-        }
-        route
-    }
-}
-
 pub struct Location<'a> {
     pub setting: &'a Directive,
     pub matcher: Matcher,
@@ -101,7 +80,7 @@ pub fn convert<'a>(
     origin: &Origin,
     result: &mut Vec<Location<'a>>,
 ) {
-    let first_note = context.notes.0.len();
+    let first_note = context.notes.count();
     let matcher = Matcher::of(setting);
     // Doubts about the whole server do not concern a single location.
     let mut outer = outer.clone();
@@ -115,10 +94,7 @@ pub fn convert<'a>(
     }
     if scope.is_protected() || !scope.doubts.is_empty() {
         action = None;
-        // What else differs in it does not matter any more.
-        let mut own_notes = context.notes.0.split_off(first_note);
-        own_notes.retain(|note| note.level == LeftOut);
-        context.notes.0.extend(own_notes);
+        context.notes.only_left_out_since(first_note);
     }
     for inner in setting.named("location") {
         convert(context, inner, &scope, place, origin, result);
