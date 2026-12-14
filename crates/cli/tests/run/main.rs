@@ -7,6 +7,7 @@ mod admin;
 mod common;
 mod control;
 mod history;
+mod import;
 mod login;
 mod openapi;
 mod second_factor;

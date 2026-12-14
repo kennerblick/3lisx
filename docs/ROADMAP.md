@@ -25,15 +25,15 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: import from NGINX
+## Next task: import from Traefik
 
-**Goal.** An NGINX configuration becomes a configuration of 3lisx, and nothing is dropped
-silently.
+**Goal.** A Traefik configuration becomes a configuration of 3lisx, with the same rules as
+for [NGINX](MIGRATION.md).
 
-**Open decisions.** Where the import runs, how it reads the files, and what happens to
-settings that 3lisx does not support.
+**Open decisions.** Which sources are read. Traefik gets its routes from files, but usually
+from labels of containers.
 
 ## Documents that follow with their feature
 
-`QUICKSTART.md`, `CONFIGURATION.md`, `MIGRATION.md`,
+`QUICKSTART.md`, `CONFIGURATION.md`,
 `SUPPORT.md` and `CHANGELOG.md` are written when there is something to describe.

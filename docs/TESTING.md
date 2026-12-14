@@ -29,7 +29,8 @@ Tests for file permissions only run on Linux and other Unix systems. The TLS tes
 need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
 HTTP/2. The test of automatic certificates needs
 [Pebble](https://github.com/letsencrypt/pebble/releases), the test server of Let's
-Encrypt, as `pebble` in the `PATH`. The tests fail without them and are not skipped.
+Encrypt, as `pebble` in the `PATH`. The test of the import needs the command `nginx`, which does not
+have to run. The tests fail without them and are not skipped.
 
 ### Fuzzing
 
@@ -68,8 +69,9 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Metrics | Figures after known requests, no labels from clients | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
+| Import | Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX and 3lisx give the same answers | now |
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |
-| Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
+| Fuzzing | Configuration, host, path and headers of requests, import | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
 | GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
