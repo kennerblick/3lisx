@@ -30,6 +30,7 @@ fn answer_all<'a>(
         let message = "a site needs host names, requests for all others get status 421";
         for router in routers {
             context.notes.add(LeftOut, router.node, message);
+            router.node.use_all();
         }
     }
     let mut groups = Vec::new();

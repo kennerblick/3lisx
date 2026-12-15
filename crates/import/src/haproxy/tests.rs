@@ -276,6 +276,15 @@ fn hosts_come_from_conditions() {
 }
 
 #[test]
+fn hosts_without_a_fixed_name_have_a_note() {
+    let text = frontend("use_backend one if host\nuse_backend two if { hdr_reg(host) ^x\\..*$ }");
+    let (import, config) = import(&text);
+    assert_eq!(describe(&config), ["/ one"]);
+    let expected = "left out: haproxy.cfg:7: use_backend: only hosts with fixed names get a site";
+    assert!(notes(&import).contains(expected), "{}", notes(&import));
+}
+
+#[test]
 fn wildcards_do_not_answer_for_other_hosts() {
     let closed = "use_backend closed if { hdr(host) x.b.example }
         use_backend one if { hdr_end(host) .b.example }

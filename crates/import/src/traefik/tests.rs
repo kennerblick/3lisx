@@ -484,3 +484,21 @@ fn files_that_cannot_be_read_are_refused() {
     let message = import_texts(&files).unwrap_err();
     assert!(message.contains("b.yml:1: \"a\" is already defined differently at a.yml:1"));
 }
+
+#[test]
+fn only_what_is_lost_has_a_note_that_nothing_corresponds() {
+    let routers = "    a: { rule: 'Host(`a.example`)', service: app, entryPoints: [web] }
+    b: { rule: 'Host(`b.example`)', service: app, entryPoints: [other], tls: { certResolver: le } }";
+    let (import, config) = import(routers);
+    assert_eq!(config.sites.len(), 1);
+    let notes = notes(&import);
+    assert!(
+        notes.contains("the files do not define \"other\""),
+        "{notes}"
+    );
+    assert!(!notes.contains("nothing that corresponds"), "{notes}");
+    let routers = "    a: { rule: 'PathPrefix(`/a`)', service: app, middlewares: [strip], tls: { certResolver: le } }";
+    let notes = self::notes(&self::import(routers).0);
+    assert!(notes.contains("a site needs host names"), "{notes}");
+    assert!(!notes.contains("nothing that corresponds"), "{notes}");
+}

@@ -79,6 +79,31 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 
 Performance numbers are only published with the method and raw data.
 
+## Import of real configurations
+
+On 2026-12-14 the importers translated 121 public configurations from GitHub, about 25 per
+server, one per project. They were kept outside the repository and nothing in them was run.
+Most are parts of a configuration, so each got the smallest frame that the server needs, for
+example `http { }` for NGINX or entry points for Traefik. Templates were skipped.
+
+| Server | Files | Templates | With active sites | Only commented-out sites |
+| --- | --- | --- | --- | --- |
+| NGINX | 25 | 2 | 13 | 3 |
+| Traefik | 25 | 0 | 9 | 1 |
+| Caddy | 25 | 0 | 19 | 1 |
+| Apache | 21 | 1 | 7 | 3 |
+| HAProxy | 25 | 8 | 2 | 3 |
+
+No import crashed or wrote an invalid result. Most of the others need host names that the
+files do not contain, which the notes say. Every line without a note of its own was looked
+at: it was translated, part of something with a note, or the same setting as the line before.
+For Traefik, the import itself notes every setting that it has not read.
+
+Found and fixed: hosts that only a pattern of HAProxy names were missing without a note;
+Traefik named settings of left-out routers and lists of entry points as unknown; a site file
+of NGINX without `http { }` got misleading notes; without any site, the only message was that
+a listener is required.
+
 ## CI
 
 Defined in [`.github/workflows/`](../.github/workflows). The checks run for pull
