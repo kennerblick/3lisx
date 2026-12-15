@@ -75,7 +75,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
 | GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
-| Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
+| Performance | Comparison with NGINX, Apache, HAProxy, Caddy and Traefik on the same machine, see [PERFORMANCE.md](PERFORMANCE.md) | by hand |
 
 Performance numbers are only published with the method and raw data.
 

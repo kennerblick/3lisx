@@ -1,0 +1,33 @@
+version = 1
+
+[[listener]]
+name = "http"
+address = "127.0.0.1:8080"
+protocol = "http"
+
+[[listener]]
+name = "https"
+address = "127.0.0.1:8443"
+protocol = "https"
+
+[[certificate]]
+name = "localhost"
+chain = "/tmp/3lisx-bench/cert.pem"
+key = "/tmp/3lisx-bench/key.pem"
+
+[[upstream]]
+name = "backend"
+servers = ["http://127.0.0.1:9000"]
+
+[[site]]
+hosts = ["localhost"]
+listeners = ["http", "https"]
+certificate = "localhost"
+
+[[site.route]]
+path = "/static"
+root = "/tmp/3lisx-bench/www"
+
+[[site.route]]
+path = "/proxy"
+upstream = "backend"

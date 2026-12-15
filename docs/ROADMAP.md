@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: benchmarks
+## Next task: compression
 
-**Goal.** Requests per second, latency and memory of 3lisx, compared with NGINX, Caddy,
-HAProxy and Traefik, measured with a method that anybody can repeat.
+**Goal.** Text answers reach browsers compressed, so pages load faster. The first
+[benchmarks](PERFORMANCE.md) are published; NGINX and HAProxy are still about twice as fast.
 
-**Open decisions.** The hardware and the tool that sends the requests, and whether results
-from a virtual machine may be published.
+**Open decisions.** Which methods (gzip, Brotli, Zstandard), whether answers of backends are
+compressed as well, and how a site switches it on or off.
 
 ## Documents that follow with their feature
 
