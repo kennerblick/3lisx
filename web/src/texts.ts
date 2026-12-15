@@ -40,6 +40,9 @@ const en = {
   burstHint: "A page with many images needs many requests at once.",
   maxBody: "Largest upload in MiB",
   maxBodyHint: "100 if empty.",
+  compressBackend: "Compress answers of backends",
+  compressBackendHint:
+    "Faster pages, but an answer with a secret and text of the visitor can reveal the secret (BREACH). Files are always compressed.",
   headers: "Headers",
   headersHint: "Sent with every response. An empty value removes the header of the backend.",
   headerHints: {
@@ -196,6 +199,9 @@ const de: typeof en = {
   burstHint: "Eine Seite mit vielen Bildern braucht viele Anfragen auf einmal.",
   maxBody: "Größter Upload in MiB",
   maxBodyHint: "100, wenn leer.",
+  compressBackend: "Antworten von Backends komprimieren",
+  compressBackendHint:
+    "Schnellere Seiten, aber eine Antwort mit einem Geheimnis und Text des Besuchers kann das Geheimnis verraten (BREACH). Dateien werden immer komprimiert.",
   headers: "Header",
   headersHint: "Gehen mit jeder Antwort mit. Ein leerer Wert entfernt den Header des Backends.",
   headerHints: {

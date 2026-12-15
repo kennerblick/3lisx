@@ -121,6 +121,7 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
         name: site.hosts.first().cloned().unwrap_or_default(),
         throttle: site.limit.as_ref().map(Throttle::new),
         max_body: site.max_body_bytes(),
+        compress_backend: site.compress_backend,
         headers: HeaderRules::new(&site.headers).map_err(in_site)?,
         routes: Routes::new(routes.collect::<Result<_, String>>()?),
     })

@@ -34,6 +34,7 @@ pub struct Site {
     pub name: String,
     pub throttle: Option<Throttle>,
     pub max_body: u64,
+    pub compress_backend: bool,
     pub headers: HeaderRules,
     pub routes: Routes,
 }

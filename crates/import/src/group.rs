@@ -73,6 +73,7 @@ fn site(certificates: &mut Vec<Certificate>, name: String, group: Group) -> Impo
         certificate,
         limit: settings.limit,
         max_body_mib: settings.max_body_mib,
+        compress_backend: false,
         headers: settings.headers,
         routes: routes.map(|(path, action)| action.route(path)).collect(),
     };

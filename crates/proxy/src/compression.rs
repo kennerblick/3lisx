@@ -1,7 +1,21 @@
-use std::io::{Result, Write};
+mod stream;
 
-use flate2::{Compression, write::GzEncoder};
-use hyper::{HeaderMap, header::ACCEPT_ENCODING};
+use std::io::Result;
+
+use http_body_util::Either;
+use hyper::{
+    HeaderMap, Response, StatusCode,
+    body::Incoming,
+    header::{
+        ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
+        CONTENT_TYPE, ETAG, HeaderValue, VARY,
+    },
+};
+
+pub use self::stream::CompressedBody;
+use self::stream::Encoder;
+
+pub type BackendBody = Either<Incoming, CompressedBody>;
 
 /// Smaller files gain too little.
 pub const SMALLEST: u64 = 1024;
@@ -32,19 +46,10 @@ impl Coding {
     }
 
     pub fn compress(self, data: &[u8]) -> Result<Vec<u8>> {
-        match self {
-            Self::Brotli => {
-                // Quality 5 of 11: most of the gain, little of the time.
-                let mut writer = brotli::CompressorWriter::new(Vec::new(), 4096, 5, 22);
-                writer.write_all(data)?;
-                Ok(writer.into_inner())
-            }
-            Self::Gzip => {
-                let mut writer = GzEncoder::new(Vec::new(), Compression::default());
-                writer.write_all(data)?;
-                writer.finish()
-            }
-        }
+        let mut encoder = Encoder::new(self);
+        let mut output = encoder.write(data)?.to_vec();
+        output.extend_from_slice(&encoder.finish()?);
+        Ok(output)
     }
 }
 
@@ -86,10 +91,49 @@ fn offer(text: &str) -> Option<(String, f32)> {
     Some((name, weight))
 }
 
-/// Text gets much smaller, pictures and archives are compressed already.
+/// Compresses the answer of a backend with the first of the codings, if it is worth it.
+/// The codings are empty if the site does not want it.
+pub fn backend_answer(
+    mut response: Response<Incoming>,
+    codings: &[Coding],
+) -> Response<BackendBody> {
+    let Some(&coding) = codings.first().filter(|_| is_worth_compressing(&response)) else {
+        return response.map(Either::Left);
+    };
+    let headers = response.headers_mut();
+    headers.remove(CONTENT_LENGTH);
+    headers.insert(CONTENT_ENCODING, HeaderValue::from_static(coding.name()));
+    headers.append(VARY, HeaderValue::from_static("accept-encoding"));
+    // The same tag for other bytes would mislead caches.
+    if let Some(tag) = headers.get(ETAG)
+        && !tag.as_bytes().starts_with(b"W/")
+        && let Ok(weak) = HeaderValue::from_bytes(&[b"W/", tag.as_bytes()].concat())
+    {
+        headers.insert(ETAG, weak);
+    }
+    response.map(|body| Either::Right(CompressedBody::new(body, coding)))
+}
+
+fn is_worth_compressing<B>(response: &Response<B>) -> bool {
+    let headers = response.headers();
+    let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    let is_small = text(CONTENT_LENGTH)
+        .and_then(|length| length.parse::<u64>().ok())
+        .is_some_and(|length| length < SMALLEST);
+    let forbids = text(CACHE_CONTROL).is_some_and(|value| value.contains("no-transform"));
+    response.status() == StatusCode::OK
+        && !headers.contains_key(CONTENT_ENCODING)
+        && !headers.contains_key(CONTENT_RANGE)
+        && text(CONTENT_TYPE).is_some_and(is_worth_it)
+        && !is_small
+        && !forbids
+}
+
+/// Text gets much smaller, pictures and archives are compressed already. Events are sent
+/// one by one, so they stay as they are.
 pub fn is_worth_it(content_type: &str) -> bool {
-    let kind = content_type.split(';').next().unwrap_or_default();
-    kind.starts_with("text/")
+    let kind = content_type.split(';').next().unwrap_or_default().trim();
+    kind != "text/event-stream" && kind.starts_with("text/")
         || kind.ends_with("+json")
         || kind.ends_with("+xml")
         || matches!(
@@ -167,6 +211,7 @@ mod tests {
             "application/octet-stream",
             "application/zip",
             "font/woff2",
+            "text/event-stream",
         ] {
             assert!(!is_worth_it(kind), "{kind}");
         }

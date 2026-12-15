@@ -74,6 +74,7 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         certificate: certificate(context, server, &listeners, &hosts, &mut scope),
         limit: scope.limit.clone(),
         max_body_mib: scope.max_body_mib.filter(|_| has_backend),
+        compress_backend: false,
         headers: scope.headers(),
         listeners: listeners.into_iter().map(|l| l.name).collect(),
         hosts,

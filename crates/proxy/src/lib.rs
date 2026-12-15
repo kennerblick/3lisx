@@ -10,6 +10,7 @@ mod activity;
 mod backend;
 mod challenges;
 mod clients;
+mod compression;
 mod connection;
 mod endpoint;
 mod files;
