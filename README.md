@@ -84,6 +84,7 @@ or I/O errors.
 | [Decisions](docs/DECISIONS.md) | Architecture decision records |
 | [Roadmap](docs/ROADMAP.md) | Milestones and the next task |
 | [Testing](docs/TESTING.md) | Test strategy and CI |
+| [Performance](docs/PERFORMANCE.md) | Benchmarks against NGINX, Apache, HAProxy, Caddy and Traefik |
 | [Project analysis](docs/PROJECT_ANALYSIS.md) | Starting point of the project |
 
 ## Licence
