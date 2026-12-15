@@ -265,7 +265,9 @@ async fn text_is_compressed_for_clients_that_accept_it() {
     assert_eq!(body(&response), "stored copy");
     let copy = fs::metadata(site.public("static/a.css.gz")).unwrap();
     let later = copy.modified().unwrap() + Duration::from_secs(1);
-    let original = fs::File::options().write(true).open(site.public("static/a.css"));
+    let original = fs::File::options()
+        .write(true)
+        .open(site.public("static/a.css"));
     original.unwrap().set_modified(later).unwrap();
     let response = ask("/static/a.css", "Accept-Encoding: gzip\r\n").await;
     assert_eq!(encoding(&response).as_deref(), Some("gzip"));
