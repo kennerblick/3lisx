@@ -12,6 +12,7 @@ use crate::{
     Level::{Differs, NotNeeded},
     directive::Directive,
     note::Notes,
+    route::COMPRESSION,
 };
 
 const NO_PROGRAMS: &str = "3lisx does not run programs, so visitors would see the source code";
@@ -129,7 +130,7 @@ impl<'a> Section<'a> {
             "rewriteoptions" => notes.add(NotNeeded, line, "every rule has its own note"),
             "addhandler" | "addtype" | "addoutputfilter" => {}
             "setoutputfilter" if ["deflate", "brotli_compress"].contains(&&*value) => {
-                notes.add(Differs, line, "responses are not compressed");
+                notes.add(Differs, line, COMPRESSION);
             }
             _ => explain(notes, line)?,
         }

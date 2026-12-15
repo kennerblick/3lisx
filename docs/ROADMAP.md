@@ -25,13 +25,12 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: compression
+## Next task: compression of backend answers
 
-**Goal.** Text answers reach browsers compressed, so pages load faster. The first
-[benchmarks](PERFORMANCE.md) are published; NGINX and HAProxy are still about twice as fast.
-
-**Open decisions.** Which methods (gzip, Brotli, Zstandard), whether answers of backends are
-compressed as well, and how a site switches it on or off.
+**Goal.** A site with `compress_backend = true` gets text answers of its backends compressed,
+as decided in [ADR-0031](DECISIONS.md#adr-0031-compression). Files are compressed already.
+The first [benchmarks](PERFORMANCE.md) are published; NGINX and HAProxy are still about
+twice as fast.
 
 ## Documents that follow with their feature
 

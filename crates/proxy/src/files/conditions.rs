@@ -32,6 +32,12 @@ impl Version {
         }
     }
 
+    /// The same content in another coding has another tag.
+    pub fn variant(self, coding: &str) -> Self {
+        let tag = format!("{}-{coding}\"", self.tag.trim_end_matches('"'));
+        Self { tag, ..self }
+    }
+
     pub fn modified(&self) -> String {
         fmt_http_date(self.modified)
     }

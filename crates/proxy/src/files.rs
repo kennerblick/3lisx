@@ -1,15 +1,20 @@
 mod body;
+mod compression;
 mod conditions;
 mod open;
+mod variant;
 
-use std::{fs::File, path::PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 use http_body_util::{Either, Full};
 use hyper::{
     HeaderMap, Method, Request, Response, StatusCode, Uri,
     header::{
-        ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderName,
-        LAST_MODIFIED, LOCATION, X_CONTENT_TYPE_OPTIONS,
+        ACCEPT_RANGES, ALLOW, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+        HeaderName, LAST_MODIFIED, LOCATION, RANGE, VARY, X_CONTENT_TYPE_OPTIONS,
     },
 };
 use tokio::task::spawn_blocking;
@@ -18,6 +23,7 @@ pub use self::body::FileBody;
 use self::{
     conditions::{Selection, Version, is_unmodified, select},
     open::{Found, open},
+    variant::{Content, Variant},
 };
 use crate::{
     handler::{Body, Refusal, error_page, header_value},
@@ -55,7 +61,7 @@ impl Files {
         // One task for everything, because each change of the thread costs more than
         // reading a small file.
         let response = spawn_blocking(move || match open(&root, &name)? {
-            Found::File(file) => answer(is_head, &headers, &name, file).map(Some),
+            Found::File(file) => answer(&root, is_head, &headers, &name, file).map(Some),
             Found::Directory => Ok(None),
         });
         match response.await.map_err(|e| failure(e.to_string()))?? {
@@ -83,14 +89,28 @@ fn file_name(path: &RoutePath) -> Option<String> {
 }
 
 fn answer(
+    root: &Path,
     is_head: bool,
     headers: &HeaderMap,
     name: &str,
     file: File,
 ) -> Result<Response<Body>, Refusal> {
     let metadata = file.metadata().map_err(|e| failure(e.to_string()))?;
+    let kind = content_type(name);
+    let is_worth_it = compression::is_worth_it(&kind);
+    // Parts are counted in the original, so they stay uncompressed.
+    if is_worth_it
+        && !headers.contains_key(RANGE)
+        && let Some(variant) = variant::find(root, headers, name, &file, &metadata)?
+    {
+        return answer_compressed(is_head, headers, &kind, variant);
+    }
+
     let version = Version::of(&metadata);
     let mut response = Response::new(Either::Left(Full::default()));
+    if is_worth_it {
+        set(&mut response, VARY, "accept-encoding")?;
+    }
     set(&mut response, ETAG, &version.tag)?;
     set(&mut response, LAST_MODIFIED, &version.modified())?;
     if is_unmodified(headers, &version) {
@@ -125,11 +145,45 @@ fn answer(
         CONTENT_LENGTH,
         &(part.end - part.start).to_string(),
     )?;
-    set(&mut response, CONTENT_TYPE, &content_type(name))?;
+    set(&mut response, CONTENT_TYPE, &kind)?;
     set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
     if !is_head {
         let body = FileBody::new(file, part).map_err(|e| failure(e.to_string()))?;
         *response.body_mut() = Either::Right(Either::Right(body));
+    }
+    Ok(response)
+}
+
+fn answer_compressed(
+    is_head: bool,
+    headers: &HeaderMap,
+    kind: &str,
+    variant: Variant,
+) -> Result<Response<Body>, Refusal> {
+    let mut response = Response::new(Either::Left(Full::default()));
+    set(&mut response, VARY, "accept-encoding")?;
+    set(&mut response, ETAG, &variant.version.tag)?;
+    set(&mut response, LAST_MODIFIED, &variant.version.modified())?;
+    if is_unmodified(headers, &variant.version) {
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        return Ok(response);
+    }
+    set(&mut response, CONTENT_ENCODING, variant.coding.name())?;
+    set(
+        &mut response,
+        CONTENT_LENGTH,
+        &variant.content.size().to_string(),
+    )?;
+    set(&mut response, CONTENT_TYPE, kind)?;
+    set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
+    if !is_head {
+        *response.body_mut() = match variant.content {
+            Content::Memory(data) => Either::Left(Full::new(data.into())),
+            Content::Stored(file, size) => {
+                let body = FileBody::new(file, 0..size).map_err(|e| failure(e.to_string()))?;
+                Either::Right(Either::Right(body))
+            }
+        };
     }
     Ok(response)
 }

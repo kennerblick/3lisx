@@ -5,6 +5,7 @@ use crate::{
     Level::{self, Differs, LeftOut, NotNeeded},
     directive::Directive,
     note::Notes,
+    route::COMPRESSION,
 };
 
 pub const UNKNOWN: &str = "3lisx has nothing that corresponds to it";
@@ -58,7 +59,7 @@ const GROUPS: &[Group] = &[
     ),
     (
         Differs,
-        "responses are not compressed",
+        COMPRESSION,
         "addoutputfilterbytype brotlialteretag brotlicompressionlevel \
          brotlicompressionmaxinputblock brotlicompressionquality brotlicompressionwindow \
          brotlifilternote brotliwindow deflatealteretag deflatebuffersize \

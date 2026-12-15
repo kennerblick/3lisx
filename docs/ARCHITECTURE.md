@@ -167,6 +167,10 @@ root = "/var/www/example.com"
   be activated by replacing the link, without a reload.
 - Clients get status 404 for missing and forbidden files alike. The log contains the
   reason.
+- Text files from 1 KiB to 4 MiB are sent compressed with Brotli or gzip, whichever the
+  browser prefers ([ADR-0031](DECISIONS.md#adr-0031-compression)). A copy such as `a.css.br`
+  or `a.css.gz` next to the file is sent instead, also for larger files, unless it is older
+  than the file. Requests for a part of a file get it uncompressed.
 
 Everything else below `root` is public, including backups such as `config.php~`.
 
