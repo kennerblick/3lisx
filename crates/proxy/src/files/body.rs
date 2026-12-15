@@ -33,7 +33,9 @@ impl FileBody {
         let size = part.end - part.start;
         let mut beginning = Vec::new();
         if size <= SMALL {
-            (&mut file).take(size).read_to_end(&mut beginning)?;
+            // One read: `read_to_end` would probe with small reads first.
+            beginning.resize(usize::try_from(size).unwrap_or_default(), 0);
+            file.read_exact(&mut beginning)?;
         }
         Ok(Self {
             remaining: size - beginning.len() as u64,

@@ -22,6 +22,9 @@ panic = "deny"
 
 [profile.release]
 overflow-checks = true
+# About 10 % more requests per second, for a slower build.
+lto = "fat"
+codegen-units = 1
 
 # Checking a password is slow on purpose, without optimisation it takes seconds.
 [profile.dev.package.argon2]
