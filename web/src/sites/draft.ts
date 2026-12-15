@@ -32,6 +32,7 @@ export interface Draft {
   limit: DraftLimit | null;
   /** Empty for the default. */
   maxBody: string;
+  compressBackend: boolean;
   headers: Record<string, string>;
   routes: DraftRoute[];
 }
@@ -56,6 +57,7 @@ export function newDraft(): Draft {
     certificate: "",
     limit: null,
     maxBody: "",
+    compressBackend: false,
     headers: {},
     routes: [newRoute()],
   };
@@ -71,6 +73,7 @@ export function draftOf(site: Site): Draft {
       ? { rate: String(site.limit.requests_per_second), burst: String(site.limit.burst) }
       : null,
     maxBody: String(site.max_body_mib ?? ""),
+    compressBackend: site.compress_backend ?? false,
     headers: site.headers ?? {},
     routes: site.route.map((route) => ({ ...newRoute(), path: route.path, ...targetOf(route) })),
   };
@@ -124,6 +127,9 @@ export function editOf(draft: Draft, parts: Parts): Edit {
   }
   if (draft.maxBody) {
     site.max_body_mib = Number(draft.maxBody);
+  }
+  if (draft.compressBackend) {
+    site.compress_backend = true;
   }
   const edit: Edit = { site: { [draft.name]: site } };
   if (upstreams.size > 0) {

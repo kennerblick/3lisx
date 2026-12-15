@@ -90,7 +90,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `headers` change its [responses](#headers-for-browsers) |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `headers` change its [responses](#headers-for-browsers) |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -114,6 +114,23 @@ Rules for requests:
 - HTTPS backends need TLS 1.3 and a certificate that the system trusts.
 - IPv6 listeners are bound IPv6-only. `[::]:443` and `0.0.0.0:443` are two
   listeners.
+
+### Compressed answers of backends
+
+```toml
+[[site]]
+compress_backend = true
+```
+
+Text answers of backends are then compressed with Brotli or gzip while they arrive, if the
+browser accepts it ([ADR-0031](DECISIONS.md#adr-0031-compression)). Not compressed are
+answers with another status than 200, parts, answers that are compressed already, smaller
+than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-stream`). An
+`ETag` becomes weak, because the bytes differ.
+
+It is off by default: an answer that contains a secret, such as a token, together with text
+that a visitor sent, can reveal the secret through its compressed size (BREACH). Only switch
+it on if the backend protects its secrets, for example with a new token for each answer.
 
 ### Headers for backends
 

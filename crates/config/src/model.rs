@@ -185,6 +185,9 @@ pub struct Site {
     /// The largest body of a request that is forwarded, 100 without an entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_body_mib: Option<u32>,
+    /// Compress text answers of backends. Off by default because of BREACH (ADR-0031).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compress_backend: bool,
     /// Set in every response of the site. An empty value removes the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,

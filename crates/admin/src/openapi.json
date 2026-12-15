@@ -920,6 +920,11 @@
             "default": 100,
             "description": "The largest body of a request that is forwarded. Larger ones get status 413."
           },
+          "compress_backend": {
+            "type": "boolean",
+            "default": false,
+            "description": "Compress text answers of backends with Brotli or gzip. Answers that contain a secret and text from the visitor can reveal the secret (BREACH)."
+          },
           "headers": {
             "type": "object",
             "additionalProperties": { "type": "string" },

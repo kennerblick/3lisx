@@ -1,5 +1,4 @@
 mod body;
-mod compression;
 mod conditions;
 mod open;
 mod variant;
@@ -26,6 +25,7 @@ use self::{
     variant::{Content, Variant},
 };
 use crate::{
+    compression,
     handler::{Body, Refusal, error_page, header_value},
     routing::RoutePath,
 };

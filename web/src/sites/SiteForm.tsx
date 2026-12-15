@@ -122,6 +122,18 @@ export function SiteForm(properties: Properties) {
         onValue={(maxBody) => set({ maxBody })}
         problems={messages("max_body_mib")}
       />
+      <div className="field">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.compressBackend}
+            aria-describedby="compress-backend-hint"
+            onChange={(event) => set({ compressBackend: event.target.checked })}
+          />
+          {texts.compressBackend}
+        </label>
+        <small id="compress-backend-hint">{texts.compressBackendHint}</small>
+      </div>
       <HeaderFields
         headers={draft.headers}
         problems={(name) => messages(headerPlace(name))}

@@ -7,12 +7,14 @@ use std::{
 use hyper::HeaderMap;
 
 use super::{
-    compression::{self, Coding},
     conditions::Version,
     failure,
     open::{Found, open},
 };
-use crate::handler::Refusal;
+use crate::{
+    compression::{self, Coding},
+    handler::Refusal,
+};
 
 /// A compressed form of a file.
 pub struct Variant {

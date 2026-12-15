@@ -15,6 +15,7 @@ use hyper::{
 
 use crate::{
     activity::Activity,
+    compression::{self, BackendBody},
     endpoint::Current,
     files::FileBody,
     headers::prepare_for_backend,
@@ -24,7 +25,7 @@ use crate::{
     websocket::{self, Tunnel},
 };
 
-pub type Body = Either<Full<Bytes>, Either<Incoming, FileBody>>;
+pub type Body = Either<Full<Bytes>, Either<BackendBody, FileBody>>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
@@ -193,6 +194,10 @@ async fn respond(
             if request.body().size_hint().lower() > site.max_body {
                 return Err(Refusal::body_too_large());
             }
+            let codings = match site.compress_backend && request.method() != Method::HEAD {
+                true => compression::accepted(request.headers()),
+                false => Vec::new(),
+            };
             let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
             let host = header_value(authority.as_str())?;
             prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
@@ -210,6 +215,7 @@ async fn respond(
                 let mut tunnel = origin.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
                 *tunnel = Some(Tunnel { client, backend });
             }
+            let response = compression::backend_answer(response, &codings);
             Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }
