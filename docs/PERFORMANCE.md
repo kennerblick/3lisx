@@ -72,15 +72,59 @@ Memory of all processes after the measurements: 3lisx 21 MiB, NGINX 29, Caddy 63
 Apache lost a few requests per round, probably when it closed a connection after 100
 requests, its default. All other servers answered every request.
 
+## Results after tuning
+
+The same measurement on the same day, for 3lisx and NGINX only, after the changes found
+under [Where the time goes](#where-the-time-goes). Raw data in
+[`2026-12-15-tuned`](../bench/results/2026-12-15-tuned/summary.md).
+
+| Server | static-http | static-https | proxy-http | proxy-https | proxy-https-new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3lisx before | 8,531 | 8,114 | 7,100 | 6,606 | 1,381 |
+| 3lisx after | 9,016 (8,918–9,491) | 8,204 (8,007–8,715) | 8,161 (7,702–8,328) | 7,533 (7,255–7,635) | 1,536 (1,471–1,577) |
+| NGINX | 20,562 (17,573–20,610) | 15,444 (15,192–15,884) | 13,766 (13,496–13,804) | 10,034 (9,853–10,095) | 1,076 (1,073–1,078) |
+
+The p99 latency of 3lisx went down from about 18–21 ms to 13.5–15.9 ms.
+
 ## What the results say
 
 - NGINX and HAProxy answer about twice as many requests as 3lisx, with a lower p99 latency.
-  3lisx answers more than Apache, Caddy and Traefik.
+  After tuning, NGINX forwards 1.3–1.7 times as many requests as 3lisx and delivers about
+  twice as many files. 3lisx answers more than Apache, Caddy and Traefik.
 - With a new TLS connection for each request, 3lisx is the fastest. Which key exchange each
   server chose was not recorded.
 - 3lisx needs the least memory.
 - The rounds differ by up to 30 %, because the processor of a notebook changes its speed
   with its temperature. Only large differences mean something.
+
+## Where the time goes
+
+Measured with `perf` and `strace`, each server with one worker on one core, forwarding
+`/proxy/1k`:
+
+| | Requests per second | CPU time per request | Kernel | User space |
+| --- | ---: | ---: | ---: | ---: |
+| 3lisx | 4,057 | 246 µs | 89 µs | 157 µs |
+| NGINX | 7,364 | 136 µs | 88 µs | 48 µs |
+
+- Both make the same system calls per forwarded request: two `writev` and two
+  `recvfrom`. 3lisx also writes its log line.
+- The difference is in user space. About a fifth of it is the code of 3lisx: log, metrics,
+  headers, routing. The rest is `hyper`, the HTTP library, and `tokio`: reading and
+  parsing heads, two tasks per forwarded request, many small allocations.
+- Writing the log costs 5–8 %.
+
+Changed because of this, without an effect on security:
+
+- The release build uses link-time optimisation (`lto = "fat"`, `codegen-units = 1`):
+  10–13 % more requests per core. A release build takes about seven minutes instead of one.
+- Small files are read with one system call instead of six.
+- A text for the log was built for every forwarded request, now only when a backend fails
+  or works again.
+
+Not changed: the root directory of static files is opened for each request, so that a
+deployment can replace it, and files are read in a separate thread, so that a slow disk does
+not stop other requests. Replacing `hyper` or the allocator would be a larger decision.
 
 ## Limits
 
