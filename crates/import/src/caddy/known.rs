@@ -1,7 +1,10 @@
 //! Settings that can be missing in the result without opening anything. Everything that
 //! is in no list is unknown, and then it is left out with all that depends on it.
 
-use crate::Level::{self, Differs, LeftOut, NotNeeded};
+use crate::{
+    Level::{self, Differs, LeftOut, NotNeeded},
+    route::COMPRESSION,
+};
 
 pub const UNKNOWN: &str = "3lisx has nothing that corresponds to it";
 
@@ -72,7 +75,7 @@ const GROUPS: &[Group] = &[
         "log log_append log_level log_name log_skip skip_log tracing",
     ),
     ("site", Differs, TIMES, "timeouts"),
-    ("site", Differs, "responses are not compressed", "encode"),
+    ("site", Differs, COMPRESSION, "encode"),
     (
         "site",
         Differs,

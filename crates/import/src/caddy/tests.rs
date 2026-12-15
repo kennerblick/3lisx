@@ -367,7 +367,7 @@ fn redirects_and_settings_are_translated() {
     for part in [
         "Caddyfile:6: Set-Cookie",
         "Caddyfile:9: header: only possible",
-        "encode: responses",
+        "encode: only text files",
     ] {
         assert!(notes(&import).contains(part), "{part}\n{}", notes(&import));
     }

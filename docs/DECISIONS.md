@@ -1,7 +1,7 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -37,6 +37,7 @@ not rewritten; a new one replaces them.
 | [0028](#adr-0028-import-from-caddy) | From the Caddyfile, not from JSON | Accepted |
 | [0029](#adr-0029-import-from-apache) | Files named `.htaccess` are found, but not translated | Accepted |
 | [0030](#adr-0030-import-from-haproxy) | Only conditions for host, path and HTTPS are translated, TCP is only reported | Accepted |
+| [0031](#adr-0031-compression) | Compression of files and, if a site wants it, of backend answers | Accepted |
 
 ## ADR-0001: Rust
 
@@ -595,3 +596,28 @@ commented out. Sections with `mode tcp` are only reported.
 **Consequence.** Sites with address rules, passwords or limits from counters are commented
 out. Sections without a host name in their conditions are left out, because 3lisx needs one.
 Whoever forwards TCP still needs HAProxy for it.
+
+## ADR-0031: Compression
+
+**Context.** Compressed text reaches browsers faster. Compressing costs time on the server,
+and over HTTPS it can reveal secrets: if an answer contains both a secret, such as a token,
+and text from the visitor, the size of the compressed answer shows how similar they are
+(BREACH). Files do not contain text from visitors, answers of backends can.
+
+| Option | Assessment |
+| --- | --- |
+| gzip and Brotli | Every browser understands both. Libraries in Rust without C exist for both. |
+| Also Zstandard | Not yet understood by all browsers, and its library is written in C. |
+| Compress backend answers by default | Fast for everybody, but open to BREACH without a warning. |
+| Backends only when a site asks for it | Safe by default, the risk is a deliberate decision. |
+
+**Decision.** Files with text (HTML, CSS, JavaScript, JSON, XML, SVG and other `text/`) are
+compressed with Brotli or gzip, whichever the browser prefers, from 1 KiB up to 4 MiB. If a
+file with `.br` or `.gz` lies next to the original and is not older, it is sent instead, so
+nothing has to be compressed while visitors wait. Requests for a part of a file get it
+uncompressed. Answers of backends are only compressed if the site has
+`compress_backend = true`.
+
+**Consequence.** Whoever wants backend answers compressed takes the risk of BREACH for that
+site, or lets the backend compress. Larger files are sent uncompressed, unless compressed
+copies lie next to them. Zstandard can follow when browsers and a library in Rust are ready.

@@ -11,7 +11,9 @@ publish.workspace = true
 [dependencies]
 elisx-config = { path = "../config" }
 elisx-tls = { path = "../tls" }
+brotli = "8"
 cap-std = "4"
+flate2 = "1"
 http-body-util = "0.1"
 httpdate = "1"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }

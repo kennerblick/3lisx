@@ -8,6 +8,7 @@ use crate::{
     Level::{Differs, LeftOut, NotNeeded},
     directive::Directive,
     note::Notes,
+    route::COMPRESSION,
 };
 
 /// Settings that get their notes where they are used.
@@ -123,7 +124,7 @@ fn explain_line(notes: &mut Notes, line: &Directive) -> Result<(), &'static str>
         // Only count together with the one above.
         name if name.starts_with("sec") => {}
         "setoutputfilter" if ["deflate", "brotli_compress"].contains(&&*value) => {
-            notes.add(Differs, line, "responses are not compressed");
+            notes.add(Differs, line, COMPRESSION);
         }
         "usecanonicalname" if value != "off" => {
             let message = "redirects keep the host that the visitor asked for";

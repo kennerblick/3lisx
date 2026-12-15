@@ -4,7 +4,7 @@ use super::{Context, Refusal, entry::redirect_to, known::refuse_unknown, regex, 
 use crate::{
     Level::{Differs, NotNeeded},
     arrange::Settings,
-    route::{ALWAYS_TEMPORARY, backend_header, is_only_from_backends},
+    route::{ALWAYS_TEMPORARY, COMPRESSION, backend_header, is_only_from_backends},
     units::seconds,
 };
 
@@ -101,7 +101,7 @@ fn harmless(kind: &str) -> Result<(crate::Level, &'static str), String> {
             Differs,
             "3lisx tries the next server only if no connection is possible",
         ),
-        "compress" => (Differs, "responses are not compressed"),
+        "compress" => (Differs, COMPRESSION),
         "contenttype" => (NotNeeded, "3lisx does not change the type of a response"),
         "errors" => (Differs, "the error pages of the backend reach the visitor"),
         "inflightreq" => (

@@ -3,6 +3,7 @@
 use elisx_config::Route;
 
 pub const ALWAYS_TEMPORARY: &str = "redirects are always temporary (status 307)";
+pub const COMPRESSION: &str = "only text files are compressed, not the answers of backends";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {

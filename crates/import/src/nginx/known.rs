@@ -1,7 +1,10 @@
 //! Settings that can be missing in the result without opening anything. Everything that
 //! is in no list is unknown, and then the site does not become active.
 
-use crate::Level::{self, Differs, NotNeeded};
+use crate::{
+    Level::{self, Differs, NotNeeded},
+    route::COMPRESSION,
+};
 
 /// The names are separated by spaces.
 type Group = (Level, &'static str, &'static str);
@@ -61,7 +64,7 @@ const GROUPS: &[Group] = &[
     ),
     (
         Differs,
-        "responses are not compressed",
+        COMPRESSION,
         "brotli brotli_comp_level brotli_min_length brotli_static brotli_types gzip gzip_buffers \
          gzip_comp_level gzip_disable gzip_http_version gzip_min_length gzip_proxied gzip_static \
          gzip_types gzip_vary",
