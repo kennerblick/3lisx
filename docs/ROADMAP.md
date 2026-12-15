@@ -11,8 +11,8 @@ when its criterion is met by automated tests and its documentation exists.
 | **M3 Management API** (done) | Control socket, REST API, OpenAPI, roles, tokens, audit log, complete CLI | Everything can be automated without the GUI |
 | **M4 GUI** (done) | Login of users, dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
 | **M5 Security tools** (done) | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
-| **M6 Migration** (current) | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
-| **M7 Performance** | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
+| **M6 Migration** (done) | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
+| **M7 Performance** (current) | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
 | **M8 Release 1.0** | Packages, signed images, software bill of materials, upgrade and restore tests, independent security review | Review findings are resolved |
 
 ## Differences from the original plan
@@ -25,13 +25,13 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: importers with real configurations
+## Next task: benchmarks
 
-**Goal.** The [importers](MIGRATION.md) have translated configurations from real servers, and
-nothing disappeared without a note. So far, they only know examples and generated ones.
+**Goal.** Requests per second, latency and memory of 3lisx, compared with NGINX, Caddy,
+HAProxy and Traefik, measured with a method that anybody can repeat.
 
-**Open decisions.** Where the configurations come from. They can contain names, addresses and
-passwords, so they must not become part of the repository.
+**Open decisions.** The hardware and the tool that sends the requests, and whether results
+from a virtual machine may be published.
 
 ## Documents that follow with their feature
 

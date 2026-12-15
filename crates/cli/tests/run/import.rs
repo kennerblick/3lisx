@@ -293,7 +293,11 @@ fn mistakes_are_found_where_they_are() {
         ("http {", "nginx.conf:1: a block is not closed"),
         ("http { include missing.conf; }", "missing.conf"),
         ("include nginx.conf;", "include each other"),
-        ("events {}", "at least one listener is required"),
+        ("events {}", "0 sites can be used, 0 are commented out"),
+        (
+            "server { listen 80; }",
+            "nginx.conf is only a part of a configuration",
+        ),
     ] {
         fs::write(&main[0], text).unwrap();
         let output = import("nginx", &main);

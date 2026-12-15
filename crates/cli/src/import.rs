@@ -44,17 +44,21 @@ fn translate(paths: &[&str], import: fn(&[&Path]) -> Result<Import, String>) -> 
     for note in &import.notes {
         eprintln!("{note}");
     }
-    let (config, problems) = examine(&import.text, false);
-    for problem in problems {
-        eprintln!("{problem}");
+    let mut is_usable = false;
+    if import.active_sites > 0 {
+        let (config, problems) = examine(&import.text, false);
+        for problem in problems {
+            eprintln!("{problem}");
+        }
+        is_usable = config.is_some();
     }
     eprintln!(
         "\n{} sites can be used, {} are commented out and need your decision.",
         import.active_sites, import.inactive_sites
     );
     eprintln!("Nothing was changed. Read the notes, then use 3lisx check.");
-    match config {
-        Some(_) => ExitCode::SUCCESS,
-        None => ExitCode::FAILURE,
+    match is_usable {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
     }
 }

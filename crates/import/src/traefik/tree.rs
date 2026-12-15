@@ -180,7 +180,10 @@ impl Node {
                 let texts = text.split(',').map(str::trim);
                 texts.filter(|text| !text.is_empty()).collect()
             }
-            _ => self.elements().into_iter().filter_map(Self::text).collect(),
+            _ => {
+                let elements = self.elements().into_iter().inspect(|node| node.use_it());
+                elements.filter_map(Self::text).collect()
+            }
         }
     }
 

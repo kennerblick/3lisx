@@ -87,6 +87,7 @@ fn read<'a>(
     let Some(text) = rule.and_then(Node::text) else {
         let message = "it has no rule, and 3lisx does not use the names that Traefik makes up";
         context.notes.add(LeftOut, node, message);
+        node.use_all();
         return None;
     };
     let cases = rule::parse(text).unwrap_or(vec![Case::unknown()]);
@@ -140,6 +141,13 @@ impl<'a> Router<'a> {
                     .notes
                     .add(LeftOut, names.unwrap_or(self.node), message);
             }
+        }
+        // Its note says why, so its other settings need none.
+        if !entries
+            .iter()
+            .any(|entry| self.is_for(entry.name, entry.is_default))
+        {
+            self.node.use_all();
         }
         for entry in entries {
             let is_https = self.tls(entry).is_some();

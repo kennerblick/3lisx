@@ -27,14 +27,18 @@ const GROUPS: &[Group] = &[
     (
         NotNeeded,
         "nothing that 3lisx can serve uses it",
-        "http.middlewares.* http.services.* tls.options.*",
+        "certificatesresolvers.* http.middlewares.* http.services.* tls.options.*",
     ),
     (
         NotNeeded,
         "the command only reads the files that it gets",
         "configfile providers.docker providers.file providers.swarm",
     ),
-    (NotNeeded, "only matters to Traefik", "docker swarm"),
+    (
+        NotNeeded,
+        "only matters to Traefik",
+        "docker swarm providers.docker.endpoint providers.docker.watch",
+    ),
     (
         NotNeeded,
         "a certificate is for the hosts of its site",

@@ -173,6 +173,14 @@ impl Criterion {
             _ => Vec::new(),
         }
     }
+
+    /// Whether it fits hosts that the import cannot name, for example `hdr_beg(host) www.`.
+    pub fn has_unnamed_hosts(&self) -> bool {
+        match self {
+            Self::Host { patterns, .. } => patterns.iter().any(|p| p.hosts().is_empty()),
+            _ => false,
+        }
+    }
 }
 
 fn host(sample: &Sample, kind: Kind, values: &Values) -> Option<Criterion> {

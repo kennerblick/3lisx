@@ -268,6 +268,11 @@ fn hosts(context: &mut Context, proxies: &[Proxy], proxy: &Proxy) -> Vec<String>
     let backends = backends.filter(|proxy| is_open || names.contains(proxy.name()));
     for rule in backends.chain([proxy]).flat_map(|proxy| &proxy.rules) {
         hosts.extend(rule.condition.hosts());
+        if rule.condition.has_unnamed_hosts() {
+            let message =
+                "only hosts with fixed names get a site, requests for others get status 421";
+            context.notes.add(LeftOut, rule.line, message);
+        }
     }
     let is_for_all = proxy.is_backend() || proxy.last("default_backend").is_some();
     if hosts.is_empty() || is_for_all {

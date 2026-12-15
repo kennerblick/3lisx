@@ -70,6 +70,12 @@ fn convert(directives: &[Directive], source: &str, directory: String) -> Result<
         directory,
         ..Context::default()
     };
+    let names = || directives.iter().map(|d| d.name.as_str());
+    if !names().any(|name| name == "http") && names().any(|name| name == "server") {
+        return Err(format!(
+            "{source} is only a part of a configuration, name the file with \"http {{ }}\", usually nginx.conf"
+        ));
+    }
     let mut outside = Scope::default();
     for setting in directives {
         match setting.name.as_str() {

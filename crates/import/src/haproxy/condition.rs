@@ -185,6 +185,11 @@ impl Condition {
         let criteria = literals.flat_map(|literal| literal.criteria.iter());
         criteria.flat_map(Criterion::hosts).collect()
     }
+
+    pub fn has_unnamed_hosts(&self) -> bool {
+        let mut literals = self.groups.iter().flatten().flatten();
+        literals.any(|literal| literal.criteria.iter().any(Criterion::has_unnamed_hosts))
+    }
 }
 
 fn groups(
