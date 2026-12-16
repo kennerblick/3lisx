@@ -27,12 +27,13 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: changelog
+## Next task: packages and signed images
 
-**Goal.** `CHANGELOG.md` describes for users what 3lisx can do before its first release, and
-from then on what each release changes, including steps an update needs.
+**Goal.** Decide in which forms 3lisx is published for 1.0 (for example Debian packages,
+an image in a registry, executables on GitHub) and how users can check that they come from
+this project. Needs decisions first, because publishing cannot be taken back.
 
 ## Documents that follow with their feature
 
 `QUICKSTART.md`, `CONFIGURATION.md`,
-`SUPPORT.md` and `CHANGELOG.md` are written when there is something to describe.
+and `SUPPORT.md` are written when there is something to describe.
