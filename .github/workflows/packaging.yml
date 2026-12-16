@@ -77,7 +77,7 @@ jobs:
           URL: https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           SHA256: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
         run: |
-          curl --silent --show-error --fail --location --output grype.tar.gz "$URL"
+          curl --silent --show-error --fail --location --retry 3 --output grype.tar.gz "$URL"
           echo "$SHA256  grype.tar.gz" | sha256sum --check
           tar --extract --gzip --file grype.tar.gz grype
       - run: ./grype docker:3lisx --only-fixed --fail-on high
@@ -86,7 +86,7 @@ jobs:
           URL: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
           SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
         run: |
-          curl --silent --show-error --fail --location --output syft.tar.gz "$URL"
+          curl --silent --show-error --fail --location --retry 3 --output syft.tar.gz "$URL"
           echo "$SHA256  syft.tar.gz" | sha256sum --check
           tar --extract --gzip --file syft.tar.gz syft
       - name: Bill of materials (ADR-0033)
