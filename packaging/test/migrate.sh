@@ -1,0 +1,36 @@
+#!/bin/bash
+# Takes over a site of NGINX with the assistant. Expects 3lisx installed and a configuration
+# of it in place, as service.sh leaves them. Only for machines that are thrown away.
+# Usage: sudo packaging/test/migrate.sh
+cd "$(dirname "$0")"
+. ./common.sh
+
+if [ "${CI:-}" != true ]; then
+    echo "This changes the system and therefore only runs in CI."
+    exit 1
+fi
+
+create_site
+apt-get install --yes --quiet nginx > /dev/null
+rm -f /etc/nginx/sites-enabled/default
+cat > /etc/nginx/sites-enabled/test <<SITE
+server {
+    listen 8088;
+    server_name test.example;
+    root $site;
+}
+SITE
+systemctl restart nginx
+expect "NGINX serves" 200 "$(status / 8088)"
+
+before=$(sha256sum /etc/3lisx/config.toml)
+answers=$(printf 'n\n' | 3lisx migrate)
+expect "found" 1 "$(grep -c 'nginx.service: running, enabled, /etc/nginx/nginx.conf' <<< "$answers")"
+expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
+
+printf 'y\n' | 3lisx migrate > /dev/null
+expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/config.toml)"
+expect "site taken over" 1 "$(grep -c '"test.example"' /etc/3lisx/config.migrated.toml)"
+3lisx check /etc/3lisx/config.migrated.toml
+expect "NGINX still serves" 200 "$(status / 8088)"
+systemctl stop nginx

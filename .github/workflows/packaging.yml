@@ -33,6 +33,7 @@ jobs:
       - run: rustup toolchain install
       - run: cargo build --locked --release
       - run: sudo CI=true packaging/test/service.sh
+      - run: sudo CI=true packaging/test/migrate.sh
 
   upgrade:
     name: Upgrade and restore
