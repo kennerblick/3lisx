@@ -29,7 +29,8 @@ Report vulnerabilities privately, as described in
 
 Only the maintainer publishes ([ADR-0034](docs/DECISIONS.md#adr-0034-releases)):
 
-1. In a pull request, set the new version in `Cargo.toml` (and `Cargo.lock` with
+1. In a pull request, set the new version in `Cargo.toml`, `web/package.json` (with
+   `npm version <version> --no-git-tag-version`) and `Cargo.lock` (with
    `cargo update --workspace`), and rename the section *Unreleased* of `CHANGELOG.md` to
    it, with the steps the update needs.
 2. After the merge: `git tag v<version> && git push origin v<version>`.
