@@ -54,6 +54,8 @@ not for production. This is what it can do so far.
   after a confirmation, switches to 3lisx. If a host then answers differently, it switches
   back at once; run again, it restores the old server as it was
   ([ADR-0035](docs/DECISIONS.md#adr-0035-moving-to-3lisx)).
+- `get.sh` in every release installs the package of that release with one line, after
+  checking it, and then opens `3lisx migrate`.
 
 ### Known limitations
 

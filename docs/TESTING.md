@@ -159,7 +159,7 @@ week.
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | configured |
 | Software bill of materials | configured: CycloneDX of the image and the GUI, checked and kept as an artifact (ADR-0033) |
-| Releases | configured: on changes of the workflow, both architectures are built, tested and listed without publishing; a tag publishes with attestations (ADR-0034); the Debian package is installed, run, updated and removed on both architectures |
+| Releases | configured: on changes of the workflow, both architectures are built, tested and listed without publishing; a tag publishes with attestations (ADR-0034); the Debian package is installed, run, updated and removed on both architectures; `get.sh` installs it from a folder and refuses a changed package |
 
 Rules for workflows: read-only token, actions pinned to a commit, updates by
 Dependabot. `main` should be protected so that changes need a pull request with

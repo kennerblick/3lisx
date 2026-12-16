@@ -13,6 +13,7 @@ on:
       - packaging/deb/**
       - packaging/3lisx*
       - packaging/test/deb.sh
+      - packaging/test/get.sh
 
 permissions:
   contents: read
@@ -78,6 +79,7 @@ jobs:
           rm -r "dist/$NAME"
           docker save 3lisx | gzip > "dist/image-${{ matrix.arch }}.tar.gz"
       - run: sudo CI=true packaging/test/deb.sh dist/3lisx_*.deb
+      - run: sudo CI=true packaging/test/get.sh dist "${{ needs.check.outputs.version }}"
       - name: Install Syft, which lists the contents of the image
         env:
           URL: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_${{ matrix.arch == 'x86_64' && 'amd64' || 'arm64' }}.tar.gz
@@ -121,6 +123,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Installer for one line (ADR-0035)
+        run: sed "s/@VERSION@/$VERSION/g" packaging/release/get.sh > dist/get.sh
       - name: Checksums
         run: |
           cd dist
@@ -131,6 +135,7 @@ jobs:
           subject-path: |
             dist/3lisx[-_]*
             dist/SHA256SUMS
+            dist/get.sh
       - name: Image for both architectures
         id: image
         env:
@@ -161,4 +166,4 @@ jobs:
           case "$VERSION" in 0.* | *-*) prerelease=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag $prerelease \
               --title "3lisx $VERSION" --notes-file notes.md \
-              dist/3lisx[-_]* dist/SHA256SUMS
+              dist/3lisx[-_]* dist/SHA256SUMS dist/get.sh
