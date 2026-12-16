@@ -2,9 +2,25 @@
 
 > 3lisx is in early development. Use it on test systems, not for production.
 
-There are no finished packages yet, so you build 3lisx yourself. It runs on Linux, either
-as a [systemd service](#systemd-service) or in a [container](#container). Both are tested
-in CI with every change.
+Build 3lisx yourself as described below, or take an executable or image of a
+[release](#releases), once there is one. It runs on Linux, either as a
+[systemd service](#systemd-service) or in a [container](#container). Both are tested in CI
+with every change.
+
+## Releases
+
+Each [release](https://github.com/kennerblick/3lisx/releases) has executables for x86_64
+and aarch64, which need Debian 13 or a system with a C library at least as new, and the
+image `ghcr.io/kennerblick/3lisx:<version>`. Check that they were built here before you use
+them:
+
+```console
+gh attestation verify 3lisx-<version>-x86_64-linux.tar.gz --repo kennerblick/3lisx
+gh attestation verify oci://ghcr.io/kennerblick/3lisx:<version> --repo kennerblick/3lisx
+```
+
+`packaging/install.sh` takes the extracted executable as its argument. Until 1.0.0, every
+release is a pre-release.
 
 ## systemd service
 
