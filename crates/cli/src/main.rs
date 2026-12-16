@@ -4,6 +4,7 @@ mod client;
 mod control;
 mod history;
 mod import;
+mod migrate;
 mod run;
 mod service;
 mod signals;
@@ -21,6 +22,7 @@ Usage:
   3lisx import apache <httpd.conf>         the same for a configuration of Apache
   3lisx import haproxy <haproxy.cfg> ...   the same for files of HAProxy
   3lisx survey [--json] <url>              look at a running website, would 3lisx serve it?
+  3lisx migrate                            find web servers here and take over one
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
   3lisx config                             print the active configuration
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
         {
             import::from_traefik(paths)
         }
+        ["migrate"] => migrate::run(),
         ["survey", url] if !url.starts_with('-') => survey::run(url, false),
         ["survey", "--json", url] => survey::run(url, true),
         ["status"] => client::status(),

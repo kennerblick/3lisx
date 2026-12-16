@@ -24,6 +24,25 @@ A survey cannot see rules inside the configuration, such as address rules, regul
 expressions or `.htaccess`, nor internal backends. The import of the configuration, below,
 is the reliable part. Only survey sites that you run.
 
+## With the assistant
+
+```console
+sudo 3lisx migrate
+```
+
+Finds NGINX, Apache, Caddy, HAProxy and Traefik as systemd knows them, with their state and
+configuration, and the programs that listen on ports 80 and 443. If there are several, it
+asks which one to take over. Then it imports its configuration as described below, shows
+every note and asks before it writes the result:
+
+- to `/etc/3lisx/config.toml` if there is none yet,
+- otherwise to `/etc/3lisx/config.migrated.toml`, and the existing file stays as it is.
+
+It checks what it wrote. The old server keeps running and its files stay unchanged. Traefik
+and servers in containers are only reported: name their files with `3lisx import`. The
+switch from the old server to 3lisx follows in a later version; until then, see
+[Afterwards](#afterwards).
+
 ## From NGINX
 
 ```console
