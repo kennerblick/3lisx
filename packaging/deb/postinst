@@ -1,0 +1,11 @@
+#!/bin/sh
+# Creates users and directories. Enables and starts nothing: that is a decision of the
+# administrator, after the configuration is written.
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers 3lisx.conf
+    systemd-tmpfiles --create 3lisx.conf
+    # The management replaces the configuration in it. An existing one stays as it is.
+    [ -d /etc/3lisx ] || install --directory --mode 775 --group elisx-admin /etc/3lisx
+    systemctl daemon-reload
+fi

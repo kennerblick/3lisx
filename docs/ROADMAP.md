@@ -27,10 +27,11 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: Debian package
+## Next task: material for the security review
 
-**Goal.** A `.deb` for each architecture in every release, which installs the services like
-`packaging/install.sh`, keeps the configuration on removal, and is tested in CI.
+**Goal.** An independent review needs a starting point: what 3lisx defends, where it can be
+attacked, which tests show what, and what is known to be open. Who reviews is a decision of
+the maintainer; 3lisx 1.0.0 waits for its findings.
 
 ## Documents that follow with their feature
 

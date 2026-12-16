@@ -1,0 +1,5 @@
+#!/bin/sh
+# Configuration, certificates, keys, history and users stay, even with --purge: they are
+# not part of the package, see docs/INSTALLATION.md.
+set -e
+systemctl daemon-reload || true
