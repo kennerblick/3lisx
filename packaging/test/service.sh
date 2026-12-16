@@ -8,7 +8,8 @@ if [ "${CI:-}" != true ]; then
     echo "This changes the system and therefore only runs in CI."
     exit 1
 fi
-trap '[ $? = 0 ] || journalctl --unit 3lisx --unit 3lisx-admin --no-pager --lines 50' EXIT
+# Twice port 443 was taken on the runner by something else; this shows by what.
+trap '[ $? = 0 ] || { journalctl --unit 3lisx --unit 3lisx-admin --no-pager --lines 50; ss -ltnp; }' EXIT
 
 create_site
 mkdir -p /srv/backend/app
