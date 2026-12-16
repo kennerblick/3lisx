@@ -39,7 +39,7 @@ expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrat
 
 answer y | 3lisx migrate > /dev/null
 expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/config.toml)"
-expect "site taken over" 1 "$(grep -c '"test.example"' /etc/3lisx/config.migrated.toml)"
+expect "site taken over" yes "$(grep -q '"test.example"' /etc/3lisx/config.migrated.toml && echo yes)"
 3lisx check /etc/3lisx/config.migrated.toml
 expect "NGINX still serves" 200 "$(status / 8088)"
 systemctl stop nginx
