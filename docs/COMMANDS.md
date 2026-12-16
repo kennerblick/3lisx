@@ -9,6 +9,7 @@ not run.
 | Command | Purpose |
 | --- | --- |
 | `3lisx check <config.toml>` | Find mistakes, change nothing. `--no-files` skips files and certificates |
+| `3lisx survey [--json] <url>` | Look at a running website from outside and report what matters for a move to 3lisx, see [Migration](MIGRATION.md#before-the-move-look-at-the-running-site) |
 | `3lisx import nginx <nginx.conf>` | Translate a configuration of NGINX and print it, change nothing. The notes about differences go to the standard error, see [Migration](MIGRATION.md) |
 | `3lisx import traefik <file> ...` | The same for all files of Traefik and Compose that belong together |
 | `3lisx import caddy <Caddyfile>` | The same for a Caddyfile with everything that it imports |

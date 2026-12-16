@@ -50,6 +50,7 @@ Both processes come from the same executable.
 | Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history, password and second factor exist |
 | Security checks | `crates/scan` | exists |
 | Importers | `crates/import` | NGINX, Traefik, Caddy, Apache and HAProxy, see [`MIGRATION.md`](MIGRATION.md) |
+| Survey of a running website | `crates/survey` | exists, command line only ([ADR-0035](DECISIONS.md#adr-0035-moving-to-3lisx)) |
 
 A crate is created together with its first working code, not in advance.
 Dependencies point one way: everything may use `config`, `config` uses none of

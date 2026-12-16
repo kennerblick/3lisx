@@ -496,6 +496,7 @@ dependencies = [
  "elisx-control",
  "elisx-import",
  "elisx-proxy",
+ "elisx-survey",
  "elisx-tls",
  "http-body-util",
  "hyper",
@@ -620,6 +621,20 @@ dependencies = [
  "serde",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "elisx-survey"
+version = "0.0.0"
+dependencies = [
+ "elisx-tls",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "tokio",
+ "tokio-rustls",
+ "url",
 ]
 
 [[package]]
