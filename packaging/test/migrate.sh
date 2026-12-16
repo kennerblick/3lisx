@@ -25,6 +25,7 @@ expect "NGINX serves" 200 "$(status / 8088)"
 
 before=$(sha256sum /etc/3lisx/config.toml)
 answers=$(printf 'n\n' | 3lisx migrate)
+echo "$answers"
 expect "found" 1 "$(grep -c 'nginx.service: running, enabled, /etc/nginx/nginx.conf' <<< "$answers")"
 expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
 
