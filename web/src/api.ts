@@ -63,6 +63,7 @@ export interface Site {
   limit?: RequestLimit;
   max_body_mib?: number;
   compress_backend?: boolean;
+  cache?: boolean;
   /** An empty value removes the header. */
   headers?: Record<string, string>;
   route: Route[];

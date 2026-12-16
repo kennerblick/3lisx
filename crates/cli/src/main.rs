@@ -22,6 +22,7 @@ Usage:
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
   3lisx config                             print the active configuration
+  3lisx cache clear                        empty the cache of all sites
   3lisx history                            list when which configuration became active
   3lisx history <version>                  print one of these configurations
   3lisx rollback <config.toml> <version> [<comment>]
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
         ["status"] => client::status(),
         ["reload"] => client::reload(),
         ["config"] => client::config(),
+        ["cache", "clear"] => client::clear_cache(),
         ["history"] => history::show(None),
         ["history", version] if !version.starts_with('-') => history::show(Some(version)),
         ["rollback", path, version] if !path.starts_with('-') => {

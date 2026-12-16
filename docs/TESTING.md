@@ -67,6 +67,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
 | Metrics | Figures after known requests, no labels from clients | now |
+| Cache | Kept and expired answers, personal requests and answers, codings, emptying, oldest answers make room | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
 | Import | Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX, Apache and HAProxy give the same answers as 3lisx. For Traefik and Caddy, the expected answers come from their documentation, not from running servers | now |

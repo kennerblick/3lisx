@@ -15,6 +15,7 @@ use hyper::{
 
 use crate::{
     activity::Activity,
+    cache::{Lookup, Recorded},
     compression::{self, BackendBody},
     endpoint::Current,
     files::FileBody,
@@ -25,7 +26,7 @@ use crate::{
     websocket::{self, Tunnel},
 };
 
-pub type Body = Either<Full<Bytes>, Either<BackendBody, FileBody>>;
+pub type Body = Either<Full<Bytes>, Either<Recorded<BackendBody>, FileBody>>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
@@ -191,6 +192,18 @@ async fn respond(
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
+            let cached = match &site.cache {
+                Some(cache) => {
+                    Lookup::new(&request, scheme, &authority).map(|l| (cache.clone(), l))
+                }
+                None => None,
+            };
+            if let Some((cache, lookup)) = &cached
+                && let Some(answer) = cache.answer(lookup)
+            {
+                record.cache = Some("hit");
+                return Ok(answer.map(|body| Either::Left(Full::new(body))));
+            }
             if request.body().size_hint().lower() > site.max_body {
                 return Err(Refusal::body_too_large());
             }
@@ -216,6 +229,13 @@ async fn respond(
                 *tunnel = Some(Tunnel { client, backend });
             }
             let response = compression::backend_answer(response, &codings);
+            let response = match cached {
+                Some((cache, lookup)) => {
+                    record.cache = Some("miss");
+                    lookup.record(cache, response)
+                }
+                None => response.map(Recorded::new),
+            };
             Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }

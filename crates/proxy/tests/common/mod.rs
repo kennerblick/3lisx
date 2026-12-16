@@ -121,6 +121,10 @@ impl Proxy {
         Self::start(&plain_config(backend), limits)
     }
 
+    pub fn clear_cache(&self) {
+        self.server.clear_cache();
+    }
+
     pub fn challenges(&self) -> &elisx_proxy::Challenges {
         self.server.challenges()
     }

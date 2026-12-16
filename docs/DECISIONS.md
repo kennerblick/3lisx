@@ -1,7 +1,8 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 on
+2026-12-16.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -38,6 +39,7 @@ not rewritten; a new one replaces them.
 | [0029](#adr-0029-import-from-apache) | Files named `.htaccess` are found, but not translated | Accepted |
 | [0030](#adr-0030-import-from-haproxy) | Only conditions for host, path and HTTPS are translated, TCP is only reported | Accepted |
 | [0031](#adr-0031-compression) | Compression of files and, if a site wants it, of backend answers | Accepted |
+| [0032](#adr-0032-cache) | Answers of backends in memory, only if the site and the backend want it | Accepted |
 
 ## ADR-0001: Rust
 
@@ -621,3 +623,33 @@ uncompressed. Answers of backends are only compressed if the site has
 **Consequence.** Whoever wants backend answers compressed takes the risk of BREACH for that
 site, or lets the backend compress. Larger files are sent uncompressed, unless compressed
 copies lie next to them. Zstandard can follow when browsers and a library in Rust are ready.
+
+## ADR-0032: Cache
+
+**Context.** A proxy that keeps answers of backends saves them work. A mistake is worse than
+a slow site: an answer meant for one visitor, such as a page with an account, must never
+reach another. The rules of HTTP for this (RFC 9111, before RFC 7234) are many and easy to
+get wrong.
+
+| Option | Assessment |
+| --- | --- |
+| No cache | Nothing can go wrong, Varnish or a CDN can stand in front. |
+| In memory, if the site and the backend want it | Safe by default, small, empty after a restart. |
+| Also on disk | Survives restarts and holds more, but needs cleaning, space and rights. |
+| Rules of HTTP written for 3lisx | Every edge case would have to be found again. |
+| Rules from `http-cache-semantics` | Used widely, tested, depends only on `http` and `time`. BSD-2-Clause, which fits Apache-2.0. Implements RFC 7234, whose rules RFC 9111 keeps. |
+
+**Decision.** Off by default, on for each site with `cache = true`. Only answers to `GET`
+that the backend marks for a known time (`max-age`, `s-maxage` or `Expires`) are kept, as a
+shared cache sees them: not `private`, not `no-store`, without `Set-Cookie`, with `Vary` at
+most `Accept-Encoding`, at most 1 MiB. Requests with `Authorization`, `Cookie`, `Range` or
+`Upgrade` neither use nor fill the cache. `GET` and `HEAD` are answered from it while the
+answer is fresh; an old answer is asked again in full. The key is scheme, host, path with
+query and `Accept-Encoding`. All sites share 64 MiB in memory; when it is full, the oldest
+answers go first. Every new configuration, a reload and `3lisx cache clear` start empty. The
+rules come from `http-cache-semantics`.
+
+**Consequence.** A backend decides with its headers what is kept, so a wrong header there
+can still serve a personal page to others; the documentation says so. No revalidation with
+`If-None-Match` yet, no disk, no emptying of a single site, no setting for the size. Each
+can follow when somebody needs it.

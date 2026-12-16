@@ -60,7 +60,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 19] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 20] {
     [
         ("/openapi.json", get(description)),
         (
@@ -93,6 +93,7 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 19] {
             get(sites::show).put(sites::put).delete(sites::delete),
         ),
         ("/sites/{name}/scan", post(sites::scan)),
+        ("/cache/clear", post(clear_cache)),
         ("/audit", get(audit)),
     ]
 }
@@ -200,6 +201,13 @@ async fn change(
         result
     });
     let result = change.await.map_err(|e| Problem::internal(e.to_string()))?;
+    Ok(answer(JSON, result?))
+}
+
+async fn clear_cache(caller: Caller) -> Answer {
+    caller.needs(Role::Operator)?;
+    let result = core::send(Request::post("/cache/clear"), String::new()).await;
+    caller.record(result.is_ok(), "");
     Ok(answer(JSON, result?))
 }
 

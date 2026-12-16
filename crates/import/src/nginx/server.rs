@@ -75,6 +75,7 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         limit: scope.limit.clone(),
         max_body_mib: scope.max_body_mib.filter(|_| has_backend),
         compress_backend: false,
+        cache: false,
         headers: scope.headers(),
         listeners: listeners.into_iter().map(|l| l.name).collect(),
         hosts,

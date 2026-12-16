@@ -134,6 +134,18 @@ export function SiteForm(properties: Properties) {
         </label>
         <small id="compress-backend-hint">{texts.compressBackendHint}</small>
       </div>
+      <div className="field">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.cache}
+            aria-describedby="cache-hint"
+            onChange={(event) => set({ cache: event.target.checked })}
+          />
+          {texts.cache}
+        </label>
+        <small id="cache-hint">{texts.cacheHint}</small>
+      </div>
       <HeaderFields
         headers={draft.headers}
         problems={(name) => messages(headerPlace(name))}
