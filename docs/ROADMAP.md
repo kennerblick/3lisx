@@ -25,10 +25,10 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: long-running tests
+## Next task: caching
 
-**Goal.** Run 3lisx under steady load for hours, with changes of the configuration and
-renewals of certificates, and show that memory, open files and latency stay stable.
+**Goal.** Decide whether 3lisx stores answers of backends, and how, without serving one
+client what was meant for another. Needs a decision first.
 
 ## Documents that follow with their feature
 
