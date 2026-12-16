@@ -27,11 +27,11 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: material for the security review
+## Next task: independent security review
 
-**Goal.** An independent review needs a starting point: what 3lisx defends, where it can be
-attacked, which tests show what, and what is known to be open. Who reviews is a decision of
-the maintainer; 3lisx 1.0.0 waits for its findings.
+**Goal.** People outside the project examine 3lisx, starting from
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md), and their findings are resolved. Who reviews is a
+decision of the maintainer.
 
 ## Documents that follow with their feature
 

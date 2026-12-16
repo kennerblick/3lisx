@@ -1,0 +1,89 @@
+# Material for a security review
+
+For people who examine 3lisx independently. Version 1.0.0 waits for their findings
+([SECURITY.md](SECURITY.md#review)). It is a starting point, not a result: nothing here has
+been checked by outsiders yet.
+
+## What to examine
+
+- The commit or release that the maintainer names. [INSTALLATION.md](INSTALLATION.md) shows
+  how to build it, [TESTING.md](TESTING.md#run-the-checks-locally) how to run all tests.
+- Rust, edition 2024, about 28,500 lines in `crates/*/src` with their unit tests and 8,900
+  lines of integration tests. The GUI in `web/` has about 2,500 lines of TypeScript.
+- 260 crates in `Cargo.lock`, a few npm packages for the GUI; the
+  [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) lists them.
+- **Most of the code, tests and documents were written by an AI system** (Claude), with a
+  person deciding the architecture and accepting each change. Reviewers should not assume
+  that a person has read every line.
+
+## How it is built
+
+Two processes with their own users ([ARCHITECTURE.md](ARCHITECTURE.md)):
+
+| Process | User and rights | Talks to |
+| --- | --- | --- |
+| Server, `3lisx run` | `elisx`, only `CAP_NET_BIND_SERVICE`, systemd sandbox | Clients on the listeners, backends, the ACME authority; reads keys; owns the control socket |
+| Management, `3lisx admin` | `elisx-admin`, no capabilities, cannot read private keys | Browsers and programs over HTTPS on `127.0.0.1:9443`; the server only through the control socket |
+
+Trust boundaries, from the outside in:
+
+1. **Clients on the internet → server.** HTTP/1.1 and HTTP/2 over TLS 1.3 or plain HTTP.
+2. **Backends → server.** Answers of backends are not trusted either.
+3. **ACME authority → server.** Its answers and the challenge requests.
+4. **Browsers and programs → management.** Login, sessions, tokens, roles.
+5. **Management → server.** The Unix control socket, group `elisx-control`.
+6. **Files → both.** Configuration, keys, foreign configurations given to the importers.
+
+## Where we would look first
+
+Ordered by what an attacker on the internet reaches without any account.
+
+| Area | Why | Code | Tests |
+| --- | --- | --- | --- |
+| Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
+| Paths and static files | Leaving the web root through encodings, links, hidden files | `proxy/src/routing.rs`, `files/` (opened with `cap-std`) | `files.rs`, fuzz `route_path` |
+| Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL |
+| Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
+| Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
+| Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `clients.rs`, `throttle.rs`, `connection.rs` | `limits.rs`, `http2_attacks.rs` |
+| Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
+| Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
+| ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
+| Importers | Parse foreign configuration files given by an operator | `crates/import` | `import*.rs`, five fuzz targets |
+| Packaging | Rights in systemd, the container and the Debian package | `packaging/` | `service.sh`, `container.sh`, `deb.sh`, `upgrade.sh` |
+
+## What already exists
+
+- [Threat model](SECURITY.md#threat-model) and the [TLS policy](SECURITY.md#tls-and-post-quantum-policy).
+- [Known attacks](KNOWN_ATTACKS.md) on NGINX and Apache since 2021, each with the test
+  that sends it to 3lisx.
+- [Decisions](DECISIONS.md) with the options that were not taken.
+- In CI for every change: Clippy with `unwrap`, `expect` and `panic` forbidden, `unsafe`
+  forbidden by a lint, all tests, CodeQL for Rust, TypeScript and the workflows,
+  `cargo-deny` and `npm audit`, an image scan with Grype, nine fuzz targets for a short time.
+- A four-hour run under load with changes of configuration and certificate
+  ([TESTING.md](TESTING.md#long-running-test)).
+
+## Known gaps and accepted risks
+
+- **Backends decide what is cached.** A personal page sent with `max-age` and without
+  `private` reaches other visitors of a site with `cache = true`.
+- **BREACH** for sites with `compress_backend = true`.
+- **The management database** holds the secrets of authenticator apps in readable form;
+  its backups need the same care as keys.
+- **Guessing passwords** is slowed for each address. Many addresses get more attempts, so
+  the management should not be public.
+- **Attacks from many addresses** can use all connections; memory under attack is not
+  measured ([KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps)).
+- **Code in C** below Rust: `aws-lc-rs` for all cryptography, and the C library. `unsafe`
+  is forbidden only in this repository, not in its dependencies.
+- **Fuzzing** runs for minutes in CI, not for days.
+- **Not covered by design:** an attacker with root rights on the server, attacks that fill
+  the network link.
+
+## Findings
+
+Please report them privately, as described in
+[SECURITY.md](SECURITY.md#reporting-a-vulnerability), with the commit, the steps and what
+an attacker gains. Each finding gets an issue once it is fixed, and a test that would have
+found it.
