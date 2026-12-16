@@ -1,8 +1,8 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 on
-2026-12-16.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 and
+0033 on 2026-12-16.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -40,6 +40,7 @@ not rewritten; a new one replaces them.
 | [0030](#adr-0030-import-from-haproxy) | Only conditions for host, path and HTTPS are translated, TCP is only reported | Accepted |
 | [0031](#adr-0031-compression) | Compression of files and, if a site wants it, of backend answers | Accepted |
 | [0032](#adr-0032-cache) | Answers of backends in memory, only if the site and the backend want it | Accepted |
+| [0033](#adr-0033-software-bill-of-materials) | CycloneDX from the image with Syft, crates stored in the executable | Accepted |
 
 ## ADR-0001: Rust
 
@@ -653,3 +654,25 @@ rules come from `http-cache-semantics`.
 can still serve a personal page to others; the documentation says so. No revalidation with
 `If-None-Match` yet, no disk, no emptying of a single site, no setting for the size. Each
 can follow when somebody needs it.
+
+## ADR-0033: Software bill of materials
+
+**Context.** Users of the executable and the image want to know which crates, npm packages
+and system packages they contain, to check them for known vulnerabilities. The GUI is part of
+the executable, so its npm packages cannot be read from the image.
+
+| Option | Assessment |
+| --- | --- |
+| CycloneDX | Standard, made for vulnerability checks, all tools below write it. |
+| SPDX | Standard, stronger for licences. |
+| `cargo cyclonedx` from `Cargo.lock` | Leaves the executable unchanged, but a scanner of the image still sees no crates. |
+| `cargo auditable` and Syft | The executable carries the list of its crates (a few KiB), so Syft and Grype find them in the image, together with the Debian packages. |
+
+**Decision.** CycloneDX JSON. The image is built with `cargo auditable` 0.7.8. In CI, Syft
+writes `3lisx-image.cdx.json` from the image, and `npm sbom` writes `3lisx-gui.cdx.json`
+for the GUI. A check makes sure both list what they should, and CI keeps them as an
+artifact of every run. With the first release they are attached to it.
+
+**Consequence.** Grype now also checks the crates in the image. Executables that are built
+without `cargo auditable`, such as those of the systemd test, carry no list. The GUI got
+version 0.0.0 in `package.json`, which `npm sbom` needs.

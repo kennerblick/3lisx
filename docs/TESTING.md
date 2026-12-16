@@ -155,7 +155,8 @@ week.
 | Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | configured |
-| Software bill of materials, signatures | M8, with the first release |
+| Software bill of materials | configured: CycloneDX of the image and the GUI, checked and kept as an artifact (ADR-0033) |
+| Signatures | M8, with the first release |
 
 Rules for workflows: read-only token, actions pinned to a commit, updates by
 Dependabot. `main` should be protected so that changes need a pull request with

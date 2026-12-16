@@ -207,6 +207,9 @@ docker run --detach --name 3lisx --restart unless-stopped \
   use higher ports in the configuration.
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
+- The executable lists its crates for scanners such as Grype or Trivy. CI also writes a
+  [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) of the image and the
+  GUI, in the artifact `sbom` of each run of the workflow Packaging.
 
 ### Management API in a container
 
