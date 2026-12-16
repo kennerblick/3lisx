@@ -27,11 +27,11 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: software bill of materials
+## Next task: upgrade and restore tests
 
-**Goal.** Every build in CI lists the crates, npm packages and system packages that end up
-in the executable and the container image, in a standard format, so that users can check
-them for known vulnerabilities. Needs a decision on format and tools first.
+**Goal.** Show in CI that an installed 3lisx can be replaced by a newer build without losing
+configuration, history, certificates or users, and that a copy of its directories brings
+everything back on a new machine. Documented as steps for operators.
 
 ## Documents that follow with their feature
 
