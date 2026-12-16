@@ -19,7 +19,20 @@ gh attestation verify 3lisx-<version>-x86_64-linux.tar.gz --repo kennerblick/3li
 gh attestation verify oci://ghcr.io/kennerblick/3lisx:<version> --repo kennerblick/3lisx
 ```
 
-On Debian 13, Ubuntu 26.04 and newer, the package installs everything that the
+On Debian 13, Ubuntu 26.04 and newer, one line installs the package of a release:
+
+```console
+curl -fsSL https://github.com/kennerblick/3lisx/releases/download/v<version>/get.sh | sudo sh
+```
+
+It shows each step before it runs it: download, checksum, the attestation if `gh` is
+installed and logged in, `apt-get install`. It starts no service. In a terminal it then opens
+[`3lisx migrate`](MIGRATION.md#with-the-assistant), which takes over an existing web server
+only after your confirmation. The same line later installs an update; run
+`sudo 3lisx migrate` again to switch back to the old server. Read the script first if you
+prefer: it is a release file like the others.
+
+The package installs everything that the
 [steps below](#systemd-service) do with `install.sh`, but below `/usr`:
 
 ```console
