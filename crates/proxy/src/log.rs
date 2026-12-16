@@ -57,6 +57,9 @@ pub struct Record {
     pub site: String,
     pub upstream: Option<String>,
     pub status: Option<u16>,
+    /// `hit` or `miss` on sites with a cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache: Option<&'static str>,
     bytes: u64,
     duration_ms: u64,
     /// False if the response did not reach its end.
@@ -82,6 +85,7 @@ impl Record {
             site: String::new(),
             upstream: None,
             status: None,
+            cache: None,
             bytes: 0,
             duration_ms: 0,
             complete: false,
@@ -102,6 +106,7 @@ impl Drop for Record {
             site: &self.site,
             upstream: self.upstream.as_deref().unwrap_or_default(),
             status: self.status,
+            cache: self.cache,
             bytes: self.bytes,
             duration,
         });

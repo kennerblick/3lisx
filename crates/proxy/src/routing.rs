@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use hyper::{Request, header::HOST, http::uri::Authority};
 
-use crate::{backend::Upstream, files::Files, headers::HeaderRules, throttle::Throttle};
+use crate::{
+    backend::Upstream, cache::Cache, files::Files, headers::HeaderRules, throttle::Throttle,
+};
 
 pub enum Action {
     Forward(Arc<Upstream>),
@@ -35,6 +37,8 @@ pub struct Site {
     pub throttle: Option<Throttle>,
     pub max_body: u64,
     pub compress_backend: bool,
+    /// Shared by all sites that use it.
+    pub cache: Option<Arc<Cache>>,
     pub headers: HeaderRules,
     pub routes: Routes,
 }

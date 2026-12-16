@@ -87,6 +87,11 @@ impl Service {
         }
     }
 
+    pub fn clear_cache(&self) {
+        self.server.clear_cache();
+        event("cache cleared", "answers are asked from the backends again");
+    }
+
     pub fn certificates_in_use(&self) -> Vec<CertificateInUse> {
         self.server.certificates()
     }

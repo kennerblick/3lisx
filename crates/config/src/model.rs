@@ -188,6 +188,9 @@ pub struct Site {
     /// Compress text answers of backends. Off by default because of BREACH (ADR-0031).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compress_backend: bool,
+    /// Keep answers of backends that allow it in memory (ADR-0032).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cache: bool,
     /// Set in every response of the site. An empty value removes the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,

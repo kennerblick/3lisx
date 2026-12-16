@@ -90,7 +90,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `headers` change its [responses](#headers-for-browsers) |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers) |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -131,6 +131,29 @@ than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-s
 It is off by default: an answer that contains a secret, such as a token, together with text
 that a visitor sent, can reveal the secret through its compressed size (BREACH). Only switch
 it on if the backend protects its secrets, for example with a new token for each answer.
+
+### Cache
+
+```toml
+[[site]]
+cache = true
+```
+
+Answers of backends are then kept in memory and given again while they are fresh
+([ADR-0032](DECISIONS.md#adr-0032-cache)). The backend decides with its headers, by the
+rules of a shared cache:
+
+- Kept are answers to `GET` with `Cache-Control: max-age`, `s-maxage` or `Expires`, up to
+  1 MiB. Not kept are answers with `private`, `no-store`, `no-cache`, `Set-Cookie`, or a
+  `Vary` other than `Accept-Encoding`.
+- Requests with `Authorization`, `Cookie`, `Range` or `Upgrade` always go to the backend
+  and are not kept. A request with `Cache-Control: no-cache` goes to the backend too.
+- `HEAD` is answered from a kept `GET`. A kept answer has an `Age` header.
+- All sites share 64 MiB. When it is full, the oldest answers go first.
+- A reload, every other new configuration and `3lisx cache clear` empty it.
+
+Check the backend before: a personal page with `Cache-Control: max-age=60` and without
+`private` would reach other visitors. The log shows `"cache": "hit"` or `"miss"`.
 
 ### Headers for backends
 
@@ -290,6 +313,7 @@ metrics = true
 | `elisx_requests_total` | listener, site, upstream, status | Finished requests; status is `2xx` to `5xx`, or `none` if the client left before |
 | `elisx_request_duration_seconds` | listener, site | Histogram of the time until the response was sent completely |
 | `elisx_response_body_bytes_total` | listener, site | Sent bodies |
+| `elisx_cache_lookups_total` | listener, site, result | Requests on sites with a cache; result is `hit` or `miss` |
 | `elisx_connections` | | Open connections |
 | `elisx_connections_refused_total` | | Connections of clients that had too many |
 | `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |

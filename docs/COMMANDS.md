@@ -26,6 +26,7 @@ rights, usually with `sudo`. No token is needed.
 | `3lisx status` | Version, start, active configuration |
 | `3lisx reload` | Activate the changed configuration file |
 | `3lisx config` | Print the active configuration |
+| `3lisx cache clear` | Empty the [cache](ARCHITECTURE.md#cache) of all sites |
 | `3lisx rollback <config.toml> <version> [<comment>]` | Activate an earlier version and write it to the file |
 
 `rollback` refuses to run if the file contains changes that are not active, because they

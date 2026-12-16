@@ -25,10 +25,11 @@ when its criterion is met by automated tests and its documentation exists.
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
 
-## Next task: caching
+## Next task: HTTP/3
 
-**Goal.** Decide whether 3lisx stores answers of backends, and how, without serving one
-client what was meant for another. Needs a decision first.
+**Goal.** Check whether a library for HTTP/3 in Rust is ready for 3lisx: maintained, with
+the TLS policy of 3lisx and tested against attacks. If so, a build feature that is off by
+default (ADR-0009). Needs a decision first.
 
 ## Documents that follow with their feature
 

@@ -122,6 +122,10 @@ fn respond(service: &mut Service, request: &Request<String>) -> Response<String>
             let result = service.reload();
             activation(service, result)
         }
+        (&Method::POST, "/cache/clear") => {
+            service.clear_cache();
+            reply(StatusCode::OK, &json!({}))
+        }
         (&Method::PUT, "/config") => {
             let Some(base) = request.headers().get(IF_MATCH) else {
                 return error(
