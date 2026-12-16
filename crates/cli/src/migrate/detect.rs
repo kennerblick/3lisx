@@ -68,18 +68,22 @@ pub struct Found {
 }
 
 pub fn web_servers() -> Vec<Found> {
-    let mut found = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
     for kind in Kind::ALL {
         for unit in kind.units() {
             let output = Command::new("systemctl")
                 .args([
                     "show",
-                    "--property=LoadState,ActiveState,UnitFileState,ExecStart",
+                    "--property=Id,LoadState,ActiveState,UnitFileState,ExecStart",
                 ])
                 .arg(unit)
                 .output();
             let Ok(output) = output else { continue };
-            if let Some(server) = from_unit(kind, unit, &String::from_utf8_lossy(&output.stdout)) {
+            let Some(server) = from_unit(kind, unit, &String::from_utf8_lossy(&output.stdout))
+            else {
+                continue;
+            };
+            if !found.iter().any(|known| known.unit == server.unit) {
                 found.push(server);
             }
         }
@@ -87,7 +91,7 @@ pub fn web_servers() -> Vec<Found> {
     found
 }
 
-/// `None` if systemd does not know the unit.
+/// `None` if systemd does not know the unit. An alias is named by the unit it stands for.
 fn from_unit(kind: Kind, unit: &str, show: &str) -> Option<Found> {
     let property = |name: &str| {
         show.lines()
@@ -105,7 +109,12 @@ fn from_unit(kind: Kind, unit: &str, show: &str) -> Option<Found> {
         .find(|file| Path::new(file).is_file());
     Some(Found {
         kind,
-        unit: unit.into(),
+        unit: if property("Id").is_empty() {
+            unit
+        } else {
+            property("Id")
+        }
+        .into(),
         running: property("ActiveState") == "active",
         enabled: property("UnitFileState") == "enabled",
         config,
@@ -168,6 +177,10 @@ mod tests {
         let found = from_unit(Kind::Nginx, "nginx.service", show).unwrap();
         assert!(found.running && found.enabled);
         assert_eq!(found.unit, "nginx.service");
+
+        let alias = "Id=apache2.service\nLoadState=loaded\nActiveState=inactive\n";
+        let found = from_unit(Kind::Apache, "httpd.service", alias).unwrap();
+        assert_eq!(found.unit, "apache2.service");
 
         let missing = "LoadState=not-found\nActiveState=inactive\n";
         assert_eq!(from_unit(Kind::Caddy, "caddy.service", missing), None);

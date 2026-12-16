@@ -24,12 +24,14 @@ systemctl restart nginx
 expect "NGINX serves" 200 "$(status / 8088)"
 
 before=$(sha256sum /etc/3lisx/config.toml)
-answers=$(printf 'n\n' | 3lisx migrate)
+# Runners also have Apache; then the assistant asks for a number, and NGINX comes first.
+choice=$(3lisx migrate < /dev/null | grep -q '1) nginx.service' && printf '1\n')
+answers=$(printf '%sn\n' "$choice" | 3lisx migrate)
 echo "$answers"
-expect "found" 1 "$(grep -c 'nginx.service: running, enabled, /etc/nginx/nginx.conf' <<< "$answers")"
+expect "found" 1 "$(grep -c 'nginx.service: running.*/etc/nginx/nginx.conf' <<< "$answers")"
 expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
 
-printf 'y\n' | 3lisx migrate > /dev/null
+printf '%sy\n' "$choice" | 3lisx migrate > /dev/null
 expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/config.toml)"
 expect "site taken over" 1 "$(grep -c '"test.example"' /etc/3lisx/config.migrated.toml)"
 3lisx check /etc/3lisx/config.migrated.toml
