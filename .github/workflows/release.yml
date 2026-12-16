@@ -10,6 +10,9 @@ on:
       - .github/workflows/release.yml
       - packaging/Dockerfile
       - packaging/release/**
+      - packaging/deb/**
+      - packaging/3lisx*
+      - packaging/test/deb.sh
 
 permissions:
   contents: read
@@ -70,8 +73,11 @@ jobs:
           "dist/$NAME/3lisx" --version
           cp LICENSE README.md CHANGELOG.md "dist/$NAME/"
           tar --create --gzip --file "dist/$NAME.tar.gz" --directory dist "$NAME"
+          packaging/deb/build.sh "dist/$NAME/3lisx" "${{ needs.check.outputs.version }}" \
+              "${{ matrix.arch == 'x86_64' && 'amd64' || 'arm64' }}" dist
           rm -r "dist/$NAME"
           docker save 3lisx | gzip > "dist/image-${{ matrix.arch }}.tar.gz"
+      - run: sudo CI=true packaging/test/deb.sh dist/3lisx_*.deb
       - name: Install Syft, which lists the contents of the image
         env:
           URL: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_${{ matrix.arch == 'x86_64' && 'amd64' || 'arm64' }}.tar.gz
@@ -118,12 +124,12 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum 3lisx-* > SHA256SUMS
+          sha256sum 3lisx[-_]* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/3lisx-*
+            dist/3lisx[-_]*
             dist/SHA256SUMS
       - name: Image for both architectures
         id: image
@@ -155,4 +161,4 @@ jobs:
           case "$VERSION" in 0.* | *-*) prerelease=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag $prerelease \
               --title "3lisx $VERSION" --notes-file notes.md \
-              dist/3lisx-* dist/SHA256SUMS
+              dist/3lisx[-_]* dist/SHA256SUMS

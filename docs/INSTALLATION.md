@@ -19,8 +19,20 @@ gh attestation verify 3lisx-<version>-x86_64-linux.tar.gz --repo kennerblick/3li
 gh attestation verify oci://ghcr.io/kennerblick/3lisx:<version> --repo kennerblick/3lisx
 ```
 
-`packaging/install.sh` takes the extracted executable as its argument. Until 1.0.0, every
-release is a pre-release.
+On Debian 13, Ubuntu 26.04 and newer, the package installs everything that the
+[steps below](#systemd-service) do with `install.sh`, but below `/usr`:
+
+```console
+sudo apt install ./3lisx_<version>_amd64.deb
+```
+
+It starts nothing. Write `/etc/3lisx/config.toml`, then
+`sudo systemctl enable --now 3lisx`. An update with the package leaves the service running
+with the old program until `sudo systemctl restart 3lisx`. Removing it stops the services
+and keeps configuration, certificates and history, also with `--purge`.
+
+Otherwise, `packaging/install.sh` takes the extracted executable as its argument. Until
+1.0.0, every release is a pre-release.
 
 ## systemd service
 
