@@ -42,4 +42,28 @@ expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/conf
 expect "site taken over" yes "$(grep -q '"test.example"' /etc/3lisx/config.migrated.toml && echo yes)"
 3lisx check /etc/3lisx/config.migrated.toml
 expect "NGINX still serves" 200 "$(status / 8088)"
+
+# The switch is offered only if the assistant writes the configuration of 3lisx itself.
+systemctl disable --quiet --now 3lisx.service
+mv /etc/3lisx/config.toml /etc/3lisx/config.before-test
+rm /etc/3lisx/config.migrated.toml
+state() { echo "$(systemctl is-enabled "$1") $(systemctl is-active "$1")"; }
+nginx_before=$(state nginx.service)
+ours_before=$(state 3lisx.service)
+
+answers=$(answer $'y\ny' | 3lisx migrate)
+echo "$answers"
+expect "switched" 1 "$(grep -c 'answers every host as nginx.service did' <<< "$answers")"
+expect "NGINX stopped and disabled" "disabled inactive" "$(state nginx.service)"
+expect "3lisx started and enabled" "enabled active" "$(state 3lisx.service)"
+expect "3lisx serves" 200 "$(status / 8088)"
+
+answers=$(echo y | 3lisx migrate)
+echo "$answers"
+expect "back" 1 "$(grep -c 'nginx.service is back as before' <<< "$answers")"
+expect "NGINX as before" "$nginx_before" "$(state nginx.service)"
+expect "3lisx as before" "$ours_before" "$(state 3lisx.service)"
+expect "NGINX serves again" 200 "$(status / 8088)"
+expect "nothing left to undo" 0 "$(echo n | 3lisx migrate | grep -c 'took over')"
+mv /etc/3lisx/config.before-test /etc/3lisx/config.toml
 systemctl stop nginx

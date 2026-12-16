@@ -38,9 +38,24 @@ every note and asks before it writes the result:
 - to `/etc/3lisx/config.toml` if there is none yet,
 - otherwise to `/etc/3lisx/config.migrated.toml`, and the existing file stays as it is.
 
-It checks what it wrote. The old server keeps running and its files stay unchanged. Traefik
-and servers in containers are only reported: name their files with `3lisx import`. The
-switch from the old server to 3lisx follows in a later version; until then, see
+It checks what it wrote. Up to here the old server keeps running. Traefik and servers in
+containers are only reported: name their files with `3lisx import`.
+
+If it wrote `/etc/3lisx/config.toml` and the old server runs, it offers the switch:
+
+1. It asks every host on this machine and notes the status of each answer.
+2. It records whether the old server and 3lisx are enabled and running, in
+   `/var/lib/3lisx/migration`.
+3. It stops and disables the old server, then enables and starts 3lisx.
+4. It asks every host again, for up to ten seconds. If a host that answered before answers
+   with another status or not at all, it switches back at once.
+
+Hosts that did not answer the old server, for example because their certificate is not
+trusted here, cannot be compared; check them yourself. Run `sudo 3lisx migrate` again to
+switch back: both services return to the recorded state. The files of the old server are
+never changed, and `/etc/3lisx/config.toml` stays for the next attempt.
+
+With a configuration of 3lisx already in place, combine the two by hand and see
 [Afterwards](#afterwards).
 
 ## From NGINX

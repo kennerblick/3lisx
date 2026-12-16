@@ -2,6 +2,8 @@
 //! administrator confirms a step.
 
 mod detect;
+mod probe;
+mod switch;
 
 use std::{
     fs,
@@ -10,9 +12,13 @@ use std::{
     process::ExitCode,
 };
 
+use elisx_config::Config;
 use elisx_import::{Import, apache, caddy, haproxy, nginx};
 
-use self::detect::{Found, Kind, listening, web_servers};
+use self::{
+    detect::{Found, Kind, listening, web_servers},
+    switch::Before,
+};
 use crate::check::examine;
 
 const TARGET: &str = "/etc/3lisx/config.toml";
@@ -20,6 +26,9 @@ const TARGET: &str = "/etc/3lisx/config.toml";
 const BESIDE: &str = "/etc/3lisx/config.migrated.toml";
 
 pub fn run() -> ExitCode {
+    if let Some(before) = Before::recorded() {
+        return offer_back(&before);
+    }
     let servers = web_servers();
     let programs = listening();
     describe(&servers, &programs);
@@ -76,11 +85,76 @@ pub fn run() -> ExitCode {
         println!("\nWritten, but 3lisx would refuse it. Correct {target}, then `3lisx check`.");
         return ExitCode::FAILURE;
     }
+    match (target == TARGET && server.running, checked) {
+        (true, Some(config)) => offer_switch(&server.unit, &config),
+        _ => {
+            println!(
+                "\nWritten and checked. {} keeps running. Next steps: docs/MIGRATION.md, \"Afterwards\".",
+                server.unit
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn offer_switch(old: &str, config: &Config) -> ExitCode {
     println!(
-        "\nWritten and checked. {} keeps running. Next steps: docs/MIGRATION.md, \"Afterwards\".",
-        server.unit
+        "\nThe switch stops and disables {old}, then enables and starts 3lisx. If a host then \
+         answers differently than now, it switches back at once. Later, `3lisx migrate` offers \
+         to switch back."
     );
-    ExitCode::SUCCESS
+    if !confirm("Switch now?") {
+        println!("{old} keeps running.");
+        return ExitCode::SUCCESS;
+    }
+    let answers = match probe::ask_all(config) {
+        Ok(answers) => answers,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let before = Before::now(old);
+    if let Err(message) = before.record() {
+        eprintln!("error: {message}");
+        return ExitCode::FAILURE;
+    }
+    let switched = before
+        .switch()
+        .and_then(|()| probe::wait_for_same(config, &answers));
+    match switched {
+        Ok(()) => {
+            println!("3lisx answers every host as {old} did.");
+            ExitCode::SUCCESS
+        }
+        Err(problem) => {
+            eprintln!("{problem}\nSwitching back to {old} ...");
+            go_back(&before)
+        }
+    }
+}
+
+fn offer_back(before: &Before) -> ExitCode {
+    let old = &before.old.name;
+    println!("3lisx took over from {old} on this machine.");
+    if !confirm(&format!("Switch back to {old} as it was before?")) {
+        println!("Nothing was changed.");
+        return ExitCode::SUCCESS;
+    }
+    go_back(before)
+}
+
+fn go_back(before: &Before) -> ExitCode {
+    match before.back() {
+        Ok(()) => {
+            println!("{} is back as before.", before.old.name);
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn describe(servers: &[Found], programs: &[(u16, String)]) {
