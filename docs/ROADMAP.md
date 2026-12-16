@@ -27,11 +27,10 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: packages and signed images
+## Next task: Debian package
 
-**Goal.** Decide in which forms 3lisx is published for 1.0 (for example Debian packages,
-an image in a registry, executables on GitHub) and how users can check that they come from
-this project. Needs decisions first, because publishing cannot be taken back.
+**Goal.** A `.deb` for each architecture in every release, which installs the services like
+`packaging/install.sh`, keeps the configuration on removal, and is tested in CI.
 
 ## Documents that follow with their feature
 

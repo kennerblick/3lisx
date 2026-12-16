@@ -1,8 +1,8 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 and
-0033 on 2026-12-16.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
+0034 on 2026-12-16.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -41,6 +41,7 @@ not rewritten; a new one replaces them.
 | [0031](#adr-0031-compression) | Compression of files and, if a site wants it, of backend answers | Accepted |
 | [0032](#adr-0032-cache) | Answers of backends in memory, only if the site and the backend want it | Accepted |
 | [0033](#adr-0033-software-bill-of-materials) | CycloneDX from the image with Syft, crates stored in the executable | Accepted |
+| [0034](#adr-0034-releases) | GitHub Releases and ghcr.io, signed without keys, published by a tag of the maintainer | Accepted |
 
 ## ADR-0001: Rust
 
@@ -676,3 +677,29 @@ artifact of every run. With the first release they are attached to it.
 **Consequence.** Grype now also checks the crates in the image. Executables that are built
 without `cargo auditable`, such as those of the systemd test, carry no list. The GUI got
 version 0.0.0 in `package.json`, which `npm sbom` needs.
+
+## ADR-0034: Releases
+
+**Context.** Users want to install 3lisx without building it, and to check that what they
+download was built here from a known commit. A published version cannot be taken back.
+
+| Option | Assessment |
+| --- | --- |
+| Executables and image on GitHub | Next to the code, no further account, free for open source. |
+| Also an apt repository | Comfortable updates, but a key to keep and a server to run. |
+| Signing with a key of the project | The key must be kept secret for years. |
+| Signing without keys (Sigstore), attestations of GitHub | Tied to the workflow and commit that built it, nothing to keep secret, checked with `gh` or `cosign`. |
+
+**Decision.** A tag `v<version>` that the maintainer pushes starts the workflow Release.
+It checks that the tag fits the version in `Cargo.toml` and that `CHANGELOG.md` has a
+section for it, builds image and executable for x86_64 and aarch64 on machines of that
+kind, tests the image and writes the bill of materials. Then it publishes a GitHub Release
+with the executables, the bills of materials and `SHA256SUMS`, and the image
+`ghcr.io/kennerblick/3lisx:<version>` for both architectures. Everything gets an
+attestation of its build. Versions follow SemVer; until 1.0.0, every release is a
+pre-release. A `.deb` package follows on its own.
+
+**Consequence.** Nobody but the maintainer publishes, and only with a tag. Pull requests
+that change the workflow build everything but publish nothing. The image has no `latest`
+tag, so an update is always a decision. The executable needs the C library of Debian 13 or
+newer.
