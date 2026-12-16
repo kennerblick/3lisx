@@ -26,14 +26,18 @@ expect "NGINX serves" 200 "$(status / 8088)"
 before=$(sha256sum /etc/3lisx/config.toml)
 # Runners also have Apache; then the assistant asks for a number, and NGINX comes first.
 listing=$(3lisx migrate < /dev/null)
-choice=$(grep -q '1) nginx.service' <<< "$listing" && printf '1\n')
-answers=$(printf '%sn\n' "$choice" | 3lisx migrate)
+choice=$(grep -q '1) nginx.service' <<< "$listing" && echo 1 || true)
+answer() {
+    if [ -n "$choice" ]; then echo "$choice"; fi
+    echo "$1"
+}
+answers=$(answer n | 3lisx migrate)
 echo "$answers"
 expect "found" 1 "$(grep -c 'nginx.service: running.*/etc/nginx/nginx.conf' <<< "$answers")"
 expect "no means no" 1 "$(grep -c 'Nothing was changed.' <<< "$answers")"
 expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
 
-printf '%sy\n' "$choice" | 3lisx migrate > /dev/null
+answer y | 3lisx migrate > /dev/null
 expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/config.toml)"
 expect "site taken over" 1 "$(grep -c '"test.example"' /etc/3lisx/config.migrated.toml)"
 3lisx check /etc/3lisx/config.migrated.toml
