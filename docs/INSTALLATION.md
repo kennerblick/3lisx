@@ -164,6 +164,28 @@ sudo systemctl try-restart 3lisx-admin
 
 The configuration and certificates stay. A restart interrupts the service for a moment.
 
+### Backup and restore
+
+Everything of 3lisx is in three directories: the configuration with its keys, the
+certificates and history of the server, and the users, tokens and audit log of the
+management.
+
+```console
+sudo systemctl stop 3lisx 3lisx-admin
+sudo tar --create --file 3lisx-backup.tar /etc/3lisx /var/lib/3lisx /var/lib/3lisx-admin
+sudo systemctl start 3lisx 3lisx-admin
+```
+
+The file contains private keys and password hashes: keep it like them. On a new machine,
+[install](#systemd-service) 3lisx first, then:
+
+```console
+sudo tar --extract --file 3lisx-backup.tar --directory /
+sudo systemctl start 3lisx 3lisx-admin
+```
+
+`tar` restores owners by name, so the users of 3lisx may have other numbers there.
+
 ### Removal
 
 ```console

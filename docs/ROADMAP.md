@@ -27,11 +27,10 @@ when its criterion is met by automated tests and its documentation exists.
 - **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
   by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: upgrade and restore tests
+## Next task: changelog
 
-**Goal.** Show in CI that an installed 3lisx can be replaced by a newer build without losing
-configuration, history, certificates or users, and that a copy of its directories brings
-everything back on a new machine. Documented as steps for operators.
+**Goal.** `CHANGELOG.md` describes for users what 3lisx can do before its first release, and
+from then on what each release changes, including steps an update needs.
 
 ## Documents that follow with their feature
 

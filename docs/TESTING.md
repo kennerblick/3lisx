@@ -75,6 +75,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Fuzzing | Configuration, host, path and headers of requests, import | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
+| Upgrade and restore | The build before a change is filled with configuration, history, a user, a token and an audit entry, then updated; a backup is restored on a machine without 3lisx whose users have other numbers | now |
 | GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
 | Performance | Comparison with NGINX, Apache, HAProxy, Caddy and Traefik on the same machine, see [PERFORMANCE.md](PERFORMANCE.md) | by hand |
 | Long running | Hours of steady load while configuration and certificate change, see [below](#long-running-test) | by hand |

@@ -34,6 +34,34 @@ jobs:
       - run: cargo build --locked --release
       - run: sudo CI=true packaging/test/service.sh
 
+  upgrade:
+    name: Upgrade and restore
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: rustup toolchain install
+      # The version this change is based on, or on main the one before.
+      - name: Build the older version
+        run: |
+          git worktree add ../older HEAD^1
+          cd ../older
+          rustup toolchain install
+          (cd web && npm ci && npm run build)
+          cargo build --locked
+      - name: Build this version
+        run: |
+          (cd web && npm ci && npm run build)
+          cargo build --locked
+      - run: sudo CI=true packaging/test/upgrade.sh ../older/target/debug/3lisx target/debug/3lisx
+
   container:
     name: Container image
     runs-on: ubuntu-26.04
