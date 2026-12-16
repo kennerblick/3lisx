@@ -2,7 +2,7 @@
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
-0034 on 2026-12-16.
+0035 on 2026-12-16.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -42,6 +42,7 @@ not rewritten; a new one replaces them.
 | [0032](#adr-0032-cache) | Answers of backends in memory, only if the site and the backend want it | Accepted |
 | [0033](#adr-0033-software-bill-of-materials) | CycloneDX from the image with Syft, crates stored in the executable | Accepted |
 | [0034](#adr-0034-releases) | GitHub Releases and ghcr.io, signed without keys, published by a tag of the maintainer | Accepted |
+| [0035](#adr-0035-moving-to-3lisx) | Survey from outside, assistant with switch-over only after confirmation, undo, installer from the release | Accepted |
 
 ## ADR-0001: Rust
 
@@ -703,3 +704,40 @@ pre-release. A `.deb` package follows on its own.
 that change the workflow build everything but publish nothing. The image has no `latest`
 tag, so an update is always a decision. The executable needs the C library of Debian 13 or
 newer.
+
+## ADR-0035: Moving to 3lisx
+
+**Context.** People want to try 3lisx on a machine where another web server already runs,
+and to go back if it does not work. The importers translate configurations, but someone has
+to find them, stop the old server and start 3lisx. Running services must not be stopped or
+changed without a decision of the administrator.
+
+| Option | Assessment |
+| --- | --- |
+| Only documentation | Safe, but every step by hand, and going back is easy to get wrong. |
+| An installer that switches by itself | Comfortable, but stops services without a decision. |
+| An assistant that asks before each change and records the old state | Comfortable and reversible; it can only switch servers that systemd runs on the same machine. |
+| A look at the running site from outside | Finds what the old server does that 3lisx cannot, such as PHP or a login, but cannot see rules inside its configuration. |
+
+**Decision.** Four parts, built in this order:
+
+1. `3lisx survey <url>` reads a running site like a visitor: only its host, at most 200
+   pages, one request per second, `robots.txt` honoured, no forms, no logins. It reports
+   obstacles, notes and what is supported, each with how certain it is, and says what it
+   cannot see. Only on the command line: in the API it could make the server ask for
+   internal addresses.
+2. `3lisx migrate` finds web servers that systemd runs and who listens on ports 80 and 443,
+   imports their configuration, shows every note and writes a checked configuration. It
+   reads only, until the switch.
+3. The switch happens only after an explicit confirmation: it records which old services
+   were enabled and running, stops them, starts 3lisx and asks every host. If one answers
+   wrongly, it switches back at once. The configuration of the old server is never
+   changed. Run again, `3lisx migrate` offers to switch back exactly to the recorded state.
+4. A script `get.sh` in every release, started with one line, downloads the package of the
+   same release, checks its checksum and, if `gh` is there, its attestation, installs it and
+   starts nothing. It shows each step before it runs it.
+
+**Consequence.** The master prompt forbids stopping existing services automatically; here
+they are stopped only after a confirmation for exactly this switch, and they can always be
+restored. Servers in containers are found and reported, not switched. The one-line installer
+works only from the first release on.

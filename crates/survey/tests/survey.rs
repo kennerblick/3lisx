@@ -1,0 +1,117 @@
+//! A small site on this machine, surveyed like a real one.
+#![allow(clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use elisx_survey::{Settings, survey};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+const START: &str = r#"<a href="/a">a</a> <a href="/shop.php">shop</a>
+    <a href="/private/x">x</a> <a href="https://other.example/">other</a>
+    <a href="/a#part">again</a> <a href="/login">login</a> <a href="/old">old</a>"#;
+
+fn answer(path: &str) -> String {
+    let (head, body) = match path {
+        "/robots.txt" => (
+            "200 OK\r\nContent-Type: text/plain",
+            "User-agent: *\nDisallow: /private\n",
+        ),
+        "/" => (
+            "200 OK\r\nContent-Type: text/html\r\nServer: nginx/1.28.0",
+            START,
+        ),
+        "/a" => (
+            "200 OK\r\nContent-Type: text/html\r\nSet-Cookie: id=1\r\nCache-Control: max-age=60",
+            "<script>new WebSocket('wss://' + location.host)</script>",
+        ),
+        "/shop.php" => (
+            "200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4",
+            "",
+        ),
+        "/login" => (
+            "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"",
+            "",
+        ),
+        "/old" => ("301 Moved Permanently\r\nLocation: /new/page", ""),
+        "/new/page" => ("200 OK\r\nContent-Type: text/html", "<p>new</p>"),
+        _ => ("404 Not Found", ""),
+    };
+    format!(
+        "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+async fn site() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let size = stream.read(&mut request).await.unwrap();
+            let request = String::from_utf8_lossy(&request[..size]).into_owned();
+            assert!(request.contains("user-agent: 3lisx-survey"), "{request}");
+            let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
+            let _ = stream.write_all(answer(&path).as_bytes()).await;
+        }
+    });
+    format!("http://{address}/")
+}
+
+fn quickly() -> Settings {
+    Settings {
+        most_pages: 200,
+        pause: Duration::ZERO,
+    }
+}
+
+#[tokio::test]
+async fn a_site_is_surveyed() {
+    let report = survey(&site().await, &quickly()).await.unwrap();
+    let ids: Vec<&str> = report.findings.iter().map(|f| f.rule.id).collect();
+    assert_eq!(
+        ids,
+        [
+            "server-login",
+            "php",
+            "cookies",
+            "rewrites",
+            "cacheable",
+            "websocket"
+        ]
+    );
+    assert_eq!(report.pages, 6, "/, a, shop.php, login, old, new/page");
+    assert_eq!(report.left_out, 1);
+    assert_eq!(report.server.as_deref(), Some("nginx/1.28.0"));
+    assert!(!report.limit_reached);
+    let php = &report.findings[1];
+    assert_eq!(php.count, 1, "the link and the header of the same page");
+}
+
+#[tokio::test]
+async fn the_number_of_pages_is_limited() {
+    let settings = Settings {
+        most_pages: 2,
+        ..quickly()
+    };
+    let report = survey(&site().await, &settings).await.unwrap();
+    assert_eq!(report.pages, 2);
+    assert!(report.limit_reached);
+}
+
+#[tokio::test]
+async fn an_unreachable_site_is_an_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    assert!(
+        survey(&format!("http://{address}/"), &quickly())
+            .await
+            .is_err()
+    );
+    assert!(survey("ftp://example.com/", &quickly()).await.is_err());
+}

@@ -19,6 +19,7 @@ elisx-config = { path = "../config" }
 elisx-control = { path = "../control" }
 elisx-import = { path = "../import" }
 elisx-proxy = { path = "../proxy" }
+elisx-survey = { path = "../survey" }
 elisx-tls = { path = "../tls" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }

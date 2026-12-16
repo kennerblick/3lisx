@@ -1,5 +1,29 @@
 # Migration
 
+## Before the move: look at the running site
+
+```console
+3lisx survey https://example.com/
+```
+
+Reads the site like a visitor, and only its host: at most 200 pages, one request per second,
+without forms or logins, and nothing that `robots.txt` excludes. The report lists:
+
+| Section | Meaning |
+| --- | --- |
+| Obstacles | Does not work with 3lisx as it is: PHP through FastCGI, a login by the web server, client certificates |
+| Notes | Works, but differs or needs a look: redirects to other paths, HTTP/3, cookies, server errors |
+| Supported | Works with 3lisx, some with a setting: WebSocket, server-sent events, compression, answers marked for caching |
+
+Each finding says how certain it is (`certain`, `likely`, `hint`) and where it was seen.
+`--json` prints the same as JSON. The exit status is 1 if there is an obstacle, 2 if the site
+cannot be read at all. Sites that offer no TLS 1.3 cannot be read, because the survey speaks
+only what 3lisx speaks.
+
+A survey cannot see rules inside the configuration, such as address rules, regular
+expressions or `.htaccess`, nor internal backends. The import of the configuration, below,
+is the reliable part. Only survey sites that you run.
+
 ## From NGINX
 
 ```console
