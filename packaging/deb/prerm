@@ -1,6 +1,6 @@
 #!/bin/sh
-# On removal, the services stop. An update leaves them running with the old program until
-# the administrator restarts them.
+# On removal, the services stop. An update does not restart them, tools such as needrestart
+# may.
 set -e
 if [ "$1" = remove ]; then
     systemctl disable --now 3lisx.service 3lisx-admin.service || true

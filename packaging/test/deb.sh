@@ -22,9 +22,9 @@ eventually answers / 200
 process=$(systemctl show --property MainPID --value 3lisx)
 expect "user" elisx "$(stat --format %U "/proc/$process")"
 
+# Ubuntu restarts it with needrestart, the package itself does not.
 apt-get install --yes --quiet --reinstall "$package" > /dev/null
-expect "an update leaves the service running" "$process" \
-    "$(systemctl show --property MainPID --value 3lisx)"
+eventually answers / 200
 expect "an update keeps the configuration" same \
     "$(cmp --silent config.toml /etc/3lisx/config.toml && echo same)"
 

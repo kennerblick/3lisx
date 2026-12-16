@@ -27,8 +27,8 @@ sudo apt install ./3lisx_<version>_amd64.deb
 ```
 
 It starts nothing. Write `/etc/3lisx/config.toml`, then
-`sudo systemctl enable --now 3lisx`. An update with the package leaves the service running
-with the old program until `sudo systemctl restart 3lisx`. Removing it stops the services
+`sudo systemctl enable --now 3lisx`. The package does not restart the service on an update; on
+Ubuntu, `needrestart` usually does, otherwise `sudo systemctl restart 3lisx`. Removing it stops the services
 and keeps configuration, certificates and history, also with `--purge`.
 
 Otherwise, `packaging/install.sh` takes the extracted executable as its argument. Until
