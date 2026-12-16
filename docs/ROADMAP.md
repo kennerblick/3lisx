@@ -12,8 +12,8 @@ when its criterion is met by automated tests and its documentation exists.
 | **M4 GUI** (done) | Login of users, dashboard, sites with wizard, certificates, comparison and history of versions | A site can be set up without editing a file |
 | **M5 Security tools** (done) | Rate limiting, header rules, internal and external checks, multi-factor login | Every finding of the checks is covered by a test |
 | **M6 Migration** (done) | Importers in this order: NGINX, Traefik, Caddy, Apache, HAProxy; read-only analysis, report of unsupported features | Importers never drop a setting silently, shown on real configurations |
-| **M7 Performance** (current) | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
-| **M8 Release 1.0** | Packages, signed images, software bill of materials, upgrade and restore tests, independent security review | Review findings are resolved |
+| **M7 Performance** (done) | Benchmarks, compression, caching, HTTP/3 if its library is ready, long-running tests | Results with a reproducible method are published |
+| **M8 Release 1.0** (current) | Packages, signed images, software bill of materials, upgrade and restore tests, independent security review | Review findings are resolved |
 
 ## Differences from the original plan
 
@@ -24,12 +24,14 @@ when its criterion is met by automated tests and its documentation exists.
 - **systemd and container in M2 instead of the release phase.** They influence
   rights and paths, and early users need them.
 - **GUI separate from the API.** The API has to be complete without it.
+- **M7 without HTTP/3.** On 2026-12-16 `h3` 0.0.9 still called itself very experimental, so
+  by ADR-0009 HTTP/3 waits. It is checked again before release 1.0.
 
-## Next task: HTTP/3
+## Next task: software bill of materials
 
-**Goal.** Check whether a library for HTTP/3 in Rust is ready for 3lisx: maintained, with
-the TLS policy of 3lisx and tested against attacks. If so, a build feature that is off by
-default (ADR-0009). Needs a decision first.
+**Goal.** Every build in CI lists the crates, npm packages and system packages that end up
+in the executable and the container image, in a standard format, so that users can check
+them for known vulnerabilities. Needs a decision on format and tools first.
 
 ## Documents that follow with their feature
 
