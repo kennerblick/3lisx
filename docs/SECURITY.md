@@ -36,8 +36,8 @@ access and the backends.
 | | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, also per client, headers, bodies and streams, all active by default, and an optional limit for requests per client and site ([values](ARCHITECTURE.md#limits)) |
 | | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
-| | Forged `X-Forwarded-*` headers | Removed and set anew unless the sender is a configured trusted proxy |
-| | Cache poisoning | No caching until M7; then only explicitly cacheable responses, with the full host and path in the key |
+| | Forged `X-Forwarded-*` headers | Always removed and set anew; there are no trusted proxies |
+| | Cache poisoning, answers for one visitor reaching another | Off by default; only answers the backend marks for everybody, never with `Authorization`, `Cookie` or `Set-Cookie`; scheme, host, path, query and `Accept-Encoding` in the key ([ADR-0032](DECISIONS.md#adr-0032-cache)) |
 | On the network path | Downgrade or recording for later decryption | TLS 1.3 and hybrid key exchange by default |
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
 | On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, optional second factor, origin check, strict Content Security Policy |
@@ -182,4 +182,5 @@ by itself. Every finding states what was observed and how to fix it.
 ## Review
 
 AI-generated reviews do not replace a human one. An independent security review
-by people is a condition for version 1.0.
+by people is a condition for version 1.0. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) is the
+starting point for it.
