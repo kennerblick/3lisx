@@ -70,7 +70,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Cache | Kept and expired answers, personal requests and answers, codings, emptying, oldest answers make room | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
-| Migration assistant | Units, commands and listening programs are read correctly; a site of a real NGINX is taken over, nothing is written without a yes, an existing configuration stays | now |
+| Migration assistant | Units, commands and listening programs are read correctly; a site of a real NGINX is taken over, nothing is written without a yes, an existing configuration stays; the switch to 3lisx and back, with the services exactly as before; answers before and after are compared | now |
 | Survey | Links, `robots.txt`, every finding, limits, a small site on the same machine | now |
 | Import | Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX, Apache and HAProxy give the same answers as 3lisx. For Traefik and Caddy, the expected answers come from their documentation, not from running servers | now |
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |

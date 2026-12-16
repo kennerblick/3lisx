@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use elisx_tls::{client_config, system_roots};
 use http_body_util::{BodyExt, Empty, Limited};
@@ -45,17 +45,25 @@ impl Client {
     }
 
     pub async fn get(&self, url: &Url) -> Result<Page, String> {
-        match timeout(PATIENCE, self.ask(url)).await {
+        self.get_at(url, None).await
+    }
+
+    /// Connects to `at` instead of the host of the address, if given.
+    pub async fn get_at(&self, url: &Url, at: Option<SocketAddr>) -> Result<Page, String> {
+        match timeout(PATIENCE, self.ask(url, at)).await {
             Ok(page) => page,
             Err(_) => Err("no answer in time".into()),
         }
     }
 
-    async fn ask(&self, url: &Url) -> Result<Page, String> {
+    async fn ask(&self, url: &Url, at: Option<SocketAddr>) -> Result<Page, String> {
         let host = url.host_str().ok_or("address without host")?;
         let port = url.port_or_known_default().ok_or("address without port")?;
-        let stream = TcpStream::connect(format!("{host}:{port}"));
-        let stream = stream.await.map_err(|e| e.to_string())?;
+        let stream = match at {
+            Some(at) => TcpStream::connect(at).await,
+            None => TcpStream::connect(format!("{host}:{port}")).await,
+        };
+        let stream = stream.map_err(|e| e.to_string())?;
         if url.scheme() == "http" {
             return request(stream, url).await;
         }

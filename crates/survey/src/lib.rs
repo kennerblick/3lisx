@@ -21,11 +21,12 @@ use serde::Serialize;
 use tokio::time::{Instant, sleep_until};
 use url::Url;
 
+pub use fetch::Client;
 pub use judge::Finding;
 pub use rules::{Certainty, Kind, Rule};
 
 use crate::{
-    fetch::{Client, Page},
+    fetch::Page,
     judge::{Findings, judge},
     links::{links, resolve, same_site},
     robots::Robots,

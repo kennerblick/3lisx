@@ -48,6 +48,12 @@ not for production. This is what it can do so far.
 
 - Import from NGINX, Traefik, Caddy, Apache and HAProxy. Settings that cannot be
   translated are reported, never dropped silently.
+- `3lisx survey <url>` reads a running site like a visitor and reports what 3lisx cannot do
+  for it.
+- `3lisx migrate` finds the web server of the machine, takes over its configuration and,
+  after a confirmation, switches to 3lisx. If a host then answers differently, it switches
+  back at once; run again, it restores the old server as it was
+  ([ADR-0035](docs/DECISIONS.md#adr-0035-moving-to-3lisx)).
 
 ### Known limitations
 
