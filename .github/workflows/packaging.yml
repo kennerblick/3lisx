@@ -65,7 +65,7 @@ jobs:
         run: |
           mkdir sbom
           ./syft docker:3lisx --output cyclonedx-json=sbom/3lisx-image.cdx.json
-          (cd web && npm ci --ignore-scripts && npm sbom --omit dev --sbom-format cyclonedx) \
+          (cd web && npm ci --ignore-scripts >&2 && npm sbom --omit dev --sbom-format cyclonedx) \
             > sbom/3lisx-gui.cdx.json
           packaging/test/sbom.sh sbom
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
