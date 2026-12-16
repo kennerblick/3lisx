@@ -76,6 +76,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
 | GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
 | Performance | Comparison with NGINX, Apache, HAProxy, Caddy and Traefik on the same machine, see [PERFORMANCE.md](PERFORMANCE.md) | by hand |
+| Long running | Hours of steady load while configuration and certificate change, see [below](#long-running-test) | by hand |
 
 Performance numbers are only published with the method and raw data.
 
@@ -103,6 +104,40 @@ Found and fixed: hosts that only a pattern of HAProxy names were missing without
 Traefik named settings of left-out routers and lists of entry points as unknown; a site file
 of NGINX without `http { }` got misleading notes; without any site, the only message was that
 a listener is required.
+
+## Long-running test
+
+[`bench/soak.sh`](../bench/soak.sh) keeps 3lisx under steady load over HTTPS, in turns for a
+forwarded answer and a file. Every five minutes, in the middle of a minute of load, it
+switches between two configurations that differ by one route, issues a new certificate and
+reloads. For each minute it records requests per second, p99, failed requests, memory, open
+files and threads in `soak.csv`. The certificate is replaced as a file; renewals over ACME
+are tested against Pebble.
+
+```sh
+MINUTES=240 RATE=2000 bench/soak.sh bench/results/<date>-soak
+```
+
+Run on 2026-12-15 on the notebook of the [benchmarks](PERFORMANCE.md), 4 hours with 2,000
+requests per second, about a quarter of what 3lisx can answer there. Raw data in
+[`2026-12-15-soak`](../bench/results/2026-12-15-soak/soak.csv).
+
+| | First half hour | Last half hour | Highest |
+| --- | ---: | ---: | ---: |
+| Memory | 17.0 MiB | 19.4 MiB | 19.7 MiB |
+| Open files | 23 | 27 | 53 |
+| Threads | 17 | 16 | 65 |
+| p99 | 4.7 ms | 3.7 ms | 20 ms |
+
+- No request failed, all 48 reloads succeeded, the rate stayed at 2,000 requests per second.
+  The log of errors holds only the two expected warnings of each start and reload: the
+  certificate comes from a test authority, and the files are served over plain HTTP too.
+- Open files and threads go up and down with the load: forwarding keeps connections to the
+  backend, files use threads that end when they are idle.
+- Memory rose from 13.5 to 17.7 MiB in the first half hour and by 0.6 MiB in the last two
+  hours. Reloads did not add to it: in minutes with a reload it went down by 0.3 MiB in total.
+  This looks like the allocator keeping freed memory, but four hours cannot rule out a slow
+  leak. A run of several days would.
 
 ## CI
 
