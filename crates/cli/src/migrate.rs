@@ -4,6 +4,7 @@
 mod detect;
 mod probe;
 mod switch;
+mod trial;
 
 use std::{
     fs,
@@ -18,6 +19,7 @@ use elisx_import::{Import, apache, caddy, haproxy, nginx};
 use self::{
     detect::{Found, Kind, listening, web_servers},
     switch::Before,
+    trial::SHIFT,
 };
 use crate::check::examine;
 
@@ -85,9 +87,15 @@ pub fn run() -> ExitCode {
         println!("\nWritten, but 3lisx would refuse it. Correct {target}, then `3lisx check`.");
         return ExitCode::FAILURE;
     }
-    match (target == TARGET && server.running, checked) {
-        (true, Some(config)) => offer_switch(&server.unit, &config),
-        _ => {
+    let Some(config) = checked else {
+        return ExitCode::FAILURE;
+    };
+    if server.running {
+        offer_trial(&server.unit, &import.text, &config);
+    }
+    match target == TARGET && server.running {
+        true => offer_switch(&server.unit, &config),
+        false => {
             println!(
                 "\nWritten and checked. {} keeps running. Next steps: docs/MIGRATION.md, \"Afterwards\".",
                 server.unit
@@ -95,6 +103,55 @@ pub fn run() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+fn offer_trial(old: &str, text: &str, config: &Config) {
+    if config.acme.is_some() {
+        println!("\nA trial next to {old} cannot get automatic certificates, so there is none.");
+        return;
+    }
+    let trial = match trial::shifted(text) {
+        Ok(trial) => trial,
+        Err(message) => {
+            println!("\nNo trial: {message}");
+            return;
+        }
+    };
+    let (Some(trial_config), _) = examine(&trial, true) else {
+        println!("\nNo trial: 3lisx refuses the configuration with the moved ports.");
+        return;
+    };
+    println!(
+        "\nThe trial starts 3lisx next to {old}, on every port plus {SHIFT}: 80 becomes 10080, \
+         443 becomes 10443. {old} stays as it is."
+    );
+    if !confirm("Try it?") {
+        return;
+    }
+    let before = match probe::ask_all(config) {
+        Ok(before) => before,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return;
+        }
+    };
+    if let Err(message) = trial::start(&trial) {
+        eprintln!("error: {message}");
+        trial::stop();
+        return;
+    }
+    match probe::wait_for_same(&trial_config, &before) {
+        Ok(()) => println!("In the trial, 3lisx answers every host as {old} does."),
+        Err(differences) => println!(
+            "In the trial, these hosts answer differently:\n{differences}\n\
+             Its log: journalctl --unit 3lisx-trial"
+        ),
+    }
+    let _ = ask(&format!(
+        "Try it in a browser, on the ports plus {SHIFT}. Press Enter to end the trial. "
+    ));
+    trial::stop();
+    println!("The trial has ended.");
 }
 
 fn offer_switch(old: &str, config: &Config) -> ExitCode {
