@@ -3,13 +3,6 @@
 What changes for users of 3lisx. Each release gets a section, with the steps an update needs.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
-
-### Migration
-
-- `3lisx migrate` offers a trial next to the old server first, on every port plus 10000
-  (80 becomes 10080, 443 becomes 10443), and compares their answers.
-
 ## 0.1.0 - 2026-12-17
 
 The first release, so nothing needs to be updated. 3lisx is in early development and not for
@@ -62,6 +55,8 @@ review ([SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)). This is what it can do.
   after a confirmation, switches to 3lisx. If a host then answers differently, it switches
   back at once; run again, it restores the old server as it was
   ([ADR-0035](docs/DECISIONS.md#adr-0035-moving-to-3lisx)).
+- Before that, `3lisx migrate` offers a trial next to the old server, on every port plus 10000
+  (80 becomes 10080, 443 becomes 10443), and compares their answers.
 - `get.sh` in every release installs the package of that release with one line, after
   checking it, and then opens `3lisx migrate`.
 
