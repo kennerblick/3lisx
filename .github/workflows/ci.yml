@@ -41,6 +41,8 @@ jobs:
           install -D --mode 755 pebble "$HOME/.local/bin/pebble"
           rm pebble pebble.tar.gz
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install HAProxy, which a test compares with 3lisx
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends haproxy
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace

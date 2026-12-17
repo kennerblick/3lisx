@@ -49,7 +49,10 @@ Both processes come from the same executable.
 | Management API, users, audit log | `crates/admin` | status, configuration, sites, users and tokens exist |
 | Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history, password and second factor exist |
 | Security checks | `crates/scan` | exists |
-| Importers | `crates/import` | M6 |
+| Importers | `crates/import` | NGINX, Traefik, Caddy, Apache and HAProxy, see [`MIGRATION.md`](MIGRATION.md) |
+| Survey of a running website | `crates/survey` | exists, command line only ([ADR-0035](DECISIONS.md#adr-0035-moving-to-3lisx)) |
+| Migration assistant with switch and undo | `crates/cli/src/migrate` | exists, systemd only |
+| Installer for one line | `packaging/release/get.sh` | exists, Debian and Ubuntu, from the first release |
 
 A crate is created together with its first working code, not in advance.
 Dependencies point one way: everything may use `config`, `config` uses none of
@@ -90,7 +93,7 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `headers` change its [responses](#headers-for-browsers) |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers) |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
 
 Rules for requests:
@@ -114,6 +117,46 @@ Rules for requests:
 - HTTPS backends need TLS 1.3 and a certificate that the system trusts.
 - IPv6 listeners are bound IPv6-only. `[::]:443` and `0.0.0.0:443` are two
   listeners.
+
+### Compressed answers of backends
+
+```toml
+[[site]]
+compress_backend = true
+```
+
+Text answers of backends are then compressed with Brotli or gzip while they arrive, if the
+browser accepts it ([ADR-0031](DECISIONS.md#adr-0031-compression)). Not compressed are
+answers with another status than 200, parts, answers that are compressed already, smaller
+than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-stream`). An
+`ETag` becomes weak, because the bytes differ.
+
+It is off by default: an answer that contains a secret, such as a token, together with text
+that a visitor sent, can reveal the secret through its compressed size (BREACH). Only switch
+it on if the backend protects its secrets, for example with a new token for each answer.
+
+### Cache
+
+```toml
+[[site]]
+cache = true
+```
+
+Answers of backends are then kept in memory and given again while they are fresh
+([ADR-0032](DECISIONS.md#adr-0032-cache)). The backend decides with its headers, by the
+rules of a shared cache:
+
+- Kept are answers to `GET` with `Cache-Control: max-age`, `s-maxage` or `Expires`, up to
+  1 MiB. Not kept are answers with `private`, `no-store`, `no-cache`, `Set-Cookie`, or a
+  `Vary` other than `Accept-Encoding`.
+- Requests with `Authorization`, `Cookie`, `Range` or `Upgrade` always go to the backend
+  and are not kept. A request with `Cache-Control: no-cache` goes to the backend too.
+- `HEAD` is answered from a kept `GET`. A kept answer has an `Age` header.
+- All sites share 64 MiB. When it is full, the oldest answers go first.
+- A reload, every other new configuration and `3lisx cache clear` empty it.
+
+Check the backend before: a personal page with `Cache-Control: max-age=60` and without
+`private` would reach other visitors. The log shows `"cache": "hit"` or `"miss"`.
 
 ### Headers for backends
 
@@ -167,6 +210,10 @@ root = "/var/www/example.com"
   be activated by replacing the link, without a reload.
 - Clients get status 404 for missing and forbidden files alike. The log contains the
   reason.
+- Text files from 1 KiB to 4 MiB are sent compressed with Brotli or gzip, whichever the
+  browser prefers ([ADR-0031](DECISIONS.md#adr-0031-compression)). A copy such as `a.css.br`
+  or `a.css.gz` next to the file is sent instead, also for larger files, unless it is older
+  than the file. Requests for a part of a file get it uncompressed.
 
 Everything else below `root` is public, including backups such as `config.php~`.
 
@@ -269,6 +316,7 @@ metrics = true
 | `elisx_requests_total` | listener, site, upstream, status | Finished requests; status is `2xx` to `5xx`, or `none` if the client left before |
 | `elisx_request_duration_seconds` | listener, site | Histogram of the time until the response was sent completely |
 | `elisx_response_body_bytes_total` | listener, site | Sent bodies |
+| `elisx_cache_lookups_total` | listener, site, result | Requests on sites with a cache; result is `hit` or `miss` |
 | `elisx_connections` | | Open connections |
 | `elisx_connections_refused_total` | | Connections of clients that had too many |
 | `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |

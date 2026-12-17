@@ -214,6 +214,67 @@ async fn parts_and_known_versions() {
 }
 
 #[tokio::test]
+async fn text_is_compressed_for_clients_that_accept_it() {
+    let site = Site::start("compressed");
+    let text = "a line of a style sheet\n".repeat(100);
+    fs::write(site.public("static/a.css"), &text).unwrap();
+    fs::write(site.public("static/a.png"), &text).unwrap();
+    let ask = |path: &'static str, headers: &'static str| site.ask("GET", path, headers);
+    let encoding = |response: &str| {
+        let line = response
+            .lines()
+            .find_map(|l| l.strip_prefix("content-encoding: "));
+        line.map(str::to_owned)
+    };
+
+    let response = ask("/static/a.css", "Accept-Encoding: gzip, br\r\n").await;
+    assert_eq!(encoding(&response).as_deref(), Some("br"));
+    assert_eq!(header(&response, "vary"), "accept-encoding");
+    let length: usize = header(&response, "content-length").parse().unwrap();
+    assert!(length < text.len() / 10, "{length}");
+    let tag = header(&response, "etag").to_owned();
+    let known = format!("Accept-Encoding: br\r\nIf-None-Match: {tag}\r\n");
+    assert_eq!(
+        status(&site.ask("GET", "/static/a.css", &known).await),
+        "304"
+    );
+
+    let response = ask("/static/a.css", "Accept-Encoding: gzip\r\n").await;
+    assert_eq!(encoding(&response).as_deref(), Some("gzip"));
+    assert_ne!(header(&response, "etag"), tag);
+
+    for (path, headers) in [
+        ("/static/a.css", ""),
+        (
+            "/static/a.css",
+            "Accept-Encoding: br\r\nRange: bytes=0-3\r\n",
+        ),
+        ("/static/a.png", "Accept-Encoding: br\r\n"),
+        ("/static/a.txt", "Accept-Encoding: br\r\n"),
+    ] {
+        assert_eq!(
+            encoding(&ask(path, headers).await),
+            None,
+            "{path} {headers}"
+        );
+    }
+
+    // A copy next to it is sent as it is, but not if it is older.
+    fs::write(site.public("static/a.css.gz"), "stored copy").unwrap();
+    let response = ask("/static/a.css", "Accept-Encoding: gzip\r\n").await;
+    assert_eq!(body(&response), "stored copy");
+    let copy = fs::metadata(site.public("static/a.css.gz")).unwrap();
+    let later = copy.modified().unwrap() + Duration::from_secs(1);
+    let original = fs::File::options()
+        .write(true)
+        .open(site.public("static/a.css"));
+    original.unwrap().set_modified(later).unwrap();
+    let response = ask("/static/a.css", "Accept-Encoding: gzip\r\n").await;
+    assert_eq!(encoding(&response).as_deref(), Some("gzip"));
+    assert_ne!(body(&response), "stored copy");
+}
+
+#[tokio::test]
 async fn new_release_replaces_the_root() {
     let site = Site::start("release");
     for release in ["one", "two"] {

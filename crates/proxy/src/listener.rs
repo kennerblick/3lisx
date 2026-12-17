@@ -6,6 +6,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::{
     backend::{Clients, Upstream},
+    cache::Cache,
     challenges::Challenges,
     files::Files,
     headers::HeaderRules,
@@ -47,6 +48,7 @@ pub fn build(
     limits: &Limits,
     challenges: &Challenges,
     metrics: &Metrics,
+    cache: &Arc<Cache>,
 ) -> Result<(Vec<Listener>, Configured), String> {
     let clients = Clients::new(limits)?;
     let upstreams = config
@@ -57,7 +59,7 @@ pub fn build(
     let sites = config
         .sites
         .iter()
-        .map(|s| site(s, &upstreams).map(Arc::new))
+        .map(|s| site(s, &upstreams, cache).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -110,7 +112,11 @@ fn sites_of<'a>(
         .filter(move |(_, site)| site.listeners.iter().any(|name| name == listener))
 }
 
-fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String> {
+fn site(
+    site: &elisx_config::Site,
+    upstreams: &Upstreams,
+    cache: &Arc<Cache>,
+) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let routes = site.routes.iter().map(|route| {
         let action = action(route, upstreams)
@@ -121,6 +127,8 @@ fn site(site: &elisx_config::Site, upstreams: &Upstreams) -> Result<Site, String
         name: site.hosts.first().cloned().unwrap_or_default(),
         throttle: site.limit.as_ref().map(Throttle::new),
         max_body: site.max_body_bytes(),
+        compress_backend: site.compress_backend,
+        cache: site.cache.then(|| cache.clone()),
         headers: HeaderRules::new(&site.headers).map_err(in_site)?,
         routes: Routes::new(routes.collect::<Result<_, String>>()?),
     })

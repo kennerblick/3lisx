@@ -1,0 +1,25 @@
+[package]
+name = "elisx-survey"
+description = "Looks at a running website from outside, to see whether 3lisx can serve it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+elisx-tls = { path = "../tls" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["net", "rt", "time"] }
+tokio-rustls = { version = "0.26", default-features = false }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros"] }
+
+[lints]
+workspace = true

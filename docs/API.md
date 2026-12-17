@@ -25,7 +25,7 @@ Each role may do everything that the ones before it may do.
 | Role | May |
 | --- | --- |
 | `read-only` | See the state, the configuration and its versions, check a configuration |
-| `operator` | Activate configurations |
+| `operator` | Activate configurations, empty the cache |
 | `administrator` | Read the audit log |
 
 ## Log in with a password

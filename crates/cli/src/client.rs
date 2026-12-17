@@ -24,6 +24,11 @@ pub fn reload() -> ExitCode {
     })
 }
 
+/// Empties the cache of all sites.
+pub fn clear_cache() -> ExitCode {
+    request(Method::POST, "/cache/clear", |_| println!("cache is empty"))
+}
+
 /// Prints the active configuration.
 pub fn config() -> ExitCode {
     match exchange(Method::GET, "/config") {

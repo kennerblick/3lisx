@@ -25,6 +25,18 @@ Report vulnerabilities privately, as described in
 - No keys, passwords or real customer configurations, not even in tests.
 - New dependencies need a reason and a licence allowed in `deny.toml`, also in `web/`.
 
+## Releases
+
+Only the maintainer publishes ([ADR-0034](docs/DECISIONS.md#adr-0034-releases)):
+
+1. In a pull request, set the new version in `Cargo.toml`, `web/package.json` (with
+   `npm version <version> --no-git-tag-version`) and `Cargo.lock` (with
+   `cargo update --workspace`), and rename the section *Unreleased* of `CHANGELOG.md` to
+   it, with the steps the update needs.
+2. After the merge: `git tag v<version> && git push origin v<version>`.
+3. The workflow Release builds, tests and publishes. If it fails, nothing is published
+   after the failed step; delete the tag, fix and tag again.
+
 ## Licence
 
 Contributions are accepted under the [Apache License 2.0](LICENSE), as stated in

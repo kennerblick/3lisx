@@ -7,7 +7,8 @@ web GUI, an API or plain configuration files.
 > **Status: early development, not for production.** 3lisx can forward requests
 > and WebSocket connections to several backends, skip failed ones, serve static files,
 > redirect, obtain certificates automatically, keep older configurations and show metrics.
-> The GUI can set up sites, show certificates and restore earlier configurations. The [roadmap](docs/ROADMAP.md) shows
+> The GUI can set up sites, show certificates and restore earlier configurations. The
+> [changelog](CHANGELOG.md) lists everything so far, the [roadmap](docs/ROADMAP.md) shows
 > what comes next.
 
 ## Goals
@@ -78,11 +79,13 @@ or I/O errors.
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, data model, API, configuration activation |
 | [Command line](docs/COMMANDS.md) | All commands |
+| [Migration](docs/MIGRATION.md) | Import from NGINX, Traefik, Caddy, Apache and HAProxy |
 | [API](docs/API.md) | First steps with the management API |
 | [Security](docs/SECURITY.md) | Reporting vulnerabilities, threat model, TLS and post-quantum policy |
 | [Decisions](docs/DECISIONS.md) | Architecture decision records |
 | [Roadmap](docs/ROADMAP.md) | Milestones and the next task |
 | [Testing](docs/TESTING.md) | Test strategy and CI |
+| [Performance](docs/PERFORMANCE.md) | Benchmarks against NGINX, Apache, HAProxy, Caddy and Traefik |
 | [Project analysis](docs/PROJECT_ANALYSIS.md) | Starting point of the project |
 
 ## Licence

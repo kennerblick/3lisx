@@ -29,7 +29,8 @@ Tests for file permissions only run on Linux and other Unix systems. The TLS tes
 need the `openssl` command, version 3.5 or later, the HTTPS tests need `curl` with
 HTTP/2. The test of automatic certificates needs
 [Pebble](https://github.com/letsencrypt/pebble/releases), the test server of Let's
-Encrypt, as `pebble` in the `PATH`. The tests fail without them and are not skipped.
+Encrypt, as `pebble` in the `PATH`. The test of the import needs the command `nginx`, which does not
+have to run. The tests fail without them and are not skipped.
 
 ### Fuzzing
 
@@ -66,16 +67,81 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
 | Metrics | Figures after known requests, no labels from clients | now |
+| Cache | Kept and expired answers, personal requests and answers, codings, emptying, oldest answers make room | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
+| Migration assistant | Units, commands and listening programs are read correctly; a site of a real NGINX is taken over, nothing is written without a yes, an existing configuration stays; a trial next to NGINX that answers the same and leaves nothing behind; the switch to 3lisx and back, with the services exactly as before; answers before and after are compared | now |
+| Survey | Links, `robots.txt`, every finding, limits, a small site on the same machine | now |
+| Import | Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX, Apache and HAProxy give the same answers as 3lisx. For Traefik and Caddy, the expected answers come from their documentation, not from running servers | now |
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |
-| Fuzzing | Configuration, host, path and headers of requests, later the importers | now |
+| Fuzzing | Configuration, host, path and headers of requests, import | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
+| Upgrade and restore | The build before a change is filled with configuration, history, a user, a token and an audit entry, then updated; a backup is restored on a machine without 3lisx whose users have other numbers | now |
 | GUI | Sites from the form to the running server, changes by others, return to a version, expiring certificates, login, password, second factor, end of a session, small screens, strict policy; in Chromium and Firefox | now |
-| Performance | Fixed hardware, published method, comparison with NGINX, Caddy, HAProxy and Traefik | M7 |
+| Performance | Comparison with NGINX, Apache, HAProxy, Caddy and Traefik on the same machine, see [PERFORMANCE.md](PERFORMANCE.md) | by hand |
+| Long running | Hours of steady load while configuration and certificate change, see [below](#long-running-test) | by hand |
 
 Performance numbers are only published with the method and raw data.
+
+## Import of real configurations
+
+On 2026-12-14 the importers translated 121 public configurations from GitHub, about 25 per
+server, one per project. They were kept outside the repository and nothing in them was run.
+Most are parts of a configuration, so each got the smallest frame that the server needs, for
+example `http { }` for NGINX or entry points for Traefik. Templates were skipped.
+
+| Server | Files | Templates | With active sites | Only commented-out sites |
+| --- | --- | --- | --- | --- |
+| NGINX | 25 | 2 | 13 | 3 |
+| Traefik | 25 | 0 | 9 | 1 |
+| Caddy | 25 | 0 | 19 | 1 |
+| Apache | 21 | 1 | 7 | 3 |
+| HAProxy | 25 | 8 | 2 | 3 |
+
+No import crashed or wrote an invalid result. Most of the others need host names that the
+files do not contain, which the notes say. Every line without a note of its own was looked
+at: it was translated, part of something with a note, or the same setting as the line before.
+For Traefik, the import itself notes every setting that it has not read.
+
+Found and fixed: hosts that only a pattern of HAProxy names were missing without a note;
+Traefik named settings of left-out routers and lists of entry points as unknown; a site file
+of NGINX without `http { }` got misleading notes; without any site, the only message was that
+a listener is required.
+
+## Long-running test
+
+[`bench/soak.sh`](../bench/soak.sh) keeps 3lisx under steady load over HTTPS, in turns for a
+forwarded answer and a file. Every five minutes, in the middle of a minute of load, it
+switches between two configurations that differ by one route, issues a new certificate and
+reloads. For each minute it records requests per second, p99, failed requests, memory, open
+files and threads in `soak.csv`. The certificate is replaced as a file; renewals over ACME
+are tested against Pebble.
+
+```sh
+MINUTES=240 RATE=2000 bench/soak.sh bench/results/<date>-soak
+```
+
+Run on 2026-12-15 on the notebook of the [benchmarks](PERFORMANCE.md), 4 hours with 2,000
+requests per second, about a quarter of what 3lisx can answer there. Raw data in
+[`2026-12-15-soak`](../bench/results/2026-12-15-soak/soak.csv).
+
+| | First half hour | Last half hour | Highest |
+| --- | ---: | ---: | ---: |
+| Memory | 17.0 MiB | 19.4 MiB | 19.7 MiB |
+| Open files | 23 | 27 | 53 |
+| Threads | 17 | 16 | 65 |
+| p99 | 4.7 ms | 3.7 ms | 20 ms |
+
+- No request failed, all 48 reloads succeeded, the rate stayed at 2,000 requests per second.
+  The log of errors holds only the two expected warnings of each start and reload: the
+  certificate comes from a test authority, and the files are served over plain HTTP too.
+- Open files and threads go up and down with the load: forwarding keeps connections to the
+  backend, files use threads that end when they are idle.
+- Memory rose from 13.5 to 17.7 MiB in the first half hour and by 0.6 MiB in the last two
+  hours. Reloads did not add to it: in minutes with a reload it went down by 0.3 MiB in total.
+  This looks like the allocator keeping freed memory, but four hours cannot rule out a slow
+  leak. A run of several days would.
 
 ## CI
 
@@ -92,7 +158,8 @@ week.
 | Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | configured |
-| Software bill of materials, signatures | M8, with the first release |
+| Software bill of materials | configured: CycloneDX of the image and the GUI, checked and kept as an artifact (ADR-0033) |
+| Releases | configured: on changes of the workflow, both architectures are built, tested and listed without publishing; a tag publishes with attestations (ADR-0034); the Debian package is installed, run, updated and removed on both architectures; `get.sh` installs it from a folder and refuses a changed package |
 
 Rules for workflows: read-only token, actions pinned to a commit, updates by
 Dependabot. `main` should be protected so that changes need a pull request with

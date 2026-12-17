@@ -1,0 +1,20 @@
+[package]
+name = "elisx-import"
+description = "Importers for configurations of other web servers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+elisx-config = { path = "../config" }
+glob = "0.3"
+regex = "1"
+saphyr-parser = "0.4"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[lints]
+workspace = true

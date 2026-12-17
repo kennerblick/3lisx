@@ -1,0 +1,10 @@
+[entryPoints.web]
+address = ":80"
+
+[http.routers.app]
+rule = "Host(`a.example`) && Path(`/a`)"
+service = "app"
+
+[[http.services.app.loadBalancer.servers]]
+url = "http://app:3000/"
+weight = 2

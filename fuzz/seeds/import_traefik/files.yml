@@ -1,0 +1,21 @@
+entryPoints:
+  web: { address: ":80", http: { redirections: { entryPoint: { to: websecure } } } }
+  websecure: { address: ":443", http: { tls: { certResolver: le }, middlewares: [frames@file] } }
+certificatesResolvers:
+  le: { acme: { email: me@example.com, caServer: "https://ca.example/dir", tlsChallenge: {} } }
+http:
+  routers:
+    app: { rule: "(Host(`a.example`) || Host(`*.b.example`)) && !Path(`/x`)", service: app }
+    api: { rule: "Host(`a.example`) && PathPrefix(`/api`)", service: app, priority: 99, middlewares: [limit, www] }
+    admin: { rule: "Host(`a.example`) && PathPrefix(`/admin`)", service: app, middlewares: [chain] }
+  middlewares:
+    frames: { headers: { frameDeny: true, stsSeconds: 60, customResponseHeaders: { Server: "" } } }
+    limit: { rateLimit: { average: 90, period: 1m30s, burst: 5 } }
+    www: { redirectRegex: { regex: '^https?://www\.(.*)', replacement: 'https://${1}' } }
+    auth: { basicAuth: { users: ["me:hash"] } }
+    chain: { chain: { middlewares: [limit, auth] } }
+  services:
+    app: { loadBalancer: { servers: [{ url: "http://app:3000" }], healthCheck: { path: /up } } }
+tls:
+  certificates: [{ certFile: /a.pem, keyFile: /a.key }]
+  options: { default: { minVersion: VersionTLS12 } }

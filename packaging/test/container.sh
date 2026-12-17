@@ -11,7 +11,8 @@ socket=$name-run
 site=$(mktemp -d)
 config=$(mktemp -d)
 create_site
-sed 's|127.0.0.1:9443|0.0.0.0:9443|' config.toml > "$config/config.toml"
+sed -e 's|127.0.0.1:9443|0.0.0.0:9443|' -e 's|127.0.0.1:443|0.0.0.0:443|' config.toml \
+    > "$config/config.toml"
 chmod -R a+rX "$site" "$config"
 # The management replaces the file there.
 chmod a+w "$config"

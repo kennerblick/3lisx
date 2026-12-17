@@ -2,9 +2,50 @@
 
 > 3lisx is in early development. Use it on test systems, not for production.
 
-There are no finished packages yet, so you build 3lisx yourself. It runs on Linux, either
-as a [systemd service](#systemd-service) or in a [container](#container). Both are tested
-in CI with every change.
+Build 3lisx yourself as described below, or take an executable or image of a
+[release](#releases), once there is one. It runs on Linux, either as a
+[systemd service](#systemd-service) or in a [container](#container). Both are tested in CI
+with every change.
+
+## Releases
+
+Each [release](https://github.com/kennerblick/3lisx/releases) has executables for x86_64
+and aarch64, which need Debian 13 or a system with a C library at least as new, and the
+image `ghcr.io/kennerblick/3lisx:<version>`. Check that they were built here before you use
+them:
+
+```console
+gh attestation verify 3lisx-<version>-x86_64-linux.tar.gz --repo kennerblick/3lisx
+gh attestation verify oci://ghcr.io/kennerblick/3lisx:<version> --repo kennerblick/3lisx
+```
+
+On Debian 13, Ubuntu 26.04 and newer, one line installs the package of a release:
+
+```console
+curl -fsSL https://github.com/kennerblick/3lisx/releases/download/v<version>/get.sh | sudo sh
+```
+
+It shows each step before it runs it: download, checksum, the attestation if `gh` is
+installed and logged in, `apt-get install`. It starts no service. In a terminal it then opens
+[`3lisx migrate`](MIGRATION.md#with-the-assistant), which takes over an existing web server
+only after your confirmation. The same line later installs an update; run
+`sudo 3lisx migrate` again to switch back to the old server. Read the script first if you
+prefer: it is a release file like the others.
+
+The package installs everything that the
+[steps below](#systemd-service) do with `install.sh`, but below `/usr`:
+
+```console
+sudo apt install ./3lisx_<version>_amd64.deb
+```
+
+It starts nothing. Write `/etc/3lisx/config.toml`, then
+`sudo systemctl enable --now 3lisx`. The package does not restart the service on an update; on
+Ubuntu, `needrestart` usually does, otherwise `sudo systemctl restart 3lisx`. Removing it stops the services
+and keeps configuration, certificates and history, also with `--purge`.
+
+Otherwise, `packaging/install.sh` takes the extracted executable as its argument. Until
+1.0.0, every release is a pre-release.
 
 ## systemd service
 
@@ -164,6 +205,28 @@ sudo systemctl try-restart 3lisx-admin
 
 The configuration and certificates stay. A restart interrupts the service for a moment.
 
+### Backup and restore
+
+Everything of 3lisx is in three directories: the configuration with its keys, the
+certificates and history of the server, and the users, tokens and audit log of the
+management.
+
+```console
+sudo systemctl stop 3lisx 3lisx-admin
+sudo tar --create --file 3lisx-backup.tar /etc/3lisx /var/lib/3lisx /var/lib/3lisx-admin
+sudo systemctl start 3lisx 3lisx-admin
+```
+
+The file contains private keys and password hashes: keep it like them. On a new machine,
+[install](#systemd-service) 3lisx first, then:
+
+```console
+sudo tar --extract --file 3lisx-backup.tar --directory /
+sudo systemctl start 3lisx 3lisx-admin
+```
+
+`tar` restores owners by name, so the users of 3lisx may have other numbers there.
+
 ### Removal
 
 ```console
@@ -207,6 +270,9 @@ docker run --detach --name 3lisx --restart unless-stopped \
   use higher ports in the configuration.
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
+- The executable lists its crates for scanners such as Grype or Trivy. CI also writes a
+  [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) of the image and the
+  GUI, in the artifact `sbom` of each run of the workflow Packaging.
 
 ### Management API in a container
 

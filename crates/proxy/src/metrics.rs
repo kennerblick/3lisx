@@ -29,6 +29,7 @@ struct Inner {
     requests: Family<RequestLabels, Counter>,
     duration: Family<SiteLabels, Histogram>,
     sent: Family<SiteLabels, Counter>,
+    cache: Family<CacheLabels, Counter>,
     connections: Gauge,
     backends: Family<BackendLabels, Gauge>,
     certificates: Family<CertificateLabels, Gauge>,
@@ -56,6 +57,7 @@ pub struct Finished<'a> {
     pub site: &'a str,
     pub upstream: &'a str,
     pub status: Option<u16>,
+    pub cache: Option<&'a str>,
     pub bytes: u64,
     pub duration: Duration,
 }
@@ -72,6 +74,13 @@ struct RequestLabels {
 struct SiteLabels {
     listener: String,
     site: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, EncodeLabelSet)]
+struct CacheLabels {
+    listener: String,
+    site: String,
+    result: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, EncodeLabelSet)]
@@ -93,6 +102,7 @@ impl Metrics {
             requests: Family::default(),
             duration: Family::new_with_constructor(|| Histogram::new(DURATIONS)),
             sent: Family::default(),
+            cache: Family::default(),
             connections: Gauge::default(),
             backends: Family::default(),
             certificates: Family::default(),
@@ -111,6 +121,11 @@ impl Metrics {
             "Size of sent response bodies",
             Unit::Bytes,
             inner.sent.clone(),
+        );
+        registry.register(
+            "cache_lookups",
+            "Requests that the cache answered (hit) or not (miss)",
+            inner.cache.clone(),
         );
         registry.register("connections", "Open connections", inner.connections.clone());
         registry.register(
@@ -157,6 +172,14 @@ impl Metrics {
             .get_or_create(&site)
             .observe(request.duration.as_secs_f64());
         self.0.sent.get_or_create(&site).inc_by(request.bytes);
+        if let Some(result) = request.cache {
+            let labels = CacheLabels {
+                listener: site.listener.clone(),
+                site: site.site.clone(),
+                result: result.into(),
+            };
+            self.0.cache.get_or_create(&labels).inc();
+        }
         let labels = RequestLabels {
             listener: site.listener,
             site: site.site,

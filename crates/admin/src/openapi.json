@@ -546,6 +546,24 @@
         }
       }
     },
+    "/cache/clear": {
+      "post": {
+        "operationId": "clearCache",
+        "summary": "Empty the cache of all sites",
+        "description": "Answers of backends are asked from them again. A new configuration also starts with an empty cache.",
+        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "responses": {
+          "200": {
+            "description": "The cache is empty.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/audit": {
       "get": {
         "operationId": "listAuditLog",
@@ -919,6 +937,16 @@
             "minimum": 1,
             "default": 100,
             "description": "The largest body of a request that is forwarded. Larger ones get status 413."
+          },
+          "compress_backend": {
+            "type": "boolean",
+            "default": false,
+            "description": "Compress text answers of backends with Brotli or gzip. Answers that contain a secret and text from the visitor can reveal the secret (BREACH)."
+          },
+          "cache": {
+            "type": "boolean",
+            "default": false,
+            "description": "Keep answers of backends in memory while they are fresh, if the backend allows it for everybody."
           },
           "headers": {
             "type": "object",

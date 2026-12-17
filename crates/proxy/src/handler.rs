@@ -15,6 +15,8 @@ use hyper::{
 
 use crate::{
     activity::Activity,
+    cache::{Lookup, Recorded},
+    compression::{self, BackendBody},
     endpoint::Current,
     files::FileBody,
     headers::prepare_for_backend,
@@ -24,7 +26,7 @@ use crate::{
     websocket::{self, Tunnel},
 };
 
-pub type Body = Either<Full<Bytes>, Either<Incoming, FileBody>>;
+pub type Body = Either<Full<Bytes>, Either<Recorded<BackendBody>, FileBody>>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
@@ -190,9 +192,25 @@ async fn respond(
         Action::Serve(files) => files.respond(&request, &path).await,
         Action::Forward(upstream) => {
             record.upstream = Some(upstream.name().into());
+            let cached = match &site.cache {
+                Some(cache) => {
+                    Lookup::new(&request, scheme, &authority).map(|l| (cache.clone(), l))
+                }
+                None => None,
+            };
+            if let Some((cache, lookup)) = &cached
+                && let Some(answer) = cache.answer(lookup)
+            {
+                record.cache = Some("hit");
+                return Ok(answer.map(|body| Either::Left(Full::new(body))));
+            }
             if request.body().size_hint().lower() > site.max_body {
                 return Err(Refusal::body_too_large());
             }
+            let codings = match site.compress_backend && request.method() != Method::HEAD {
+                true => compression::accepted(request.headers()),
+                false => Vec::new(),
+            };
             let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
             let host = header_value(authority.as_str())?;
             prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
@@ -210,6 +228,14 @@ async fn respond(
                 let mut tunnel = origin.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
                 *tunnel = Some(Tunnel { client, backend });
             }
+            let response = compression::backend_answer(response, &codings);
+            let response = match cached {
+                Some((cache, lookup)) => {
+                    record.cache = Some("miss");
+                    lookup.record(cache, response)
+                }
+                None => response.map(Recorded::new),
+            };
             Ok(response.map(|body| Either::Right(Either::Left(body))))
         }
     }

@@ -71,7 +71,7 @@ fn is_redirect_target(target: &str) -> bool {
 
 /// Only paths that are already in normal form, so that a route can never
 /// differ from the normalised request path it is compared with.
-fn check_path(path: &str) -> Result<(), String> {
+pub fn check_path(path: &str) -> Result<(), String> {
     let normal = path.starts_with('/')
         && !path.contains("//")
         && path.split('/').all(|s| s != "." && s != "..")

@@ -123,12 +123,15 @@ impl Server {
             update(&mut state);
             (before, state.works())
         };
-        let detail = format!("{} {}: {reason}", self.upstream, self.name);
-        match (before, after) {
-            (true, false) => event("backend failed", detail),
-            (false, true) => event("backend works again", detail),
-            _ => {}
-        }
+        let message = match (before, after) {
+            (true, false) => "backend failed",
+            (false, true) => "backend works again",
+            _ => return,
+        };
+        event(
+            message,
+            format!("{} {}: {reason}", self.upstream, self.name),
+        );
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

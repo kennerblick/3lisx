@@ -1,7 +1,8 @@
 # Architecture decisions
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
-0014 to 0024 on 2026-12-13, and 0025 on 2026-12-14.
+0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
+0035 on 2026-12-16.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -32,6 +33,16 @@ not rewritten; a new one replaces them.
 | [0023](#adr-0023-headers-in-responses) | Response headers for each site, none by default | Accepted |
 | [0024](#adr-0024-security-checks) | On request, only own sites, ordinary requests from the server | Accepted |
 | [0025](#adr-0025-second-factor) | Codes of authenticator apps, optional for each user | Accepted |
+| [0026](#adr-0026-import-from-nginx) | A command that only reads and reports, doubtful sites are commented out | Accepted |
+| [0027](#adr-0027-import-from-traefik) | From files of Traefik and Compose, without access to Docker | Accepted |
+| [0028](#adr-0028-import-from-caddy) | From the Caddyfile, not from JSON | Accepted |
+| [0029](#adr-0029-import-from-apache) | Files named `.htaccess` are found, but not translated | Accepted |
+| [0030](#adr-0030-import-from-haproxy) | Only conditions for host, path and HTTPS are translated, TCP is only reported | Accepted |
+| [0031](#adr-0031-compression) | Compression of files and, if a site wants it, of backend answers | Accepted |
+| [0032](#adr-0032-cache) | Answers of backends in memory, only if the site and the backend want it | Accepted |
+| [0033](#adr-0033-software-bill-of-materials) | CycloneDX from the image with Syft, crates stored in the executable | Accepted |
+| [0034](#adr-0034-releases) | GitHub Releases and ghcr.io, signed without keys, published by a tag of the maintainer | Accepted |
+| [0035](#adr-0035-moving-to-3lisx) | Survey from outside, assistant with switch-over only after confirmation, undo, installer from the release | Accepted |
 
 ## ADR-0001: Rust
 
@@ -471,3 +482,262 @@ password. The login tells somebody who knows the password that a code is missing
 codes block further codes for this user for 15 minutes, from all addresses, so a thief of
 the password can delay its owner. Server and phone need correct clocks. Earlier builds
 refuse the database after the update.
+
+## ADR-0026: Import from NGINX
+
+**Context.** Nobody wants to write the configuration of many sites again. 3lisx can do less
+than NGINX, so a translation is never complete, and a mistake can publish something that was
+protected.
+
+| Option | Assessment |
+| --- | --- |
+| Own reader for the files, result on the standard output | Works without NGINX and on another machine. The rules of NGINX for files, quotes and inheritance have to be implemented. |
+| Output of `nginx -T` | NGINX puts the files together. It has to be installed, and the command needs access to the private keys. |
+| Import in the GUI | Easier to use. The management process must not read files of other programs. |
+
+What happens to settings without a counterpart:
+
+| Option | Assessment |
+| --- | --- |
+| Leave out the location | Requests for it reach the next wider route. A protected `/admin` would become public through the route `/`. |
+| Comment out the whole site in that case | Nothing is published by mistake. More work for the person who imports. |
+| Refuse the import | Safe, but hardly any real configuration could be imported. |
+
+**Decision.** `3lisx import nginx <nginx.conf>` prints a configuration and changes nothing.
+Settings that are translated differently or not at all get a note with file and line. A
+location that 3lisx cannot imitate is left out. If another route would answer its requests,
+or if an unknown setting concerns the whole server, the site is commented out with the
+reason. The import knows which settings are harmless, and treats all others as important.
+
+**Consequence.** Sites with PHP, `rewrite`, conditions or protected areas are usually
+commented out. Private keys are not read, so `3lisx check` has to judge them afterwards. The
+crate `glob` finds included files.
+
+## ADR-0027: Import from Traefik
+
+**Context.** Traefik collects its routes from several places, most often from the labels of
+containers.
+
+| Option | Assessment |
+| --- | --- |
+| Files of Traefik in YAML and TOML, labels in Compose files | Works without Docker and on another machine. Containers that were started without Compose are missing. |
+| Ask Docker for the running containers | Finds all labels. Access to Docker means the rights of root in practice. |
+| Ask the API of Traefik | Everything is already combined. It is often switched off or protected, and passwords are part of its answers. |
+
+**Decision.** `3lisx import traefik <file> ...` reads the files that it gets and follows the
+rules of [ADR-0026](#adr-0026-import-from-nginx). The crate `saphyr-parser` reads YAML,
+because the notes need the numbers of the lines. Variables of Compose end the import, since
+their values are unknown. Automatic certificates are translated, but the result is only valid
+after a person has agreed to the terms of the certificate authority in it.
+
+A site is also commented out if its wildcard would answer for a host that is missing in the
+result. This now applies to NGINX, too.
+
+**Consequence.** Names of containers as backends only work if 3lisx runs in the same Docker
+network. Kubernetes and other sources of Traefik are not supported.
+
+## ADR-0028: Import from Caddy
+
+**Context.** People write a Caddyfile, but Caddy itself works with JSON, into which it can
+translate every Caddyfile.
+
+| Option | Assessment |
+| --- | --- |
+| Read the Caddyfile | Works without Caddy, and notes name file and line. The order of the directives and all abbreviations have to be rebuilt. |
+| Read JSON | Everything is already in order. Needs Caddy with all its plugins for the translation, and the notes cannot name a line that a person has written. |
+| Read both | Twice the work for few users who only have JSON. |
+
+**Decision.** `3lisx import caddy <Caddyfile>` reads the Caddyfile with everything that it
+imports and follows the rules of [ADR-0026](#adr-0026-import-from-nginx). Caddy turns on HTTPS
+by itself, so the result contains automatic certificates and the redirects from HTTP. As with
+Traefik, a person has to agree to the terms of the certificate authority first. Variables of
+the environment come from the environment of the command; one that is missing ends the import.
+
+**Consequence.** Who only has JSON cannot import it. If Caddy changes the order of its
+directives, the import has to follow.
+
+## ADR-0029: Import from Apache
+
+**Context.** Apache spreads settings over its main configuration and files named `.htaccess`
+in the directories of websites. These often contain passwords and redirects.
+
+| Option | Assessment |
+| --- | --- |
+| Ignore `.htaccess` | Simple, but protected directories could become open. |
+| Find `.htaccess`, but do not translate it | Safe and honest. Many websites need work by hand. |
+| Translate `.htaccess` | Convenient. Much work and many mistakes, above all with rules of `mod_rewrite`. |
+
+**Decision.** `3lisx import apache <httpd.conf>` reads the main configuration with everything
+that it includes and follows the rules of [ADR-0026](#adr-0026-import-from-nginx). It also
+looks at the names of all files in the directories of the websites. A site is commented out if
+it contains a `.htaccess` that Apache would read, a file that Apache would run, such as
+`index.php`, or a file or directory that Apache protects.
+
+The crate `regex` evaluates conditions and patterns of Apache. It needs linear time for every
+pattern. Patterns that it does not understand count as if they fit everything.
+
+**Consequence.** The import has to run on the server or where the directories of the websites
+are. If it cannot read one, the site is commented out, too. Most websites with PHP need another
+solution, because 3lisx does not run programs.
+
+## ADR-0030: Import from HAProxy
+
+**Context.** In HAProxy, conditions decide about everything: which backend answers, who is
+refused, and what changes. They can ask for nearly everything, for example addresses,
+cookies, counters and the state of servers. HAProxy also forwards TCP without HTTP.
+
+| Option | Assessment |
+| --- | --- |
+| Translate conditions for host, path and HTTPS | These are the ones that routes of 3lisx can express. Other sites need work by hand. |
+| Rebuild as many conditions as possible | 3lisx would need a language for conditions, too. |
+| No import | The report alone already shows what is missing for a migration. |
+
+**Decision.** `3lisx import haproxy <haproxy.cfg> ...` follows the rules of
+[ADR-0026](#adr-0026-import-from-nginx). It follows the requests for each host through the
+rules in the order of HAProxy. A condition for something else counts as unknown: if other
+rules would then answer requests that it could have refused or sent elsewhere, the site is
+commented out. Sections with `mode tcp` are only reported.
+
+**Consequence.** Sites with address rules, passwords or limits from counters are commented
+out. Sections without a host name in their conditions are left out, because 3lisx needs one.
+Whoever forwards TCP still needs HAProxy for it.
+
+## ADR-0031: Compression
+
+**Context.** Compressed text reaches browsers faster. Compressing costs time on the server,
+and over HTTPS it can reveal secrets: if an answer contains both a secret, such as a token,
+and text from the visitor, the size of the compressed answer shows how similar they are
+(BREACH). Files do not contain text from visitors, answers of backends can.
+
+| Option | Assessment |
+| --- | --- |
+| gzip and Brotli | Every browser understands both. Libraries in Rust without C exist for both. |
+| Also Zstandard | Not yet understood by all browsers, and its library is written in C. |
+| Compress backend answers by default | Fast for everybody, but open to BREACH without a warning. |
+| Backends only when a site asks for it | Safe by default, the risk is a deliberate decision. |
+
+**Decision.** Files with text (HTML, CSS, JavaScript, JSON, XML, SVG and other `text/`) are
+compressed with Brotli or gzip, whichever the browser prefers, from 1 KiB up to 4 MiB. If a
+file with `.br` or `.gz` lies next to the original and is not older, it is sent instead, so
+nothing has to be compressed while visitors wait. Requests for a part of a file get it
+uncompressed. Answers of backends are only compressed if the site has
+`compress_backend = true`.
+
+**Consequence.** Whoever wants backend answers compressed takes the risk of BREACH for that
+site, or lets the backend compress. Larger files are sent uncompressed, unless compressed
+copies lie next to them. Zstandard can follow when browsers and a library in Rust are ready.
+
+## ADR-0032: Cache
+
+**Context.** A proxy that keeps answers of backends saves them work. A mistake is worse than
+a slow site: an answer meant for one visitor, such as a page with an account, must never
+reach another. The rules of HTTP for this (RFC 9111, before RFC 7234) are many and easy to
+get wrong.
+
+| Option | Assessment |
+| --- | --- |
+| No cache | Nothing can go wrong, Varnish or a CDN can stand in front. |
+| In memory, if the site and the backend want it | Safe by default, small, empty after a restart. |
+| Also on disk | Survives restarts and holds more, but needs cleaning, space and rights. |
+| Rules of HTTP written for 3lisx | Every edge case would have to be found again. |
+| Rules from `http-cache-semantics` | Used widely, tested, depends only on `http` and `time`. BSD-2-Clause, which fits Apache-2.0. Implements RFC 7234, whose rules RFC 9111 keeps. |
+
+**Decision.** Off by default, on for each site with `cache = true`. Only answers to `GET`
+that the backend marks for a known time (`max-age`, `s-maxage` or `Expires`) are kept, as a
+shared cache sees them: not `private`, not `no-store`, without `Set-Cookie`, with `Vary` at
+most `Accept-Encoding`, at most 1 MiB. Requests with `Authorization`, `Cookie`, `Range` or
+`Upgrade` neither use nor fill the cache. `GET` and `HEAD` are answered from it while the
+answer is fresh; an old answer is asked again in full. The key is scheme, host, path with
+query and `Accept-Encoding`. All sites share 64 MiB in memory; when it is full, the oldest
+answers go first. Every new configuration, a reload and `3lisx cache clear` start empty. The
+rules come from `http-cache-semantics`.
+
+**Consequence.** A backend decides with its headers what is kept, so a wrong header there
+can still serve a personal page to others; the documentation says so. No revalidation with
+`If-None-Match` yet, no disk, no emptying of a single site, no setting for the size. Each
+can follow when somebody needs it.
+
+## ADR-0033: Software bill of materials
+
+**Context.** Users of the executable and the image want to know which crates, npm packages
+and system packages they contain, to check them for known vulnerabilities. The GUI is part of
+the executable, so its npm packages cannot be read from the image.
+
+| Option | Assessment |
+| --- | --- |
+| CycloneDX | Standard, made for vulnerability checks, all tools below write it. |
+| SPDX | Standard, stronger for licences. |
+| `cargo cyclonedx` from `Cargo.lock` | Leaves the executable unchanged, but a scanner of the image still sees no crates. |
+| `cargo auditable` and Syft | The executable carries the list of its crates (a few KiB), so Syft and Grype find them in the image, together with the Debian packages. |
+
+**Decision.** CycloneDX JSON. The image is built with `cargo auditable` 0.7.8. In CI, Syft
+writes `3lisx-image.cdx.json` from the image, and `npm sbom` writes `3lisx-gui.cdx.json`
+for the GUI. A check makes sure both list what they should, and CI keeps them as an
+artifact of every run. With the first release they are attached to it.
+
+**Consequence.** Grype now also checks the crates in the image. Executables that are built
+without `cargo auditable`, such as those of the systemd test, carry no list. The GUI got
+version 0.0.0 in `package.json`, which `npm sbom` needs.
+
+## ADR-0034: Releases
+
+**Context.** Users want to install 3lisx without building it, and to check that what they
+download was built here from a known commit. A published version cannot be taken back.
+
+| Option | Assessment |
+| --- | --- |
+| Executables and image on GitHub | Next to the code, no further account, free for open source. |
+| Also an apt repository | Comfortable updates, but a key to keep and a server to run. |
+| Signing with a key of the project | The key must be kept secret for years. |
+| Signing without keys (Sigstore), attestations of GitHub | Tied to the workflow and commit that built it, nothing to keep secret, checked with `gh` or `cosign`. |
+
+**Decision.** A tag `v<version>` that the maintainer pushes starts the workflow Release.
+It checks that the tag fits the version in `Cargo.toml` and that `CHANGELOG.md` has a
+section for it, builds image and executable for x86_64 and aarch64 on machines of that
+kind, tests the image and writes the bill of materials. Then it publishes a GitHub Release
+with the executables, the bills of materials and `SHA256SUMS`, and the image
+`ghcr.io/kennerblick/3lisx:<version>` for both architectures. Everything gets an
+attestation of its build. Versions follow SemVer; until 1.0.0, every release is a
+pre-release. A `.deb` package follows on its own.
+
+**Consequence.** Nobody but the maintainer publishes, and only with a tag. Pull requests
+that change the workflow build everything but publish nothing. The image has no `latest`
+tag, so an update is always a decision. The executable needs the C library of Debian 13 or
+newer.
+
+## ADR-0035: Moving to 3lisx
+
+**Context.** People want to try 3lisx on a machine where another web server already runs,
+and to go back if it does not work. The importers translate configurations, but someone has
+to find them, stop the old server and start 3lisx. Running services must not be stopped or
+changed without a decision of the administrator.
+
+| Option | Assessment |
+| --- | --- |
+| Only documentation | Safe, but every step by hand, and going back is easy to get wrong. |
+| An installer that switches by itself | Comfortable, but stops services without a decision. |
+| An assistant that asks before each change and records the old state | Comfortable and reversible; it can only switch servers that systemd runs on the same machine. |
+| A look at the running site from outside | Finds what the old server does that 3lisx cannot, such as PHP or a login, but cannot see rules inside its configuration. |
+
+**Decision.** Four parts, built in this order:
+
+1. `3lisx survey <url>` reads a running site like a visitor: only its host, at most 200
+   pages, one request per second, `robots.txt` honoured, no forms, no logins. It reports
+   obstacles, notes and what is supported, each with how certain it is, and says what it
+   cannot see. Only on the command line: in the API it could make the server ask for
+   internal addresses.
+2. `3lisx migrate` finds web servers that systemd runs and who listens on ports 80 and 443,
+   imports their configuration, shows every note and writes a checked configuration. It
+   reads only, until the switch.
+3. The switch happens only after an explicit confirmation: it records which old services
+   were enabled and running, stops them, starts 3lisx and asks every host. If one answers
+   wrongly, it switches back at once. The configuration of the old server is never
+   changed. Run again, `3lisx migrate` offers to switch back exactly to the recorded state.
+4. A script `get.sh` in every release, started with one line, downloads the package of the
+   same release, checks its checksum and, if `gh` is there, its attestation, installs it and
+   starts nothing. It shows each step before it runs it.
+
+**Consequence.** The master prompt forbids stopping existing services automatically; here
+they are stopped only after a confirmation for exactly this switch, and they can always be
+restored. Servers in containers are found and reported, not switched. The one-line installer
+works only from the first release on.

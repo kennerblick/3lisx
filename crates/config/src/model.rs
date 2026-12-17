@@ -147,7 +147,7 @@ pub struct Upstream {
 }
 
 /// Servers that fail this check get no requests while others work.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Check {
     /// Requested with `GET`, may contain a query.
@@ -185,6 +185,12 @@ pub struct Site {
     /// The largest body of a request that is forwarded, 100 without an entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_body_mib: Option<u32>,
+    /// Compress text answers of backends. Off by default because of BREACH (ADR-0031).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compress_backend: bool,
+    /// Keep answers of backends that allow it in memory (ADR-0032).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cache: bool,
     /// Set in every response of the site. An empty value removes the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
@@ -202,7 +208,7 @@ impl Site {
 
 /// For every client on its own. Addresses of the same IPv6 network (/64) count as
 /// one client.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestLimit {
     pub requests_per_second: u32,

@@ -1,0 +1,24 @@
+{
+	admin off
+	auto_https off
+}
+
+(site) {
+	bind 127.0.0.1
+	handle /static/* {
+		root * /tmp/3lisx-bench/www
+		file_server
+	}
+	handle /proxy/* {
+		reverse_proxy 127.0.0.1:9000
+	}
+}
+
+http://localhost:8080 {
+	import site
+}
+
+https://localhost:8443 {
+	tls /tmp/3lisx-bench/cert.pem /tmp/3lisx-bench/key.pem
+	import site
+}

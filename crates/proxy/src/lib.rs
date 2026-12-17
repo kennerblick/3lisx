@@ -3,13 +3,15 @@
 //! A request passes through the modules in this order: `endpoint` accepts the
 //! connection, `connection` speaks TLS and HTTP, `handler` decides what to
 //! do, `routing` finds the site and route, `throttle` limits the requests of a client,
-//! `backend` forwards and `files` reads from disk. `websocket` takes over a connection
+//! `backend` forwards, `cache` keeps answers of backends and `files` reads from disk. `websocket` takes over a connection
 //! after its switch. `health` answers on its own address. `server` opens the addresses and switches configurations.
 
 mod activity;
 mod backend;
+mod cache;
 mod challenges;
 mod clients;
+mod compression;
 mod connection;
 mod endpoint;
 mod files;

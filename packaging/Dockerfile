@@ -9,11 +9,13 @@ RUN npm ci && npm run build
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
 # The toolchain of the image, without the development tools in rust-toolchain.toml.
 ENV RUSTUP_TOOLCHAIN=1.100.1
+# Stores the list of crates in the executable, for the bill of materials (ADR-0033).
+RUN cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY --from=web /web/dist web/dist
-RUN cargo build --release --locked --package elisx
+RUN cargo auditable build --release --locked --package elisx
 # User 65532 runs the server, 65533 the management. The directory of the control socket
 # hands down its group to the socket (setgid).
 RUN mkdir --parents /empty/server /empty/admin /empty/run \
