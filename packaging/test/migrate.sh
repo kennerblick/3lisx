@@ -37,7 +37,13 @@ expect "found" 1 "$(grep -c 'nginx.service: running.*/etc/nginx/nginx.conf' <<< 
 expect "no means no" 1 "$(grep -c 'Nothing was changed.' <<< "$answers")"
 expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
 
-answer y | 3lisx migrate > /dev/null
+# Write, try next to NGINX, end the trial with Enter.
+answers=$(answer $'y\ny\n' | 3lisx migrate)
+echo "$answers"
+expect "trial answers like NGINX" 1 "$(grep -c 'In the trial, 3lisx answers every host as nginx.service does' <<< "$answers")"
+expect "trial ended" 1 "$(grep -c 'The trial has ended' <<< "$answers")"
+expect "trial stopped" inactive "$(systemctl is-active 3lisx-trial || true)"
+expect "trial removed" missing "$(test -e /etc/3lisx/config.trial.toml || test -e /var/lib/3lisx-trial || echo missing)"
 expect "existing configuration untouched" "$before" "$(sha256sum /etc/3lisx/config.toml)"
 expect "site taken over" yes "$(grep -q '"test.example"' /etc/3lisx/config.migrated.toml && echo yes)"
 3lisx check /etc/3lisx/config.migrated.toml
@@ -51,7 +57,8 @@ state() { echo "$(systemctl is-enabled "$1") $(systemctl is-active "$1")"; }
 nginx_before=$(state nginx.service)
 ours_before=$(state 3lisx.service)
 
-answers=$(answer $'y\ny' | 3lisx migrate)
+# Write, no trial, switch.
+answers=$(answer $'y\nn\ny' | 3lisx migrate)
 echo "$answers"
 expect "switched" 1 "$(grep -c 'answers every host as nginx.service did' <<< "$answers")"
 expect "NGINX stopped and disabled" "disabled inactive" "$(state nginx.service)"

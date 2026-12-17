@@ -41,6 +41,14 @@ every note and asks before it writes the result:
 It checks what it wrote. Up to here the old server keeps running. Traefik and servers in
 containers are only reported: name their files with `3lisx import`.
 
+If the old server runs, it then offers a trial next to it. 3lisx starts as a temporary unit
+`3lisx-trial`, with the user of the service, its own state and every listener on its port
+plus 10000: 80 becomes 10080, 443 becomes 10443. It compares every host with the old server
+and shows the differences. Try the site in a browser, for example
+`https://example.com:10443/`, then press Enter: the trial stops and leaves nothing behind.
+Links and redirects to the usual ports lead back to the old server. Configurations with
+automatic certificates get no trial, because the CA only asks on port 80.
+
 If it wrote `/etc/3lisx/config.toml` and the old server runs, it offers the switch:
 
 1. It asks every host on this machine and notes the status of each answer.
