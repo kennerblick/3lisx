@@ -42,6 +42,10 @@ jobs:
               fi
               section=$version
           fi
+          # Between releases there may be no section for unreleased changes yet.
+          if [ "$section" = Unreleased ] && ! grep -q '^## Unreleased' CHANGELOG.md; then
+              section=$version
+          fi
           packaging/release/notes.sh "$section" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

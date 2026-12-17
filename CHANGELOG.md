@@ -3,10 +3,11 @@
 What changes for users of 3lisx. Each release gets a section, with the steps an update needs.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.1.0 - 2026-12-17
 
-There is no release yet, so nothing needs to be updated. 3lisx is in early development and
-not for production. This is what it can do so far.
+The first release, so nothing needs to be updated. 3lisx is in early development and not for
+production; most of it was written by an AI and has not yet had an independent security
+review ([SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)). This is what it can do.
 
 ### Server
 

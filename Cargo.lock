@@ -487,7 +487,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "elisx"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "elisx-admin",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-admin"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-certs"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "elisx-config",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-config"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "http",
  "serde",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-control"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "http-body-util",
  "hyper",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-import"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "elisx-config",
  "glob",
@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-proxy"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "brotli",
  "cap-std",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-scan"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "elisx-config",
  "elisx-tls",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-survey"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "elisx-tls",
  "http-body-util",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "elisx-tls"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "elisx-config",
  "rcgen",
