@@ -25,8 +25,8 @@ use self::{
     variant::{Content, Variant},
 };
 use crate::{
+    answer::{Body, Refusal, error_page, header_value},
     compression,
-    handler::{Body, Refusal, error_page, header_value},
     routing::RoutePath,
 };
 

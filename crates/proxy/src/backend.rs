@@ -23,7 +23,7 @@ use self::{
 };
 use crate::{
     activity::{ActiveBody, Activity},
-    handler::Refusal,
+    answer::Refusal,
     headers::remove_hop_by_hop,
     limits::Limits,
     log::with_causes,
