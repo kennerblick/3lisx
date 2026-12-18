@@ -7,7 +7,7 @@ use tokio::runtime::Runtime;
 const BLIND_SPOTS: &str = "\
 A survey from outside cannot see rules inside the configuration of the old server, such as
 address rules, regular expressions or .htaccess files, nor internal backends. Run
-`3lisx import` on its configuration for those. No finding does not prove that a site works.";
+`3lisx-migrate import` on its configuration for those. No finding does not prove that a site works.";
 
 /// Looks at a website like a visitor and prints what matters for a move to 3lisx. Exit
 /// status 1 if something stands in the way.
@@ -102,9 +102,9 @@ fn describe(finding: &Finding) -> String {
 fn import_hint(server: &str) -> &'static str {
     let server = server.to_ascii_lowercase();
     [
-        ("nginx", " (3lisx import nginx)"),
-        ("apache", " (3lisx import apache)"),
-        ("caddy", " (3lisx import caddy)"),
+        ("nginx", " (3lisx-migrate import nginx)"),
+        ("apache", " (3lisx-migrate import apache)"),
+        ("caddy", " (3lisx-migrate import caddy)"),
     ]
     .into_iter()
     .find(|(name, _)| server.contains(name))

@@ -25,20 +25,20 @@ expect "NGINX serves" 200 "$(status / 8088)"
 
 before=$(sha256sum /etc/3lisx/config.toml)
 # Runners also have Apache; then the assistant asks for a number, and NGINX comes first.
-listing=$(3lisx migrate < /dev/null)
+listing=$(3lisx-migrate < /dev/null)
 choice=$(grep -q '1) nginx.service' <<< "$listing" && echo 1 || true)
 answer() {
     if [ -n "$choice" ]; then echo "$choice"; fi
     echo "$1"
 }
-answers=$(answer n | 3lisx migrate)
+answers=$(answer n | 3lisx-migrate)
 echo "$answers"
 expect "found" 1 "$(grep -c 'nginx.service: running.*/etc/nginx/nginx.conf' <<< "$answers")"
 expect "no means no" 1 "$(grep -c 'Nothing was changed.' <<< "$answers")"
 expect "nothing written without yes" missing "$(test -e /etc/3lisx/config.migrated.toml || echo missing)"
 
 # Write, try next to NGINX, end the trial with Enter.
-answers=$(answer $'y\ny\n' | 3lisx migrate)
+answers=$(answer $'y\ny\n' | 3lisx-migrate)
 echo "$answers"
 expect "trial answers like NGINX" 1 "$(grep -c 'In the trial, 3lisx answers every host as nginx.service does' <<< "$answers")"
 expect "trial ended" 1 "$(grep -c 'The trial has ended' <<< "$answers")"
@@ -58,19 +58,19 @@ nginx_before=$(state nginx.service)
 ours_before=$(state 3lisx.service)
 
 # Write, no trial, switch.
-answers=$(answer $'y\nn\ny' | 3lisx migrate)
+answers=$(answer $'y\nn\ny' | 3lisx-migrate)
 echo "$answers"
 expect "switched" 1 "$(grep -c 'answers every host as nginx.service did' <<< "$answers")"
 expect "NGINX stopped and disabled" "disabled inactive" "$(state nginx.service)"
 expect "3lisx started and enabled" "enabled active" "$(state 3lisx.service)"
 expect "3lisx serves" 200 "$(status / 8088)"
 
-answers=$(echo y | 3lisx migrate)
+answers=$(echo y | 3lisx-migrate)
 echo "$answers"
 expect "back" 1 "$(grep -c 'nginx.service is back as before' <<< "$answers")"
 expect "NGINX as before" "$nginx_before" "$(state nginx.service)"
 expect "3lisx as before" "$ours_before" "$(state 3lisx.service)"
 expect "NGINX serves again" 200 "$(status / 8088)"
-expect "nothing left to undo" 0 "$(echo n | 3lisx migrate | grep -c 'took over')"
+expect "nothing left to undo" 0 "$(echo n | 3lisx-migrate | grep -c 'took over')"
 mv /etc/3lisx/config.before-test /etc/3lisx/config.toml
 systemctl stop nginx

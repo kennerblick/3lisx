@@ -494,9 +494,7 @@ dependencies = [
  "elisx-certs",
  "elisx-config",
  "elisx-control",
- "elisx-import",
  "elisx-proxy",
- "elisx-survey",
  "elisx-tls",
  "http-body-util",
  "hyper",
@@ -505,7 +503,6 @@ dependencies = [
  "serde_json",
  "time",
  "tokio",
- "url",
 ]
 
 [[package]]
@@ -581,6 +578,20 @@ dependencies = [
  "saphyr-parser",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "elisx-migrate"
+version = "0.1.0"
+dependencies = [
+ "elisx-config",
+ "elisx-import",
+ "elisx-survey",
+ "elisx-tls",
+ "rcgen",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

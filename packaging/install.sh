@@ -9,6 +9,11 @@ program=${1:-"$here/../target/release/3lisx"}
 
 "$program" --version
 install -D --mode 755 "$program" /usr/local/bin/3lisx
+# The server works without it.
+migrate=$(dirname "$program")/3lisx-migrate
+if [ -e "$migrate" ]; then
+    install -D --mode 755 "$migrate" /usr/local/bin/3lisx-migrate
+fi
 install -D --mode 644 "$here/3lisx.sysusers" /etc/sysusers.d/3lisx.conf
 systemd-sysusers /etc/sysusers.d/3lisx.conf
 install -D --mode 644 "$here/3lisx.tmpfiles" /etc/tmpfiles.d/3lisx.conf

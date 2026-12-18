@@ -34,7 +34,8 @@ it crashes or is compromised, traffic keeps flowing and keys stay protected.
 validates every configuration itself and does not trust its callers. File permissions
 decide who may connect. See [Control socket](#control-socket).
 
-Both processes come from the same executable.
+Both processes come from the same executable. `3lisx-migrate` is a second one: a tool for
+administrators that moves websites from other web servers. The server contains none of its code.
 
 ## Modules
 
@@ -50,8 +51,8 @@ Both processes come from the same executable.
 | Web GUI (TypeScript, React) | `web/` | login, state, sites, certificates, history, password and second factor exist |
 | Security checks | `crates/scan` | exists |
 | Importers | `crates/import` | NGINX, Traefik, Caddy, Apache and HAProxy, see [`MIGRATION.md`](MIGRATION.md) |
-| Survey of a running website | `crates/survey` | exists, command line only ([ADR-0035](DECISIONS.md#adr-0035-moving-to-3lisx)) |
-| Migration assistant with switch and undo | `crates/cli/src/migrate` | exists, systemd only |
+| Survey of a running website | `crates/survey` | exists, part of `3lisx-migrate` ([ADR-0035](DECISIONS.md#adr-0035-moving-to-3lisx)) |
+| Migration assistant with switch and undo | `crates/migrate` | `3lisx-migrate`, exists, systemd only |
 | Installer for one line | `packaging/release/get.sh` | exists, Debian and Ubuntu, from the first release |
 
 A crate is created together with its first working code, not in advance.

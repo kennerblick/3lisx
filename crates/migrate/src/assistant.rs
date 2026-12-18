@@ -15,13 +15,13 @@ use std::{
 
 use elisx_config::Config;
 use elisx_import::{Import, apache, caddy, haproxy, nginx};
+use elisx_tls::examine;
 
 use self::{
     detect::{Found, Kind, listening, web_servers},
     switch::Before,
     trial::SHIFT,
 };
-use crate::check::examine;
 
 const TARGET: &str = "/etc/3lisx/config.toml";
 /// Used when there is a configuration already, which stays untouched.
@@ -157,7 +157,7 @@ fn offer_trial(old: &str, text: &str, config: &Config) {
 fn offer_switch(old: &str, config: &Config) -> ExitCode {
     println!(
         "\nThe switch stops and disables {old}, then enables and starts 3lisx. If a host then \
-         answers differently than now, it switches back at once. Later, `3lisx migrate` offers \
+         answers differently than now, it switches back at once. Later, `3lisx-migrate` offers \
          to switch back."
     );
     if !confirm("Switch now?") {
@@ -234,7 +234,7 @@ fn describe(servers: &[Found], programs: &[(u16, String)]) {
             });
         println!("  {}: {state}, {config}", server.unit);
         if server.kind == Kind::Traefik {
-            println!("    Name its files yourself: 3lisx import traefik <file> ...");
+            println!("    Name its files yourself: 3lisx-migrate import traefik <file> ...");
         }
     }
     println!("Ports 80 and 443:");
@@ -244,7 +244,7 @@ fn describe(servers: &[Found], programs: &[(u16, String)]) {
     for (port, program) in programs {
         let hint = match program.as_str() {
             "docker-proxy" => {
-                " (a container: import its files with 3lisx import, switch it by hand)"
+                " (a container: import its files with 3lisx-migrate import, switch it by hand)"
             }
             _ => "",
         };

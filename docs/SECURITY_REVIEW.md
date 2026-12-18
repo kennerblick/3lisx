@@ -8,9 +8,19 @@ been checked by outsiders yet.
 
 - The commit or release that the maintainer names. [INSTALLATION.md](INSTALLATION.md) shows
   how to build it, [TESTING.md](TESTING.md#run-the-checks-locally) how to run all tests.
-- Rust, edition 2024, about 28,500 lines in `crates/*/src` with their unit tests and 8,900
-  lines of integration tests. The GUI in `web/` has about 2,500 lines of TypeScript.
-- 260 crates in `Cargo.lock`, a few npm packages for the GUI; the
+- Rust, edition 2024. The stages below can be examined one after the other. Lines of code
+  without tests, comments and blank lines:
+
+  | Stage | Crates | Lines |
+  | --- | --- | --- |
+  | 1. Server, reachable from the internet | `proxy`, `tls`, `config`, `certs`, `control`, `cli` | 6,200 |
+  | 2. Management, meant for `127.0.0.1` | `admin`, `scan`, and the GUI in `web/` | 2,300, and TypeScript |
+  | 3. Migration assistant, runs as root when an administrator starts it | `migrate` | 800 |
+  | Not needed for a first review | `import`, `survey` | 12,300 |
+
+  The last two rows belong only to the separate program `3lisx-migrate`. The server contains
+  none of their code, and what they write has to pass the same check as every configuration.
+- 262 crates in `Cargo.lock`, 171 of them in the server with its management, a few npm packages for the GUI; the
   [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) lists them.
 - **Most of the code, tests and documents were written by an AI system** (Claude), with a
   person deciding the architecture and accepting each change. Reviewers should not assume
@@ -49,7 +59,8 @@ Ordered by what an attacker on the internet reaches without any account.
 | Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
-| Importers | Parse foreign configuration files given by an operator | `crates/import` | `import*.rs`, five fuzz targets |
+| Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` | `crates/migrate` | `migrate.sh` |
+| Importers | Parse foreign configuration files given by an operator, not part of the server | `crates/import` | `crates/migrate/tests/import`, five fuzz targets |
 | Packaging | Rights in systemd, the container and the Debian package | `packaging/` | `service.sh`, `container.sh`, `deb.sh`, `upgrade.sh` |
 
 ## What already exists

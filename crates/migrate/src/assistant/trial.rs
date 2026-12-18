@@ -40,7 +40,10 @@ pub fn shifted(text: &str) -> Result<String, String> {
 
 pub fn start(text: &str) -> Result<(), String> {
     fs::write(FILE, text).map_err(|e| format!("cannot write {FILE}: {e}"))?;
-    let program = env::current_exe().map_err(|e| e.to_string())?;
+    // Both programs are installed side by side.
+    let program = env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("3lisx");
     let status = Command::new("systemd-run")
         .args([
             "--quiet",

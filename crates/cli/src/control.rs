@@ -4,6 +4,7 @@
 use elisx_config::{Problem, Severity};
 use elisx_control::{COMMENT, USER};
 use elisx_proxy::{CertificateInUse, event};
+use elisx_tls::examine;
 use hyper::{
     Method, Request, Response, StatusCode,
     header::{ETAG, HeaderValue, IF_MATCH},
@@ -15,7 +16,6 @@ use tokio::{
 };
 
 use crate::{
-    check::examine,
     history::{History, Origin},
     service::{Failure, Service, to_text},
 };

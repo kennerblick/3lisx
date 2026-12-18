@@ -43,7 +43,7 @@ step apt-get install --yes --quiet "./$package"
 echo "3lisx $version is installed. No service was started."
 
 if [ -t 1 ] && (: < /dev/tty) 2> /dev/null; then
-    step 3lisx migrate < /dev/tty
+    step 3lisx-migrate < /dev/tty
 else
-    echo "Next: sudo 3lisx migrate"
+    echo "Next: sudo 3lisx-migrate"
 fi

@@ -49,16 +49,16 @@ review ([SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)). This is what it can do.
 
 - Import from NGINX, Traefik, Caddy, Apache and HAProxy. Settings that cannot be
   translated are reported, never dropped silently.
-- `3lisx survey <url>` reads a running site like a visitor and reports what 3lisx cannot do
+- `3lisx-migrate survey <url>` reads a running site like a visitor and reports what 3lisx cannot do
   for it.
-- `3lisx migrate` finds the web server of the machine, takes over its configuration and,
+- `3lisx-migrate` finds the web server of the machine, takes over its configuration and,
   after a confirmation, switches to 3lisx. If a host then answers differently, it switches
   back at once; run again, it restores the old server as it was
   ([ADR-0035](docs/DECISIONS.md#adr-0035-moving-to-3lisx)).
-- Before that, `3lisx migrate` offers a trial next to the old server, on every port plus 10000
+- Before that, `3lisx-migrate` offers a trial next to the old server, on every port plus 10000
   (80 becomes 10080, 443 becomes 10443), and compares their answers.
 - `get.sh` in every release installs the package of that release with one line, after
-  checking it, and then opens `3lisx migrate`.
+  checking it, and then opens `3lisx-migrate`.
 
 ### Known limitations
 

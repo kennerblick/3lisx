@@ -7,19 +7,21 @@ mod admin;
 mod common;
 mod control;
 mod history;
-mod import;
-mod import_apache;
-mod import_caddy;
-mod import_haproxy;
-mod import_traefik;
 mod login;
 mod openapi;
 mod second_factor;
 
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use common::{Running, create_certificate, free_port, parse};
 use serde_json::Value;
+
+fn program() -> PathBuf {
+    env!("CARGO_BIN_EXE_3lisx").into()
+}
 
 /// The first listener forwards to the second one, which redirects.
 fn config(directory: &Path, front: u16, back: u16) -> String {

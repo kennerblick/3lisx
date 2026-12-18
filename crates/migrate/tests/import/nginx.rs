@@ -242,7 +242,7 @@ fn ask_nginx(directory: &Path, ports: &Ports) -> Vec<String> {
 }
 
 pub fn import(program: &str, files: &[PathBuf]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_3lisx"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_3lisx-migrate"));
     command.args(["import", program]).args(files);
     command.output().unwrap()
 }

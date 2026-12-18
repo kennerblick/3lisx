@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use crate::{
     common::{Running, create_certificate, free_port},
-    import::{Ports, import, start_backend},
+    nginx::{Ports, import, start_backend},
 };
 
 const MAIN: &str = r#"

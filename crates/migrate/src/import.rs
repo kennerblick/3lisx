@@ -1,27 +1,18 @@
 use std::{fs::File, path::Path, process::ExitCode};
 
 use elisx_import::{Import, apache, caddy, haproxy, nginx, traefik};
+use elisx_tls::examine;
 
-use crate::check::examine;
-
-pub fn from_apache(path: &str) -> ExitCode {
-    translate(&[path], |paths| apache::import(paths[0]))
-}
-
-pub fn from_caddy(path: &str) -> ExitCode {
-    translate(&[path], |paths| caddy::import(paths[0]))
-}
-
-pub fn from_haproxy(paths: &[&str]) -> ExitCode {
-    translate(paths, haproxy::import)
-}
-
-pub fn from_nginx(path: &str) -> ExitCode {
-    translate(&[path], |paths| nginx::import(paths[0]))
-}
-
-pub fn from_traefik(paths: &[&str]) -> ExitCode {
-    translate(paths, traefik::import)
+/// `None` for an unknown program, or for several files of one that has a single main file.
+pub fn run(program: &str, paths: &[&str]) -> Option<ExitCode> {
+    match (program, paths) {
+        ("apache", [_]) => Some(translate(paths, |paths| apache::import(paths[0]))),
+        ("caddy", [_]) => Some(translate(paths, |paths| caddy::import(paths[0]))),
+        ("nginx", [_]) => Some(translate(paths, |paths| nginx::import(paths[0]))),
+        ("haproxy", _) => Some(translate(paths, haproxy::import)),
+        ("traefik", _) => Some(translate(paths, traefik::import)),
+        _ => None,
+    }
 }
 
 /// Prints a configuration for 3lisx and, separately, what is missing or different in it.

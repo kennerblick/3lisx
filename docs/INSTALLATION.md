@@ -27,9 +27,9 @@ curl -fsSL https://github.com/kennerblick/3lisx/releases/download/v<version>/get
 
 It shows each step before it runs it: download, checksum, the attestation if `gh` is
 installed and logged in, `apt-get install`. It starts no service. In a terminal it then opens
-[`3lisx migrate`](MIGRATION.md#with-the-assistant), which takes over an existing web server
+[`3lisx-migrate`](MIGRATION.md#with-the-assistant), which takes over an existing web server
 only after your confirmation. The same line later installs an update; run
-`sudo 3lisx migrate` again to switch back to the old server. Read the script first if you
+`sudo 3lisx-migrate` again to switch back to the old server. Read the script first if you
 prefer: it is a release file like the others.
 
 The package installs everything that the
@@ -44,7 +44,8 @@ It starts nothing. Write `/etc/3lisx/config.toml`, then
 Ubuntu, `needrestart` usually does, otherwise `sudo systemctl restart 3lisx`. Removing it stops the services
 and keeps configuration, certificates and history, also with `--purge`.
 
-Otherwise, `packaging/install.sh` takes the extracted executable as its argument. Until
+Otherwise, `packaging/install.sh` takes the extracted `3lisx` as its argument and
+installs `3lisx-migrate` next to it. Until
 1.0.0, every release is a pre-release.
 
 ## systemd service
@@ -232,7 +233,8 @@ sudo systemctl start 3lisx 3lisx-admin
 ```console
 sudo systemctl disable --now 3lisx 3lisx-admin
 sudo rm /etc/systemd/system/3lisx.service /etc/systemd/system/3lisx-admin.service \
-  /etc/sysusers.d/3lisx.conf /etc/tmpfiles.d/3lisx.conf /usr/local/bin/3lisx
+  /etc/sysusers.d/3lisx.conf /etc/tmpfiles.d/3lisx.conf \
+  /usr/local/bin/3lisx /usr/local/bin/3lisx-migrate
 sudo systemctl daemon-reload
 ```
 
