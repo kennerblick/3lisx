@@ -46,9 +46,9 @@ const en = {
   cache: "Keep answers of backends",
   cacheHint:
     "Only answers that the backend marks with max-age and not as private. A personal page marked like that would reach other visitors.",
-  logQuery: "Log queries of addresses",
+  logQuery: "Log queries",
   logQueryHint:
-    "Shows attacks and what visitors searched for. Values of known secrets such as token are hidden, others are not.",
+    "What follows the ? of an address. Shows attacks and what visitors searched for. Values of known secrets such as token are hidden, others are not.",
   headers: "Headers",
   headersHint: "Sent with every response. An empty value removes the header of the backend.",
   headerHints: {

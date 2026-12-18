@@ -56,7 +56,7 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     await page.getByLabel("Largest upload").fill("2000");
     await page.getByLabel("Compress answers of backends").check();
     await page.getByLabel("Keep answers of backends").check();
-    await page.getByLabel("Log queries of addresses").uncheck();
+    await page.getByLabel("Log queries").uncheck();
     await page.getByLabel("Server", { exact: true }).check();
     await page.getByLabel("X-Frame-Options", { exact: true }).check();
     const frames = page.getByLabel("Value of X-Frame-Options");
@@ -79,7 +79,7 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     await expect(page.getByLabel("Largest upload")).toHaveValue("2000");
     await expect(page.getByLabel("Compress answers of backends")).toBeChecked();
     await expect(page.getByLabel("Keep answers of backends")).toBeChecked();
-    await expect(page.getByLabel("Log queries of addresses")).not.toBeChecked();
+    await expect(page.getByLabel("Log queries")).not.toBeChecked();
     await expect(frames).toHaveValue("SAMEORIGIN");
     await expect(page.getByLabel("Server", { exact: true })).toBeChecked();
     await expect(page.getByLabel("At once")).toHaveValue("1");
