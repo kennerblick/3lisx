@@ -136,7 +136,10 @@ fn log_files_are_opened_again_without_a_reload() {
     std::fs::rename(&file, old).unwrap();
     server.change_config("example.com", "example.org");
     server.signal("USR1");
-    while !file.exists() {
+    for _ in 0..500 {
+        if file.exists() {
+            break;
+        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     // A program that rotates logs must not activate what somebody is still writing.
@@ -155,7 +158,8 @@ fn output_that_nobody_reads_does_not_stop_the_server() {
     let server = Running::start("unread", |directory| config(directory, front, back));
     let filler = "x".repeat(2000);
     let output = Command::new("curl")
-        .args(["--silent", "--max-time", "20", "--output", "/dev/null"])
+        .args(["--silent", "--fail-early", "--max-time", "20"])
+        .args(["--output", "/dev/null"])
         .args(["--write-out", "%{http_code} ", "--cacert"])
         .arg(server.directory.join("localhost"))
         .arg(format!("https://localhost:{front}/{filler}?[1-200]"))

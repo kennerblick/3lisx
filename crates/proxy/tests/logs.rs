@@ -177,7 +177,10 @@ async fn failed_handshakes_name_the_client() {
     read_all(&mut https.proxy.connect().await).await;
     let (success, _) = https.curl("a.example", "a.example", &[]).await;
     assert!(success);
-    while directory.json().len() < 6 || directory.read("errors").lines().count() < 3 {
+    for _ in 0..500 {
+        if directory.json().len() >= 6 && directory.read("errors").lines().count() >= 3 {
+            break;
+        }
         sleep(Duration::from_millis(10)).await;
     }
 
