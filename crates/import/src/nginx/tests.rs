@@ -374,3 +374,185 @@ fn wildcards_do_not_replace_missing_hosts() {
             .contains("requests for \"admin.example\" would reach it")
     );
 }
+
+/// As in the documentation of Authelia, with the login page as a fixed address.
+const AUTHELIA: &str = r#"
+    set $upstream_authelia http://127.0.0.1:9091/api/authz/auth-request;
+    location /internal/authelia/authz {
+        internal;
+        proxy_pass $upstream_authelia;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Content-Length "";
+        proxy_set_header Connection "";
+        proxy_pass_request_body off;
+        proxy_next_upstream error timeout invalid_header http_500 http_502 http_503;
+        proxy_redirect http:// $scheme://;
+        proxy_http_version 1.1;
+        proxy_cache_bypass $cookie_session;
+        proxy_buffers 4 32k;
+        send_timeout 5m;
+    }"#;
+
+const ASK: &str = r#"
+    auth_request /internal/authelia/authz;
+    auth_request_set $user $upstream_http_remote_user;
+    auth_request_set $groups $upstream_http_remote_groups;
+    proxy_set_header Remote-User $user;
+    proxy_set_header Remote-Groups $groups;
+    set_escape_uri $target_url $scheme://$http_host$request_uri;
+    error_page 401 =302 https://auth.a.example/?rd=$target_url;"#;
+
+fn with_login(authelia: &str, locations: &str) -> (Import, Config) {
+    import(&format!(
+        "server {{ listen 443 ssl; server_name a.example;
+         ssl_certificate /c.pem; ssl_certificate_key /k.pem; {authelia} {locations} }}"
+    ))
+}
+
+#[test]
+fn auth_request_becomes_a_login() {
+    let locations = format!(
+        "root /srv;
+         location ^~ /besucher/ {{ {ASK} try_files $uri $uri/ =404; }}
+         location ^~ /api/visits/ {{ {ASK} proxy_pass http://127.0.0.1:8099; \
+                                    proxy_set_header Host $host; }}"
+    );
+    let (import, config) = with_login(AUTHELIA, &locations);
+    assert_eq!(import.active_sites, 1, "{}", import.text);
+    let [login] = &config.logins[..] else {
+        panic!("{}", import.text)
+    };
+    assert_eq!(login.path, "/api/authz/auth-request");
+    assert_eq!(login.headers, ["Remote-Groups", "Remote-User"]);
+    let page = "https://auth.a.example/?rd={url}";
+    assert_eq!(login.redirect.as_deref(), Some(page));
+    let mut upstreams = config.upstreams.iter();
+    let upstream = upstreams.find(|u| u.name == login.upstream).unwrap();
+    assert_eq!(upstream.servers, ["http://127.0.0.1:9091"]);
+
+    let site = &config.sites[0];
+    let routes = site.routes.iter();
+    let routes = routes.map(|route| (route.path.as_str(), site.login_of(route)));
+    let login = Some(login.name.as_str());
+    let expected = [("/besucher/", login), ("/api/visits/", login), ("/", None)];
+    assert_eq!(routes.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn login_of_a_server_counts_for_its_locations() {
+    let locations = format!(
+        "{ASK} location / {{ proxy_pass http://app; proxy_set_header Remote-User $user; }}
+         location /public/ {{ auth_request off; proxy_pass http://app; \
+                              proxy_set_header Host $host; }}"
+    );
+    let (import, config) = with_login(AUTHELIA, &locations);
+    assert_eq!(import.active_sites, 1, "{}", import.text);
+    let site = &config.sites[0];
+    let is_protected = site.routes.iter().map(|r| site.login_of(r).is_some());
+    assert_eq!(is_protected.collect::<Vec<_>>(), [true, false]);
+    assert_eq!(config.logins[0].headers, ["Remote-User"]);
+}
+
+/// Authelia sends the address of its page in the answer, which 3lisx does not pass on.
+#[test]
+fn unknown_login_page_has_to_be_added() {
+    let ask = ASK.replace(
+        "https://auth.a.example/?rd=$target_url",
+        "$redirection_url; auth_request_set $redirection_url $upstream_http_location",
+    );
+    let location = format!("location / {{ {ask} proxy_pass http://app; }}");
+    let (import, config) = with_login(AUTHELIA, &location);
+    assert!(config.sites.is_empty() && config.logins.is_empty());
+    assert_eq!(import.inactive_sites, 1);
+
+    // It is complete as soon as somebody adds the page.
+    let text = import.text.replace(
+        "# path = \"/api/authz/auth-request\"",
+        "path = \"/api/authz/auth-request\"\nredirect = \"https://auth.a.example/\"",
+    );
+    let is_setting = |line: &&str| line.starts_with("# [") || line.contains(" = ");
+    let lines = text.lines().skip(1).filter(is_setting);
+    let lines: Vec<_> = lines.map(|line| line.trim_start_matches("# ")).collect();
+    let config = parse(&lines.join("\n")).unwrap();
+    assert_eq!(validate(&config), [], "{}", import.text);
+    assert!(config.sites[0].routes[0].login.is_some());
+}
+
+#[test]
+fn logins_that_are_not_the_same_stay_commented_out() {
+    let location = format!("location / {{ {ASK} proxy_pass http://app; }}");
+    let active = |authelia: &str, location: &str| with_login(authelia, location).0.active_sites;
+    assert_eq!(active(AUTHELIA, &location), 1);
+
+    let open = "location / { proxy_pass http://app; }";
+    let protected = format!("location /admin/ {{ {ASK} proxy_pass http://app; }} {open}");
+    assert_eq!(active(AUTHELIA, &protected), 1);
+    for (from, to) in [
+        ("$request_method;", "GET;"),
+        ("$request_uri;", "/;"),
+        ("internal;", "internal; proxy_set_header Cookie \"\";"),
+        ("internal;", "internal; proxy_set_header X-Key secret;"),
+        ("internal;", "internal; proxy_pass_request_headers off;"),
+        ("internal;", "internal; proxy_method POST;"),
+        ("internal;", "internal; if ($http_x) { return 200; }"),
+        ("internal;", "internal; return 204;"),
+        ("internal;", "internal; allow 10.0.0.0/8; deny all;"),
+        ("internal;", "internal; some_unknown_setting;"),
+        ("proxy_pass $upstream_authelia;", ""),
+        ("http://127.0.0.1:9091/", "http://$auth_host/"),
+        ("/internal/authelia/authz {", "~ ^/internal/ {"),
+        ("set $up", "set $upstream_authelia http://other; set $up"),
+    ] {
+        assert!(AUTHELIA.contains(from), "{from}");
+        let authelia = AUTHELIA.replacen(from, to, 1);
+        assert_eq!(active(&authelia, &protected), 0, "{to}");
+    }
+    for (from, to) in [
+        ("/internal/authelia/authz;", "/unknown;"),
+        ("/internal/authelia/authz;", "$uri;"),
+        ("Remote-User $user", "X-User $user"),
+        ("Remote-User $user", "Remote-User $remote_user"),
+        ("Remote-User $user", "Remote-User \"\""),
+        ("401 =302", "401 =200"),
+        ("401 =302", "401 403 =302"),
+        ("401 =302", "403 401 =302"),
+        ("https://auth.a.example/?rd=$target_url", "/login"),
+        ("https://auth.a.example/?rd=$target_url", "@login"),
+        ("https://auth.a.example/", "http://auth.a.example/"),
+        ("https://auth.a.example/", "https://$host/"),
+        ("$target_url;", "$other;"),
+        ("auth_request /", "auth_basic x; auth_request /"),
+        ("auth_request /", "satisfy any; deny all; auth_request /"),
+    ] {
+        assert!(ASK.contains(from), "{from}");
+        let protected = protected.replacen(ASK, &ASK.replacen(from, to, 1), 1);
+        assert_eq!(active(AUTHELIA, &protected), 0, "{to}");
+    }
+
+    // The cookie could be read, the name could be forged.
+    let (import, _) = import(&format!(
+        "server {{ listen 80; listen 443 ssl; server_name a.example;
+         ssl_certificate /c.pem; ssl_certificate_key /k.pem; {AUTHELIA} {location} }}"
+    ));
+    assert_eq!(import.active_sites, 0);
+    let headers = "auth_request_set $user $upstream_http_remote_user;
+        proxy_set_header Remote-User $user;";
+    let without_question = format!("location / {{ {headers} proxy_pass http://app; }}");
+    assert_eq!(active(AUTHELIA, &without_question), 0);
+
+    // NGINX also protects "/admin.php" here, but nothing below "/health" is open.
+    let without_slash = protected.replace("/admin/", "/admin");
+    assert_eq!(active(AUTHELIA, &without_slash), 0);
+    let exact = format!("{location} location = /health {{ proxy_pass http://app; }}");
+    assert_eq!(active(AUTHELIA, &exact), 0);
+    let both = format!("{location} location /admin {{ {ASK} proxy_pass http://other; }}");
+    assert_eq!(active(AUTHELIA, &both), 1);
+
+    // Files that are open in NGINX and protected here, or the other way round.
+    let pattern = format!("{location} location ~ \\.css$ {{ proxy_pass http://app; }}");
+    assert_eq!(active(AUTHELIA, &pattern), 0);
+    let pattern = format!("{open} location ~ ^/admin {{ {ASK} proxy_pass http://app; }}");
+    assert_eq!(active(AUTHELIA, &pattern), 0);
+}

@@ -6,6 +6,7 @@ import {
   getCertificates,
   getConfiguration,
   getListeners,
+  getLogins,
   getSites,
   getUpstreams,
   type Problem,
@@ -19,13 +20,14 @@ import { texts } from "../texts.ts";
 import { messageOf, useLoad } from "../useLoad.ts";
 
 async function load(): Promise<Parts> {
-  const [sites, listeners, certificates, upstreams] = await Promise.all([
+  const [sites, listeners, certificates, upstreams, logins] = await Promise.all([
     getSites(),
     getListeners(),
     getCertificates(),
     getUpstreams(),
+    getLogins(),
   ]);
-  return { sites, listeners, certificates, upstreams };
+  return { sites, listeners, certificates, upstreams, logins };
 }
 
 /** Changes the site with this name, or creates one without a name. */

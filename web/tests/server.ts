@@ -50,6 +50,15 @@ name = "old"
 chain = "${storage}/old.pem"
 key = "${storage}/old.key"
 
+[[upstream]]
+name = "authelia"
+servers = ["http://localhost:1"]
+
+[[login]]
+name = "authelia"
+upstream = "authelia"
+path = "/api/authz/auth-request"
+
 [[site]]
 name = "secure"
 hosts = ["secure.example"]
@@ -58,6 +67,7 @@ certificate = "old"
 
 [[site.route]]
 path = "/"
+login = "authelia"
 redirect = "https://example.com/"
 
 [[site]]

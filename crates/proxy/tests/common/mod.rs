@@ -73,6 +73,7 @@ impl Backend {
 }
 
 async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
+    let is_cacheable = request.uri().path().ends_with("/cacheable");
     match request.uri().path() {
         "/silent" => std::future::pending().await,
         "/slow" => tokio::time::sleep(Duration::from_millis(500)).await,
@@ -91,9 +92,12 @@ async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Inf
     let response = Response::builder()
         .header("connection", "x-internal")
         .header("x-internal", "secret")
-        .header("server", "backend")
-        .body(Full::from(text));
-    Ok(response.unwrap())
+        .header("server", "backend");
+    let response = match is_cacheable {
+        true => response.header("cache-control", "max-age=60"),
+        false => response,
+    };
+    Ok(response.body(Full::from(text)).unwrap())
 }
 
 /// A running 3lisx.

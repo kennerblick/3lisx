@@ -34,6 +34,15 @@ jobs:
       - run: cargo build --locked --release
       - run: sudo CI=true packaging/test/service.sh
       - run: sudo CI=true packaging/test/migrate.sh
+      - name: Install Authelia, the login server
+        env:
+          URL: https://github.com/authelia/authelia/releases/download/v4.39.28/authelia-v4.39.28-linux-amd64.tar.gz
+          SHA256: e8ad9ff965cbf3b93138945e13cb4b7874c999c254772b2bb77952863177699c
+        run: |
+          curl --silent --show-error --fail --location --retry 3 --output authelia.tar.gz "$URL"
+          echo "$SHA256  authelia.tar.gz" | sha256sum --check
+          tar --extract --gzip --file authelia.tar.gz authelia
+      - run: packaging/test/login.sh target/release/3lisx authelia
 
   upgrade:
     name: Upgrade and restore

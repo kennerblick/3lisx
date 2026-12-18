@@ -24,9 +24,15 @@ const HOP_BY_HOP: [HeaderName; 10] = [
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+pub const X_FORWARDED_METHOD: HeaderName = HeaderName::from_static("x-forwarded-method");
+pub const X_FORWARDED_URI: HeaderName = HeaderName::from_static("x-forwarded-uri");
+pub const X_ORIGINAL_METHOD: HeaderName = HeaderName::from_static("x-original-method");
+pub const X_ORIGINAL_URI: HeaderName = HeaderName::from_static("x-original-uri");
+pub const X_ORIGINAL_URL: HeaderName = HeaderName::from_static("x-original-url");
 
-/// Headers in which a client could lie about itself.
-const CLIENT_IDENTITY: [HeaderName; 7] = [
+/// Headers in which a client could lie about itself or about what it asks for. Some
+/// backends believe the latter more than the path, which would lead around a login.
+const FORGEABLE: [HeaderName; 13] = [
     FORWARDED,
     X_FORWARDED_FOR,
     X_FORWARDED_HOST,
@@ -34,6 +40,12 @@ const CLIENT_IDENTITY: [HeaderName; 7] = [
     HeaderName::from_static("x-forwarded-port"),
     HeaderName::from_static("x-forwarded-prefix"),
     HeaderName::from_static("x-real-ip"),
+    X_FORWARDED_METHOD,
+    X_FORWARDED_URI,
+    X_ORIGINAL_METHOD,
+    X_ORIGINAL_URI,
+    X_ORIGINAL_URL,
+    HeaderName::from_static("x-rewrite-url"),
 ];
 
 pub fn remove_hop_by_hop(headers: &mut HeaderMap) {
@@ -59,7 +71,7 @@ pub fn prepare_for_backend(
     remove_hop_by_hop(headers);
     headers.remove(CONTENT_LENGTH);
     headers.remove(EXPECT);
-    remove_client_identity(headers);
+    remove_forged(headers, &FORGEABLE);
     join_cookies(headers);
 
     headers.insert(HOST, host.clone());
@@ -71,12 +83,13 @@ pub fn prepare_for_backend(
 }
 
 /// Many backends treat `_` and `-` alike, so both spellings are removed.
-fn remove_client_identity(headers: &mut HeaderMap) {
+pub fn remove_forged(headers: &mut HeaderMap, names: &[HeaderName]) {
+    let plain = |name: &HeaderName| name.as_str().replace('_', "-");
     let forged: Vec<HeaderName> = headers
         .keys()
         .filter(|name| {
-            let name = name.as_str().replace('_', "-");
-            CLIENT_IDENTITY.iter().any(|known| known.as_str() == name)
+            let name = plain(name);
+            names.iter().any(|known| plain(known) == name)
         })
         .cloned()
         .collect();
@@ -191,6 +204,9 @@ mod tests {
             ("x_forwarded_for", "10.0.0.1"),
             ("x-real-ip", "10.0.0.1"),
             ("forwarded", "for=10.0.0.1"),
+            ("x-original-url", "/admin"),
+            ("X_Rewrite_URL", "/admin"),
+            ("x-forwarded-uri", "/public"),
             ("connection", "x-forwarded-for, host"),
         ]);
         assert_eq!(headers.len(), 4, "{headers:?}");

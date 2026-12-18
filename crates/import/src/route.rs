@@ -11,12 +11,23 @@ pub enum Action {
     Upstream(String),
     Root(String),
     Redirect(String),
+    /// Only for those whom the login with this name lets pass.
+    Protected(Box<Self>, String),
 }
 
 impl Action {
+    pub fn protected_by(self, login: Option<String>) -> Self {
+        match login {
+            Some(login) => Self::Protected(Box::new(self), login),
+            None => self,
+        }
+    }
+
     pub fn route(&self, path: String) -> Route {
         let mut route = Route {
             path,
+            login: None,
+            public: false,
             upstream: None,
             root: None,
             redirect: None,
@@ -25,6 +36,10 @@ impl Action {
             Self::Upstream(name) => route.upstream = Some(name.clone()),
             Self::Root(directory) => route.root = Some(directory.clone()),
             Self::Redirect(target) => route.redirect = Some(target.clone()),
+            Self::Protected(action, login) => {
+                route = action.route(route.path);
+                route.login = Some(login.clone());
+            }
         }
         route
     }

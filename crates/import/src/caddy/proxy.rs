@@ -147,7 +147,7 @@ pub fn header_for_backend(line: &Directive) -> Result<Option<&'static str>, &'st
 }
 
 /// With a scheme and a port, as 3lisx needs it.
-fn address(text: &str, needs_https: bool) -> Result<String, String> {
+pub fn address(text: &str, needs_https: bool) -> Result<String, String> {
     if text.contains(['{', '}']) {
         return Err("placeholders are not possible".into());
     }

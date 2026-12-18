@@ -14,6 +14,8 @@ pub struct Limits {
     pub backend_response: Duration,
     /// Longest wait for the answer to a check.
     pub backend_check: Duration,
+    /// How many requests may ask the same login server at once, others wait.
+    pub login_questions: usize,
     /// How long a server is skipped after a failed connection.
     pub backend_pause: Duration,
     /// Longest time without any progress on a connection.
@@ -35,6 +37,7 @@ impl Default for Limits {
             backend_connect: Duration::from_secs(5),
             backend_response: Duration::from_secs(60),
             backend_check: Duration::from_secs(5),
+            login_questions: 128,
             backend_pause: Duration::from_secs(10),
             idle: Duration::from_secs(75),
             websocket_idle: Duration::from_secs(600),

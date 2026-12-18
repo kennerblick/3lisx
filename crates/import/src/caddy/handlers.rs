@@ -4,7 +4,7 @@
 use std::slice::from_ref;
 
 use super::{
-    Context, Place, files, headers, known,
+    Context, Place, files, headers, known, login,
     matcher::{self, Part},
     order, proxy, redirect,
 };
@@ -12,6 +12,7 @@ use crate::{
     Level::{Differs, LeftOut},
     arrange::{Answer, Candidates, Settings, arrange},
     directive::Directive,
+    output::NO_LOGIN_PAGE,
     route::{ALWAYS_TEMPORARY, Action},
     units::bytes,
 };
@@ -36,6 +37,8 @@ pub struct Scope<'a> {
     has_fallback: bool,
     /// What `handle_path` removes from the path.
     pub stripped: Option<String>,
+    /// The login for all requests that get this far.
+    login: Option<String>,
     /// Matchers with a name.
     definitions: Vec<&'a Directive>,
 }
@@ -46,6 +49,8 @@ struct Walk<'c, 'a> {
     candidates: Candidates<'a>,
     depth: usize,
     steps: usize,
+    /// What somebody has to add before the site can become active.
+    missing: Vec<String>,
 }
 
 /// What 3lisx does for a host of a site.
@@ -56,6 +61,7 @@ pub fn convert<'a>(context: &mut Context<'a>, place: &Place<'a>) -> Answer {
         candidates: Candidates::default(),
         depth: 0,
         steps: 0,
+        missing: Vec::new(),
     };
     let scope = Scope {
         part: Part::everything(),
@@ -64,14 +70,17 @@ pub fn convert<'a>(context: &mut Context<'a>, place: &Place<'a>) -> Answer {
         own_roots: 0,
         has_fallback: false,
         stripped: None,
+        login: None,
         definitions: Vec::new(),
     };
     let lines = place.site.children().iter();
     // Both are looked at elsewhere, because they do not answer requests.
     let lines = lines.filter(|line| !["bind", "tls"].contains(&line.name.as_str()));
     walk.block(lines.collect(), scope, true);
-    let candidates = walk.candidates;
-    arrange(&mut context.notes, &place.host, &candidates.0)
+    let (candidates, missing) = (walk.candidates, walk.missing);
+    let mut answer = arrange(&mut context.notes, &place.host, &candidates.0);
+    answer.doubts.extend(missing);
+    answer
 }
 
 impl<'a> Walk<'_, 'a> {
@@ -137,6 +146,9 @@ impl<'a> Walk<'_, 'a> {
             "try_files" => {
                 let message = "only files with the requested name can be delivered";
                 self.refuse(line, &parts, message);
+            }
+            "forward_auth" if parts[..] == [scope.part.clone()] => {
+                self.log_in(line, arguments, &parts, scope);
             }
             "basic_auth" | "basicauth" | "forward_auth" => {
                 let message = "3lisx cannot keep visitors out, so what this protects is left out";
@@ -211,6 +223,30 @@ impl<'a> Walk<'_, 'a> {
             .add(notes, line, &part.path, part.is_partial, result);
     }
 
+    fn log_in(
+        &mut self,
+        line: &'a Directive,
+        arguments: &[String],
+        parts: &[Part],
+        scope: &mut Scope<'a>,
+    ) {
+        if scope.stripped.is_some() || scope.login.is_some() {
+            return self.refuse(
+                line,
+                parts,
+                "only one login for the original path is possible",
+            );
+        }
+        match login::convert(self.context, self.place, line, arguments) {
+            Ok(name) => {
+                scope.login = Some(name);
+                let missing = self.context.notes.doubt(line, NO_LOGIN_PAGE);
+                self.missing.push(missing);
+            }
+            Err(message) => self.refuse(line, parts, &message),
+        }
+    }
+
     fn limit_body(&mut self, line: &Directive, scope: &mut Scope) -> Result<(), &'static str> {
         for inner in line.children() {
             if inner.name != "max_size" {
@@ -240,7 +276,8 @@ impl<'a> Walk<'_, 'a> {
             }
             Ok(target) => {
                 self.context.notes.add(Differs, line, ALWAYS_TEMPORARY);
-                self.answer(line, parts, &Action::Redirect(target), &scope.settings);
+                let action = Action::Redirect(target).protected_by(scope.login.clone());
+                self.answer(line, parts, &action, &scope.settings);
             }
             Err(message) => self.refuse(line, parts, message),
         }
@@ -262,7 +299,10 @@ impl<'a> Walk<'_, 'a> {
         } = &mut *self.context;
         let first_note = notes.count();
         match proxy::convert(notes, upstreams, line, arguments, &mut settings) {
-            Ok(name) => self.answer(line, parts, &Action::Upstream(name), &settings),
+            Ok(name) => {
+                let action = Action::Upstream(name).protected_by(scope.login.clone());
+                self.answer(line, parts, &action, &settings);
+            }
             Err((inner, message)) => {
                 notes.only_left_out_since(first_note);
                 self.refuse(inner, parts, &message);
@@ -289,6 +329,7 @@ impl<'a> Walk<'_, 'a> {
                 match files::directory(root, scope.stripped.as_deref()) {
                     Ok(directory) => {
                         let action = Action::Root(directory);
+                        let action = action.protected_by(scope.login.clone());
                         self.answer(line, &[part], &action, &scope.settings);
                     }
                     Err(message) => self.refuse(root, &[part], message),

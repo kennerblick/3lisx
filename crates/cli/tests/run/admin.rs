@@ -407,6 +407,51 @@ fn several_parts_are_changed_at_once() {
 }
 
 #[test]
+fn routes_that_lose_their_login_are_reported() {
+    let management = Management::start("admin-login");
+    let access = &management.access("operator");
+    let (base, text) = management.active(access);
+    const ROUTE: &str = "redirect = \"https://example.com{uri}\"";
+    assert!(text.contains(ROUTE));
+    let (before, last_site) = text.rsplit_once("[[site]]").unwrap();
+    let last_site = last_site.replace(ROUTE, &format!("login = \"auth\"\n{ROUTE}"));
+    let protected = format!(
+        "{before}[[site]]\nname = \"back\"{last_site}\n\
+         [[login]]\nname = \"auth\"\nupstream = \"back\"\npath = \"/authz\"\n"
+    );
+    let answer = management.ask("PUT", "/config", &[access, &base], &protected);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let logins = management.ask("GET", "/logins", &[access], "").body;
+    let logins: Value = serde_json::from_str(&logins).unwrap();
+    assert_eq!(logins[0]["name"], "auth");
+
+    let warnings = |path: &str, body: &str| -> Vec<Value> {
+        let answer = management.ask("POST", path, &[access], body).body;
+        let mut answer: Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(answer["valid"], true, "{answer}");
+        let problems = answer["problems"].as_array_mut().unwrap();
+        problems.retain(|problem| problem["message"].to_string().contains("login"));
+        problems.clone()
+    };
+    let part = serde_json::json!({ "site": { "back": {
+        "hosts": ["localhost"],
+        "listeners": ["back"],
+        "certificate": "localhost",
+        "route": [{ "path": "/", "upstream": "back" }],
+    } } });
+    let open = protected.replace("login = \"auth\"\n", "");
+    for found in [
+        warnings("/config/edit", &part.to_string()),
+        warnings("/config/check", &open),
+    ] {
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0]["severity"], "warning");
+        assert_eq!(found[0]["at"], "site[1].route[0]");
+    }
+    assert!(warnings("/config/check", &protected).is_empty());
+}
+
+#[test]
 fn edits_that_are_not_active_are_not_overwritten() {
     let management = Management::start("admin-edits");
     let access = &management.access("operator");

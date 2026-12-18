@@ -1,12 +1,13 @@
 //! `parser` splits a file into settings, `include` puts all files together. `server`
 //! translates a site with the help of `listen`, `location`, `redirect` and `upstream`, and
-//! `routes` decides what can stay. `scope` contains what inner blocks inherit, `known` the
+//! `routes` decides what can stay. `login` translates `auth_request`. `scope` contains what inner blocks inherit, `known` the
 //! settings that 3lisx can do without.
 
 mod include;
 mod known;
 mod listen;
 mod location;
+mod login;
 mod parser;
 mod redirect;
 mod routes;
@@ -21,7 +22,7 @@ use std::{
     path::{self, Path},
 };
 
-use elisx_config::Certificate;
+use elisx_config::{Certificate, Login};
 use listen::Listeners;
 use scope::{Place, Scope};
 use upstream::Upstreams;
@@ -58,6 +59,9 @@ struct Context {
     listeners: Listeners,
     upstreams: Upstreams,
     certificates: Vec<Certificate>,
+    logins: Vec<Login>,
+    /// The one that is being translated.
+    server: Option<Directive>,
     /// Requests per second that `limit_req_zone` allows, by name.
     rates: HashMap<String, u32>,
     /// Listeners with the hosts that they already serve.
@@ -97,6 +101,7 @@ fn convert(directives: &[Directive], source: &str, directory: String) -> Result<
         listeners: context.listeners.into_parts(),
         certificates: context.certificates,
         upstreams: context.upstreams.into_parts(&mut notes),
+        logins: context.logins,
         sites,
         hosts: context.hosts,
         authority: None,

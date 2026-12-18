@@ -1,7 +1,7 @@
 use elisx_config::check_path;
 
 use super::{
-    Context,
+    Context, login,
     redirect::{Origin, Reply},
     scope::{Place, Scope, is_fixed_path},
 };
@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Settings that belong to this module, all others to `scope`.
-const OWN: [&str; 12] = [
+pub const OWN: [&str; 12] = [
     "alias",
     "fastcgi_pass",
     "grpc_pass",
@@ -69,6 +69,8 @@ pub struct Location<'a> {
     /// `None` if 3lisx cannot do what the location does.
     pub action: Option<Action>,
     pub scope: Scope,
+    /// What somebody has to add before its site can become active.
+    pub missing: Option<String>,
 }
 
 /// Translates a location and those inside it.
@@ -92,6 +94,15 @@ pub fn convert<'a>(
     if let Some(Err(message)) = matcher.path().map(check_path) {
         scope.doubt(context, setting, &message);
     }
+    let mut missing = None;
+    match login::translate(context, &scope.login) {
+        Ok(Some(login)) => {
+            action = action.map(|action| action.protected_by(Some(login.name)));
+            missing = login.missing;
+        }
+        Ok(None) => {}
+        Err((setting, message)) => scope.doubt(context, &setting, &message),
+    }
     if scope.is_protected() || !scope.doubts.is_empty() {
         action = None;
         context.notes.only_left_out_since(first_note);
@@ -104,6 +115,7 @@ pub fn convert<'a>(
         matcher,
         action,
         scope,
+        missing,
     });
 }
 

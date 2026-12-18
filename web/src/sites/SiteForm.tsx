@@ -40,6 +40,7 @@ export function SiteForm(properties: Properties) {
     "hosts",
     "listeners",
     "certificate",
+    "login",
     "limit",
     "max_body_mib",
     ...Object.keys(draft.headers).map(headerPlace),
@@ -107,6 +108,18 @@ export function SiteForm(properties: Properties) {
           problems={messages("certificate")}
         />
       )}
+      {parts.logins.length > 0 && (
+        <Choice
+          label={texts.siteLogin}
+          value={draft.login}
+          onValue={(login) => set({ login })}
+          options={[
+            ["", texts.openToEverybody],
+            ...parts.logins.map(({ name }): [string, string] => [name, name]),
+          ]}
+          problems={messages("login")}
+        />
+      )}
       <LimitFields
         limit={draft.limit}
         problems={messages("limit")}
@@ -155,6 +168,8 @@ export function SiteForm(properties: Properties) {
         <RouteFields
           key={route.id}
           route={route}
+          siteLogin={draft.login}
+          logins={parts.logins}
           upstreams={parts.upstreams}
           pathProblems={messages(`${routePlace(index)}.path`)}
           valueProblems={at(routePlace(index))

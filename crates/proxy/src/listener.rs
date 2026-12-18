@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use elisx_config::{Config, HostMap, Protocol, TlsProfile};
 use elisx_tls::{covers, load_certificate, server_config, validity};
+use hyper::header::HeaderName;
 use tokio_rustls::TlsAcceptor;
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     files::Files,
     headers::HeaderRules,
     limits::Limits,
+    login::Login,
     metrics::{CertificateInUse, Configured, Metrics},
     routing::{Action, Route, Routes, Site},
     throttle::Throttle,
@@ -40,6 +42,7 @@ impl Listener {
 }
 
 type Upstreams = HashMap<String, Arc<Upstream>>;
+type Logins = HashMap<String, Arc<Login>>;
 
 /// The listeners of a checked configuration, in its order, and what to look at for
 /// the metrics.
@@ -56,10 +59,21 @@ pub fn build(
         .iter()
         .map(|u| Ok((u.name.clone(), Upstream::new(u, clients.clone(), limits)?)))
         .collect::<Result<Upstreams, String>>()?;
+    let logins = config
+        .logins
+        .iter()
+        .map(|login| {
+            Ok((
+                login.name.clone(),
+                Arc::new(new_login(login, &upstreams, limits)?),
+            ))
+        })
+        .collect::<Result<Logins, String>>()?;
+    let identity: Arc<[HeaderName]> = logins.values().flat_map(|l| l.headers()).cloned().collect();
     let sites = config
         .sites
         .iter()
-        .map(|s| site(s, &upstreams, cache).map(Arc::new))
+        .map(|s| site(s, &upstreams, &logins, &identity, cache).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -115,23 +129,41 @@ fn sites_of<'a>(
 fn site(
     site: &elisx_config::Site,
     upstreams: &Upstreams,
+    logins: &Logins,
+    identity: &Arc<[HeaderName]>,
     cache: &Arc<Cache>,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let routes = site.routes.iter().map(|route| {
         let action = action(route, upstreams)
             .map_err(|e| in_site(format!("route {:?}: {e}", route.path)))?;
-        Ok(Route::new(&route.path, action))
+        let login = site.login_of(route).map(|name| {
+            let login = logins.get(name).cloned();
+            login.ok_or_else(|| in_site(format!("unknown login {name:?}")))
+        });
+        Ok(Route::new(&route.path, login.transpose()?, action))
     });
     Ok(Site {
         name: site.hosts.first().cloned().unwrap_or_default(),
         throttle: site.limit.as_ref().map(Throttle::new),
+        identity: identity.clone(),
         max_body: site.max_body_bytes(),
         compress_backend: site.compress_backend,
         cache: site.cache.then(|| cache.clone()),
         headers: HeaderRules::new(&site.headers).map_err(in_site)?,
         routes: Routes::new(routes.collect::<Result<_, String>>()?),
     })
+}
+
+fn new_login(
+    login: &elisx_config::Login,
+    upstreams: &Upstreams,
+    limits: &Limits,
+) -> Result<Login, String> {
+    let upstream = find_upstream(&login.upstream, upstreams);
+    upstream
+        .and_then(|upstream| Login::new(login, upstream, limits.login_questions))
+        .map_err(|e| format!("login {:?}: {e}", login.name))
 }
 
 fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {
@@ -142,10 +174,12 @@ fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, 
         return Ok(Action::Redirect(target.clone()));
     }
     let name = route.upstream.as_deref().unwrap_or_default();
-    let upstream = upstreams
-        .get(name)
-        .ok_or_else(|| format!("unknown upstream {name:?}"))?;
-    Ok(Action::Forward(upstream.clone()))
+    Ok(Action::Forward(find_upstream(name, upstreams)?))
+}
+
+fn find_upstream(name: &str, upstreams: &Upstreams) -> Result<Arc<Upstream>, String> {
+    let upstream = upstreams.get(name).cloned();
+    upstream.ok_or_else(|| format!("unknown upstream {name:?}"))
 }
 
 fn tls_acceptor(config: &Config, listener: &elisx_config::Listener) -> Result<TlsAcceptor, String> {

@@ -149,7 +149,10 @@ jq --join-output .configuration edited.json > config.toml
 and activate it as described [above](#change-the-configuration), with the `ETag` of this
 answer as `BASE`.
 
-`GET /listeners`, `/certificates` and `/upstreams` show which parts exist.
+`GET /listeners`, `/certificates`, `/upstreams` and `/logins` show which parts exist.
+
+Read the `problems` even if `valid` is true. Among them are warnings about routes that would
+lose their [login](ARCHITECTURE.md#login).
 
 ## Return to an earlier version
 

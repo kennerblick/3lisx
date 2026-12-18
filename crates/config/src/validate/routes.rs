@@ -38,6 +38,10 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
                 format!("unknown upstream {name:?}"),
             );
         }
+        if route.upstream.is_some() && route.path.contains(';') {
+            let message = "requests with ';' in the path are not forwarded (ADR-0036)";
+            report.error(format!("{at}.path"), message);
+        }
         if let Some(root) = &route.root {
             check_absolute(report, format!("{at}.root"), root);
             if root.trim_matches('/').is_empty() && !root.is_empty() {

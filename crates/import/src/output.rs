@@ -5,10 +5,14 @@ use std::{
     slice::from_ref,
 };
 
-use elisx_config::{Certificate, Check, Listener, Protocol, SCHEMA_VERSION, Site, Upstream};
+use elisx_config::{Certificate, Check, Listener, Login, Protocol, SCHEMA_VERSION, Site, Upstream};
 use serde::Serialize;
 
 use crate::{Import, note::Notes};
+
+pub const NO_LOGIN_PAGE: &str = "only the login server knows its login page. Write its address \
+                                 in \"redirect\" of the [[login]], for Authelia \
+                                 \"https://auth.example.com/?rd={url}\"";
 
 pub struct ImportedSite {
     pub site: Site,
@@ -21,6 +25,7 @@ pub struct Parts {
     pub listeners: Vec<Listener>,
     pub certificates: Vec<Certificate>,
     pub upstreams: Vec<Upstream>,
+    pub logins: Vec<Login>,
     pub sites: Vec<ImportedSite>,
     /// Names of listeners with the hosts that the other server knows there.
     pub hosts: BTreeSet<(String, String)>,
@@ -33,6 +38,7 @@ struct Used<'a> {
     listeners: BTreeSet<&'a str>,
     certificates: BTreeSet<&'a str>,
     upstreams: BTreeSet<&'a str>,
+    logins: BTreeSet<&'a str>,
 }
 
 impl Parts {
@@ -101,6 +107,12 @@ impl Parts {
                 push(&mut text, "upstream", upstream, active)?;
             }
         }
+        for login in &self.logins {
+            if all.logins.contains(&*login.name) {
+                let active = active.logins.contains(&*login.name);
+                push(&mut text, "login", login, active)?;
+            }
+        }
         for ImportedSite { site, doubts } in &self.sites {
             if !doubts.is_empty() {
                 text += "\n# This site is not active, because 3lisx would treat its visitors \
@@ -119,7 +131,10 @@ impl Parts {
             let chosen = self.sites.iter().filter(|site| choose(site));
             chosen.map(|imported| &imported.site)
         };
-        let routes = sites().flat_map(|site| &site.routes);
+        let routes = || sites().flat_map(|site| &site.routes);
+        let logins: BTreeSet<&str> = routes().filter_map(|r| r.login.as_deref()).collect();
+        let used_logins = self.logins.iter().filter(|l| logins.contains(&*l.name));
+        let login_servers = used_logins.map(|login| login.upstream.as_str());
         Used {
             listeners: sites()
                 .flat_map(|site| site.listeners.iter().map(String::as_str))
@@ -127,9 +142,11 @@ impl Parts {
             certificates: sites()
                 .filter_map(|site| site.certificate.as_deref())
                 .collect(),
-            upstreams: routes
+            upstreams: routes()
                 .filter_map(|route| route.upstream.as_deref())
+                .chain(login_servers)
                 .collect(),
+            logins,
         }
     }
 }
@@ -194,6 +211,23 @@ pub fn upstream_for(
         check,
     });
     name
+}
+
+/// The name of a login like this one. It is added if it does not exist yet.
+pub fn login_for(known: &mut Vec<Login>, mut login: Login) -> String {
+    login.headers.sort_by_key(|name| name.to_ascii_lowercase());
+    login
+        .headers
+        .dedup_by(|one, other| one.eq_ignore_ascii_case(other));
+    for known in known.iter() {
+        login.name.clone_from(&known.name);
+        if login == *known {
+            return login.name;
+        }
+    }
+    login.name = new_name(&login.upstream, known.iter().map(|l| l.name.as_str()));
+    known.push(login.clone());
+    login.name
 }
 
 /// One listener for each address, unless another one has the same port on all addresses.

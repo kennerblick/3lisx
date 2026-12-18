@@ -1,9 +1,14 @@
 use std::sync::Arc;
 
-use hyper::{Request, header::HOST, http::uri::Authority};
+use hyper::{
+    Request,
+    header::{HOST, HeaderName},
+    http::uri::Authority,
+};
 
 use crate::{
-    backend::Upstream, cache::Cache, files::Files, headers::HeaderRules, throttle::Throttle,
+    backend::Upstream, cache::Cache, files::Files, headers::HeaderRules, login::Login,
+    throttle::Throttle,
 };
 
 pub enum Action {
@@ -14,13 +19,16 @@ pub enum Action {
 
 pub struct Route {
     prefix: Vec<u8>,
+    /// Without it, the route is open to everybody.
+    pub login: Option<Arc<Login>>,
     pub action: Action,
 }
 
 impl Route {
-    pub fn new(path: &str, action: Action) -> Self {
+    pub fn new(path: &str, login: Option<Arc<Login>>, action: Action) -> Self {
         Self {
             prefix: path.trim_end_matches('/').into(),
+            login,
             action,
         }
     }
@@ -35,6 +43,9 @@ pub struct Site {
     /// The first host.
     pub name: String,
     pub throttle: Option<Throttle>,
+    /// The headers of all logins. A backend may be reachable through several sites, so no
+    /// site accepts them from clients.
+    pub identity: Arc<[HeaderName]>,
     pub max_body: u64,
     pub compress_backend: bool,
     /// Shared by all sites that use it.
@@ -117,6 +128,19 @@ impl RoutePath {
         Some(Self(path))
     }
 
+    /// Whether every backend reads the same path as 3lisx. Some take an encoded slash, a
+    /// backslash or a semicolon for a separator, or decode twice. Such a request could belong
+    /// to a route with a login, although it was found to belong to an open one.
+    pub fn is_unambiguous(&self) -> bool {
+        let is_encoded =
+            |part: &[u8]| part[0] == b'%' && part[1..].iter().all(u8::is_ascii_hexdigit);
+        !self
+            .0
+            .iter()
+            .any(|b| matches!(*b, b'\\' | b';' | ENCODED_SLASH))
+            && !self.0.windows(3).any(is_encoded)
+    }
+
     /// `None` if it contains encoded slashes or is not UTF-8.
     pub fn as_text(&self) -> Option<&str> {
         let text = std::str::from_utf8(&self.0).ok()?;
@@ -164,7 +188,7 @@ mod tests {
 
     fn matched(path: &str) -> Option<String> {
         let routes = ["/", "/app", "/app/admin"]
-            .map(|prefix| Route::new(prefix, Action::Redirect(prefix.into())));
+            .map(|prefix| Route::new(prefix, None, Action::Redirect(prefix.into())));
         match &Routes::new(routes.into())
             .find(&RoutePath::parse(path)?)?
             .action
@@ -219,6 +243,38 @@ mod tests {
             assert_eq!(RoutePath::parse(path), None, "{path}");
         }
         assert!(RoutePath::parse("/a/...").is_some());
+    }
+
+    #[test]
+    fn backends_could_read_these_paths_differently() {
+        for path in [
+            "/a%2fb",
+            "/a%2Fb",
+            "/a\\b",
+            "/a%5cb",
+            "/a%5Cb",
+            "/a;/b",
+            "/a%3bb",
+            "/a%252fb",
+            "/a%255cb",
+            "/a%253bb",
+            "/a%25252fb",
+            "/%2561",
+            "/a/%252e%252e/b",
+        ] {
+            assert!(!RoutePath::parse(path).unwrap().is_unambiguous(), "{path}");
+        }
+        for path in [
+            "/",
+            "/a//b",
+            "/%61%20b",
+            "/100%25",
+            "/%25x",
+            "/a:b,c=d@e",
+            "/%c3%a4",
+        ] {
+            assert!(RoutePath::parse(path).unwrap().is_unambiguous(), "{path}");
+        }
     }
 
     #[test]

@@ -306,3 +306,94 @@ fn host_names() {
         assert!(check_host(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn logins() {
+    const LOGIN: &str = r#"
+[[login]]
+name = "auth"
+upstream = "app"
+path = "/api/authz/auth-request?a=b"
+timeout_seconds = 10
+headers = ["Remote-User", "Remote-Groups"]
+redirect = "https://auth.example.com/?rd={url}"
+"#;
+    const ROUTE: &str = "[[site.route]]\n";
+    let in_site = VALID.replacen(
+        "certificate = \"example\"",
+        "certificate = \"example\"\nlogin = \"auth\"\ncache = true",
+        1,
+    ) + LOGIN;
+    let other_name = in_site.replace("\"Remote-User\"", "\"X-Forwarded-User\"");
+    assert_eq!(check(&other_name), []);
+    let with_exception = in_site.replacen(ROUTE, "[[site.route]]\npublic = true\n", 1);
+    let in_route =
+        format!("{VALID}{LOGIN}").replacen(ROUTE, "[[site.route]]\nlogin = \"auth\"\n", 1);
+    for text in [&in_site, &with_exception, &in_route] {
+        assert_eq!(check(text), []);
+        let unencrypted = check(&text.replace("protocol = \"https\"", "protocol = \"http\""));
+        let is_found = |p: &Problem| p.message.contains("https listeners only");
+        assert!(unencrypted.iter().any(is_found), "{unencrypted:#?}");
+    }
+
+    let only_problem = |text: &str, from: &str, to: &str, message: &str| {
+        assert!(text.contains(from), "{from}");
+        let found = check(&text.replacen(from, to, 1));
+        let is_found = |p: &Problem| p.message.contains(message);
+        assert!(
+            found.len() == 1 && found.iter().all(is_found),
+            "{to}: {found:#?}"
+        );
+    };
+    for (from, to, message) in [
+        ("login = \"auth\"", "login = \"other\"", "unknown login"),
+        ("login = \"auth\"", "", "only possible if"),
+        (
+            "public = true",
+            "public = true\nlogin = \"auth\"",
+            "contradicts",
+        ),
+        (
+            "\"app\"\npath = \"/api",
+            "\"none\"\npath = \"/api",
+            "unknown upstream",
+        ),
+        ("\"/api/authz", "\"api/authz", "invalid path"),
+        (
+            "seconds = 10\nheaders",
+            "seconds = 0\nheaders",
+            "between 1 and 30",
+        ),
+        (
+            "seconds = 10\nheaders",
+            "seconds = 31\nheaders",
+            "between 1 and 30",
+        ),
+        ("\"Remote-User\"", "\"Remote User\"", "invalid header name"),
+        ("\"Remote-User\"", "\"X_Forwarded_For\"", "set by 3lisx"),
+        ("\"Remote-User\"", "\"Host\"", "set by 3lisx"),
+        ("\"Remote-User\"", "\"X-Original-URL\"", "set by 3lisx"),
+        ("\"Remote-User\"", "\"remote_groups\"", "duplicate header"),
+        ("\"https://auth", "\"http://auth", "https URL"),
+        ("\"https://auth.example.com/", "\"/login", "https URL"),
+        ("{url}", "{uri}", "https URL"),
+        ("{url}", "\\r\\nX: y", "https URL"),
+    ] {
+        only_problem(&with_exception, from, to, message);
+    }
+    only_problem(
+        &in_route,
+        "login = \"auth\"",
+        "login = \"other\"",
+        "unknown login",
+    );
+}
+
+#[test]
+fn forwarded_paths_contain_no_semicolon() {
+    let found = check(&VALID.replacen("path = \"/\"", "path = \"/a;b\"", 1));
+    assert!(
+        found.len() == 1 && found[0].message.contains("not forwarded"),
+        "{found:#?}"
+    );
+}

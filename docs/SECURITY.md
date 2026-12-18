@@ -37,6 +37,9 @@ access and the backends.
 | | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
 | | Forged `X-Forwarded-*` headers | Always removed and set anew; there are no trusted proxies |
+| | Getting around a [login](ARCHITECTURE.md#login) | Only a clear yes of the login server lets a request pass; paths that a backend could read differently are refused; names of users from clients are removed on every site, in every spelling; headers that name another path are removed ([ADR-0036](DECISIONS.md#adr-0036-login)) |
+| Compromised login server | Sending visitors to another page, setting cookies | Only its status and the configured headers count, the page comes from the configuration |
+| Operator | Opening a protected route by mistake | API and GUI warn before the change |
 | | Cache poisoning, answers for one visitor reaching another | Off by default; only answers the backend marks for everybody, never with `Authorization`, `Cookie` or `Set-Cookie`; scheme, host, path, query and `Accept-Encoding` in the key ([ADR-0032](DECISIONS.md#adr-0032-cache)) |
 | On the network path | Downgrade or recording for later decryption | TLS 1.3 and hybrid key exchange by default |
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |

@@ -48,8 +48,17 @@ export interface Upstream {
   servers: string[];
 }
 
+/** A server that decides for every request whether it may pass. */
+export interface Login {
+  name: string;
+}
+
 export interface Route {
   path: string;
+  /** Protects this route. */
+  login?: string;
+  /** Open to everybody, although the site has a login. */
+  public?: boolean;
   upstream?: string;
   root?: string;
   redirect?: string;
@@ -60,6 +69,8 @@ export interface Site {
   hosts: string[];
   listeners: string[];
   certificate?: string;
+  /** Protects all routes that have none of their own and are not public. */
+  login?: string;
   limit?: RequestLimit;
   max_body_mib?: number;
   compress_backend?: boolean;
@@ -256,6 +267,10 @@ export async function getCertificates(): Promise<CertificateState[]> {
 
 export async function getUpstreams(): Promise<Upstream[]> {
   return (await request("GET", "/upstreams")).json();
+}
+
+export async function getLogins(): Promise<Login[]> {
+  return (await request("GET", "/logins")).json();
 }
 
 /** Only calculates the new configuration. */

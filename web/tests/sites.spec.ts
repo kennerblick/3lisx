@@ -141,3 +141,23 @@ test("a change by somebody else is not overwritten", async ({ page, context, ser
   await expect(page.getByRole("link", { name: "Change: theirs" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Change: mine" })).toBeVisible();
 });
+
+test("a login is shown, and its removal is pointed out", async ({ page, server }) => {
+  await logIn(page, server);
+  await page.getByRole("link", { name: "Sites" }).click();
+  await page.getByRole("link", { name: "Change: secure" }).click();
+  const login = page.getByLabel("Login for this route");
+  await expect(login).toHaveValue("authelia");
+
+  await login.selectOption("none, open to everybody");
+  await page.getByRole("button", { name: "Check and compare" }).click();
+  const comparison = page.getByRole("region", { name: "Changes" });
+  await expect(comparison).toContainText('- login = "authelia"');
+  await expect(page.getByText(/needed a login until now/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByLabel("Login for the site").selectOption("authelia");
+  await page.getByRole("button", { name: "Check and compare" }).click();
+  await expect(comparison).toContainText('+ login = "authelia"');
+  await expect(page.getByText(/needed a login until now/)).toBeHidden();
+});

@@ -1,13 +1,14 @@
 //! `lexer` and `parser` read a Caddyfile with everything that it imports, `options` its
 //! global options and the addresses of sites. `handlers` follows the directives of a site in
-//! the `order` of Caddy, with the help of `matcher`, `files`, `headers`, `proxy` and
-//! `redirect`. `tls` finds the certificate. `known` contains what 3lisx can do without.
+//! the `order` of Caddy, with the help of `matcher`, `files`, `headers`, `login`,
+//! `proxy` and `redirect`. `tls` finds the certificate. `known` contains what 3lisx can do without.
 
 mod files;
 mod handlers;
 mod headers;
 mod known;
 mod lexer;
+mod login;
 mod matcher;
 mod options;
 mod order;
@@ -25,7 +26,7 @@ use std::{
     path::Path,
 };
 
-use elisx_config::{Certificate, Listener, Protocol, Upstream, check_host};
+use elisx_config::{Certificate, Listener, Login, Protocol, Upstream, check_host};
 use options::{Address, Options, addresses};
 use parser::{Reader, Variables};
 
@@ -49,6 +50,7 @@ struct Context<'a> {
     options: Options,
     named_routes: &'a HashMap<String, Directive>,
     upstreams: Vec<Upstream>,
+    logins: Vec<Login>,
     certificates: Vec<Certificate>,
     /// The one for automatic certificates.
     authority: Option<String>,
@@ -101,6 +103,7 @@ fn convert(
         notes,
         named_routes: &file.named_routes,
         upstreams: Vec::new(),
+        logins: Vec::new(),
         certificates: Vec::new(),
         authority: None,
     };
@@ -132,6 +135,7 @@ fn convert(
         listeners: listeners.values().cloned().collect(),
         certificates: context.certificates,
         upstreams: context.upstreams,
+        logins: context.logins,
         hosts: known,
         authority: context.authority,
     };

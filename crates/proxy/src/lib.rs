@@ -2,8 +2,9 @@
 //!
 //! A request passes through the modules in this order: `endpoint` accepts the connection,
 //! `connection` speaks TLS and HTTP, `handler` finds the site with `routing` and limits the
-//! requests of a client with `throttle`. Then `files` reads from disk, or `forward` asks
-//! `cache` and `backend` and prepares both directions with `headers` and `compression`.
+//! requests of a client with `throttle`. `login` asks whether the request may pass. Then
+//! `files` reads from disk, or `forward` asks `cache` and `backend` and prepares both
+//! directions with `headers` and `compression`.
 //!
 //! `answer` holds what every answer needs, also refusals. `websocket` takes over a
 //! connection after its switch. `health` answers on its own address. `server` opens the
@@ -26,6 +27,7 @@ mod health;
 mod limits;
 mod listener;
 mod log;
+mod login;
 mod metrics;
 mod routing;
 mod server;

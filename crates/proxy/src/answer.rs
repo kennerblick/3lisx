@@ -2,7 +2,7 @@ use http_body_util::{Either, Full};
 use hyper::{
     Response, StatusCode,
     body::Bytes,
-    header::{CONTENT_TYPE, HeaderValue, RETRY_AFTER},
+    header::{CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER},
 };
 
 use crate::{cache::Recorded, compression::BackendBody, files::FileBody, log::Record};
@@ -13,6 +13,8 @@ pub type Body = Either<Full<Bytes>, Either<Recorded<BackendBody>, FileBody>>;
 pub struct Refusal {
     status: StatusCode,
     reason: String,
+    /// Where the client should go instead.
+    location: Option<HeaderValue>,
 }
 
 impl Refusal {
@@ -20,7 +22,22 @@ impl Refusal {
         Self {
             status,
             reason: reason.into(),
+            location: None,
         }
+    }
+
+    /// The client asks for the other address with `GET`, whatever it sent here.
+    pub fn see_other(location: HeaderValue, reason: &str) -> Self {
+        Self {
+            location: Some(location),
+            ..Self::new(StatusCode::SEE_OTHER, reason)
+        }
+    }
+
+    /// Names the step that failed.
+    pub fn during(mut self, step: &str) -> Self {
+        self.reason = format!("{step}: {}", self.reason);
+        self
     }
 
     pub fn bad_request(reason: impl Into<String>) -> Self {
@@ -40,7 +57,11 @@ impl Refusal {
 
     pub fn answer(self, record: &mut Record, is_head: bool) -> Response<Body> {
         record.error = Some(self.reason);
-        error_page(self.status, is_head)
+        let mut response = error_page(self.status, is_head);
+        if let Some(location) = self.location {
+            response.headers_mut().insert(LOCATION, location);
+        }
+        response
     }
 }
 

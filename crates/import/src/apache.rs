@@ -146,6 +146,7 @@ fn convert(
     }
     let hosts = claims.hosts.keys().chain(&claims.missing).cloned();
     let parts = Parts {
+        logins: Vec::new(),
         sites: group::sites(groups, &mut context.certificates),
         listeners: listeners.values().cloned().collect(),
         certificates: context.certificates,

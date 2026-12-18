@@ -16,7 +16,9 @@ fuzz_target!(|text: &str| {
         return;
     }
     for route in config.sites.iter().flat_map(|site| &site.routes) {
-        assert!(RoutePath::parse(&route.path).is_some(), "{route:?}");
+        let path = RoutePath::parse(&route.path);
+        let is_reachable = |path: RoutePath| route.upstream.is_none() || path.is_unambiguous();
+        assert!(path.is_some_and(is_reachable), "{route:?}");
         if let Some(target) = &route.redirect {
             assert!(HeaderValue::from_str(target).is_ok(), "{route:?}");
         }

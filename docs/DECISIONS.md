@@ -748,3 +748,79 @@ and its security review get smaller without them. `3lisx migrate` became `3lisx-
 `3lisx import` and `3lisx survey` became `3lisx-migrate import` and `3lisx-migrate survey`,
 also where earlier decisions name them. The package installs both programs, the container
 image only the server.
+
+## ADR-0036: Login
+
+**Context.** Some backends rely on the server in front of them to keep strangers out. On
+3lis.de, the visitor statistics check nothing themselves: NGINX asks Authelia for every
+request (`auth_request`). Without this, such sites cannot move to 3lisx, and a mistake here
+opens them to everybody. There was such a mistake waiting: routes did not treat `%2f`, `%5c`
+and `;` as separators, but forwarded the original path. `/besucher%2fx` belonged to the open
+route `/`, while a backend may read it as `/besucher/x`.
+
+| Who decides | Assessment |
+| --- | --- |
+| Nobody | Each application needs a login of its own. |
+| Accounts in 3lisx for visitors | A second user management with passwords, second factors and recovery. Others do this well. |
+| OpenID Connect in 3lisx | A session and tokens in the proxy, much code where mistakes are expensive. |
+| A login server, asked for every request | Small, known from other proxies, works with Authelia and similar servers. |
+| The same, and remember the answers | Faster, but a logout or a lost right takes effect late. |
+
+| | NGINX `auth_request` | Caddy `forward_auth` | 3lisx |
+| --- | --- | --- | --- |
+| Passes | 200 to 299 | 200 to 299 | 200 to 299 |
+| Not logged in | 401, the page comes from `error_page` | The whole answer goes to the visitor, with its redirect and cookies | 401 or a redirect leads to the configured page |
+| Other answers | 403 stays, the rest becomes 500 | Go to the visitor | 403 stays, the rest becomes 502 |
+| Description of the request | Only what is configured | Method and URI in `X-Forwarded-*` | Both ways |
+| Names for the backend | `auth_request_set` and `proxy_set_header`; a forgotten one lets visitors forge it | `copy_headers`, removes what visitors send | `headers`, removes what visitors send on every site |
+| Limit for questions | None | None | Time and number |
+
+| Where to switch it on | Assessment |
+| --- | --- |
+| Settings of the login in each route | Repeated, and a difference is easily overlooked. |
+| Only for a whole site, with exceptions | Safest, but 3lis.de protects two paths of an open site. |
+| A named `[[login]]`, used by routes or by a whole site | Covers both. In a protected site, a forgotten entry closes a route instead of opening it. |
+
+| Paths that backends read differently | Assessment |
+| --- | --- |
+| Treat the characters as separators when looking for a route | Every backend reads them differently, so there is always one that disagrees. |
+| Normalise the path and forward the result | Routing, login and backend see the same, but `%2f` becomes `/` and means something else. Signed addresses break, and it is one more transformation to get wrong. |
+| Refuse them only near a login | Routes without a login also decide who answers, and the rule would be hard to explain. |
+| Refuse them on all routes that forward | Simple and closed. Some applications use them on purpose. |
+
+**Decision.** `[[login]]` names an upstream, a path, a time limit, the headers for the backend
+and the page for people who are not logged in. `login` in a route or a site uses it,
+`public = true` is the exception in a protected site. Only a status from 200 to 299 lets a
+request pass, and a server that fails lets nobody pass. Nothing of its answer reaches the
+visitor: the page comes from the configuration, so a broken or captured login server cannot
+send visitors elsewhere. The target is fixed in the configuration as well, clients have no
+influence on it.
+
+Routes with an upstream refuse an encoded slash, a backslash and a semicolon with status 400,
+as they are and encoded, and everything that is encoded twice. The question for the login
+server and the request to the backend contain the same bytes as the request that was compared
+with the routes. WebSocket uses the same routes, so it is covered. Files do not need this:
+3lisx itself reads the path, refuses encoded slashes there, and takes the other characters as
+parts of a name. The check refuses routes with an upstream and a semicolon in their path.
+
+Clients cannot send the headers of any login, on no site, because a backend may be reachable
+through several. `_` counts as `-`, as many backends read it. `X-Original-URL`,
+`X-Rewrite-URL` and similar headers are always removed: some backends believe them more than
+the path.
+
+The API compares a change with the active configuration and warns about routes that are open
+now but needed a login for the same host and path before, or whose target (the servers or the
+directory) was only reachable with one. This compares facts and guesses nothing: a backend that
+was never protected leads to no warning.
+
+**Consequence.** Every protected request needs one more to the login server, which has to be as
+available as the sites. Login servers that renew a cookie in their answers to these questions
+cannot do so; Authelia does it on its own pages. Applications with `%2f` or `;` in their paths,
+such as npm registries with scoped packages, the API of GitLab with paths of projects, or
+`;jsessionid`, do not work behind 3lisx for now. If this is needed, it has to become an option
+of a route that the check refuses together with a login in the same site.
+
+The importers translate `auth_request` if it behaves the same. The usual configuration of
+Authelia takes the address of the login page from its answer, as Caddy always does. There the
+result is complete except for `redirect`, and the site stays commented out until somebody adds
+it. `forwardAuth` of Traefik is not translated.

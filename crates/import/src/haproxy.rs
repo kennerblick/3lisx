@@ -224,6 +224,7 @@ fn convert(
     let missing = claims.missing.into_iter().map(|(key, _)| key);
     let hosts = claims.places.into_keys().chain(missing);
     let parts = Parts {
+        logins: Vec::new(),
         sites: group::sites(groups, &mut context.certificates),
         listeners: listeners.into_values().collect(),
         certificates: context.certificates,

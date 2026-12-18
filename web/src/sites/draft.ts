@@ -1,4 +1,4 @@
-import type { Certificate, Edit, Listener, Route, Site, Upstream } from "../api.ts";
+import type { Certificate, Edit, Listener, Login, Route, Site, Upstream } from "../api.ts";
 
 /** What a site can refer to. */
 export interface Parts {
@@ -6,6 +6,7 @@ export interface Parts {
   listeners: Listener[];
   certificates: Certificate[];
   upstreams: Upstream[];
+  logins: Login[];
 }
 
 /** `server` becomes a new upstream with one server. */
@@ -14,6 +15,8 @@ export type Target = "server" | "upstream" | "root" | "redirect";
 export interface DraftRoute {
   id: number;
   path: string;
+  /** Empty for the one of the site, `PUBLIC` for none although the site has one. */
+  login: string;
   target: Target;
   value: string;
 }
@@ -29,6 +32,8 @@ export interface Draft {
   hosts: string;
   listeners: string[];
   certificate: string;
+  /** For all routes without one of their own. */
+  login: string;
   limit: DraftLimit | null;
   /** Empty for the default. */
   maxBody: string;
@@ -41,13 +46,16 @@ export interface Draft {
 /** Stands for a certificate that does not exist yet. No real name contains a plus. */
 export const AUTOMATIC = "+automatic";
 
+/** No real name contains a plus. */
+export const PUBLIC = "+public";
+
 export const SUGGESTED_LIMIT: DraftLimit = { rate: "20", burst: "100" };
 
 let lastId = 0;
 
 export function newRoute(): DraftRoute {
   lastId += 1;
-  return { id: lastId, path: "/", target: "server", value: "" };
+  return { id: lastId, path: "/", login: "", target: "server", value: "" };
 }
 
 export function newDraft(): Draft {
@@ -56,6 +64,7 @@ export function newDraft(): Draft {
     hosts: "",
     listeners: [],
     certificate: "",
+    login: "",
     limit: null,
     maxBody: "",
     compressBackend: false,
@@ -71,6 +80,7 @@ export function draftOf(site: Site): Draft {
     hosts: site.hosts.join(" "),
     listeners: site.listeners,
     certificate: site.certificate ?? "",
+    login: site.login ?? "",
     limit: site.limit
       ? { rate: String(site.limit.requests_per_second), burst: String(site.limit.burst) }
       : null,
@@ -78,7 +88,12 @@ export function draftOf(site: Site): Draft {
     compressBackend: site.compress_backend ?? false,
     cache: site.cache ?? false,
     headers: site.headers ?? {},
-    routes: site.route.map((route) => ({ ...newRoute(), path: route.path, ...targetOf(route) })),
+    routes: site.route.map((route) => ({
+      ...newRoute(),
+      path: route.path,
+      login: route.public ? PUBLIC : (route.login ?? ""),
+      ...targetOf(route),
+    })),
   };
 }
 
@@ -98,12 +113,21 @@ export function needsCertificate(draft: Draft, { listeners }: Parts): boolean {
   );
 }
 
+/** The entries of a route for its login. */
+function protectionOf(login: string, ofSite: string): Pick<Route, "login" | "public"> {
+  if (login === PUBLIC) {
+    return ofSite ? { public: true } : {};
+  }
+  return login ? { login } : {};
+}
+
 /** The site together with the upstreams and the certificate that it needs in addition. */
 export function editOf(draft: Draft, parts: Parts): Edit {
   const upstreams = new Map<string, Upstream>();
-  const route = draft.routes.map(({ path, target, value }) => {
+  const route = draft.routes.map(({ path, login, target, value }) => {
+    const start = { path, ...protectionOf(login, draft.login) };
     if (target !== "server") {
-      return { path, [target]: value };
+      return { ...start, [target]: value };
     }
     const taken = [...parts.upstreams, ...upstreams.values()];
     const upstream = upstreams.get(value) ?? {
@@ -111,7 +135,7 @@ export function editOf(draft: Draft, parts: Parts): Edit {
       servers: [value],
     };
     upstreams.set(value, upstream);
-    return { path, upstream: upstream.name };
+    return { ...start, upstream: upstream.name };
   });
 
   const site: Site = {
@@ -119,6 +143,9 @@ export function editOf(draft: Draft, parts: Parts): Edit {
     listeners: draft.listeners,
     route,
   };
+  if (draft.login) {
+    site.login = draft.login;
+  }
   if (draft.limit) {
     site.limit = {
       requests_per_second: Number(draft.limit.rate),

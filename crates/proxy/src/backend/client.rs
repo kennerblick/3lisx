@@ -15,8 +15,10 @@ use crate::{activity::ActiveBody, limits::Limits};
 const IDLE_CONNECTION: Duration = Duration::from_secs(30);
 
 type Connector = HttpsConnector<HttpConnector>;
-pub type RequestClient = legacy::Client<Connector, SharedBody<ActiveBody<Limited<Incoming>>>>;
-pub type CheckClient = legacy::Client<Connector, Empty<Bytes>>;
+pub type Client<B> = legacy::Client<Connector, B>;
+pub type RequestClient = Client<SharedBody<ActiveBody<Limited<Incoming>>>>;
+/// For requests of 3lisx itself.
+pub type CheckClient = Client<Empty<Bytes>>;
 
 /// Connections to backends, shared by all upstreams.
 #[derive(Clone)]
