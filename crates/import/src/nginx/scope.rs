@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use elisx_config::RequestLimit;
+use elisx_config::{Log, RequestLimit};
 
-use super::{Context, known, login::Question};
+use super::{Context, known, log, login::Question};
 use crate::{
     Level::{Differs, LeftOut},
     directive::Directive,
@@ -56,6 +56,9 @@ pub struct Scope {
     /// What keeps visitors out, by kind.
     protection: BTreeMap<&'static str, bool>,
     pub login: Question,
+    /// `None` if nothing is said about it.
+    pub access_logs: Option<Vec<Log>>,
+    pub error_logs: Vec<Log>,
     /// Why the block cannot be used without somebody looking at it.
     pub doubts: Vec<String>,
 }
@@ -73,6 +76,8 @@ impl Default for Scope {
             key: None,
             protection: BTreeMap::new(),
             login: Question::default(),
+            access_logs: None,
+            error_logs: Vec::new(),
             doubts: Vec::new(),
         }
     }
@@ -98,6 +103,8 @@ impl Scope {
                 "auth_request_set" => scope.login.answers.clear(),
                 "error_page" => scope.login.page = None,
                 "limit_req" => scope.limit = None,
+                "access_log" => scope.access_logs = None,
+                "error_log" => scope.error_logs.clear(),
                 "ssl_certificate" => scope.chain = None,
                 "ssl_certificate_key" => scope.key = None,
                 "allow" | "deny" => _ = scope.protection.remove("addresses"),
@@ -151,6 +158,7 @@ impl Scope {
             }
             "client_max_body_size" => self.set_body_limit(context, setting),
             "limit_req" => self.limit = request_limit(context, setting),
+            "access_log" | "error_log" => log::apply(context, self, setting, place),
             "ssl_certificate" => set_file(context, setting, &mut self.chain),
             "ssl_certificate_key" => set_file(context, setting, &mut self.key),
             "auth_basic" => self.protect(context, setting, "password", value != "off"),
@@ -212,15 +220,13 @@ impl Scope {
                 "the backend gets the host that the visitor asked for"
             }
             ("x-forwarded-for", "$proxy_add_x_forwarded_for" | "$remote_addr")
+            | ("x-real-ip", "$remote_addr")
             | ("x-forwarded-proto", "$scheme")
             | ("x-forwarded-host", "$host" | "$http_host")
             | ("upgrade", "$http_upgrade")
             | ("connection", _) => return,
-            ("x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host", _) => {
+            ("x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" | "x-real-ip", _) => {
                 "3lisx sets this header itself, from the connection of the visitor"
-            }
-            ("x-real-ip", _) => {
-                "the backend finds the address of the visitor only in X-Forwarded-For"
             }
             ("forwarded" | "x-forwarded-port" | "x-forwarded-prefix" | "upgrade", _) => {
                 "the backend does not get this header"

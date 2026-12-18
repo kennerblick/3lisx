@@ -986,6 +986,11 @@
             "default": false,
             "description": "Keep answers of backends in memory while they are fresh, if the backend allows it for everybody."
           },
+          "log_query": {
+            "type": "boolean",
+            "default": true,
+            "description": "Log the query of an address. Values of parameters with names such as token are hidden."
+          },
           "headers": {
             "type": "object",
             "additionalProperties": { "type": "string" },

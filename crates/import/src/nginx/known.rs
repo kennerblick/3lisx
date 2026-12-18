@@ -58,7 +58,7 @@ const GROUPS: &[Group] = &[
     ),
     (
         Differs,
-        "3lisx writes its log as JSON to its standard output",
+        "3lisx has other settings for its logs, see docs/ARCHITECTURE.md#logs",
         "access_log error_log limit_conn_log_level limit_req_log_level log_format log_not_found \
          open_log_file_cache rewrite_log",
     ),

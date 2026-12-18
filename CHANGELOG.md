@@ -14,6 +14,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `3lisx-migrate import nginx` translates `auth_request`, `import caddy` translates
   `forward_auth` except for the address of the login page.
 
+- Logs in files and in the formats of NGINX, so that fail2ban and other programs go on working:
+  `[[log]]` with `combined`, `errors` or `json`
+  ([Logs](docs/ARCHITECTURE.md#logs), [ADR-0037](docs/DECISIONS.md#adr-0037-logs)).
+  `SIGUSR1` opens the files again, and the packages bring a configuration for logrotate.
+- The log names the query, the referring page, the browser and the TLS version and group.
+  Failed TLS handshakes appear with the address of the client and the reason.
+- Backends get `X-Real-IP` with the address of the visitor.
+- `3lisx-migrate import nginx` translates `access_log` and `error_log`.
+
+### Changed
+
+- **The log now contains queries.** Values of parameters with names such as `token` are
+  hidden. `log_query = false` in a site leaves out every query.
+- A site of NGINX whose log 3lisx cannot write is commented out by the import.
+- A log that is written too slowly no longer stops the server. Lines that are lost are counted in
+  `elisx_log_lines_lost_total`.
+
 ### Security
 
 - Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double

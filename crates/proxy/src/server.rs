@@ -12,6 +12,7 @@ use crate::{
     health,
     limits::Limits,
     listener::{self, Listener},
+    log::Logs,
     metrics::{CertificateInUse, Configured, Metrics},
 };
 
@@ -29,6 +30,7 @@ pub struct Server {
     health: Option<HealthEndpoint>,
     /// Each configuration starts with an empty one.
     cache: Arc<Cache>,
+    logs: Arc<Logs>,
     /// Serve the endpoints, including removed ones with running requests.
     tasks: JoinSet<()>,
 }
@@ -45,6 +47,7 @@ struct Prepared {
     connections_per_client: usize,
     configured: Configured,
     cache: Arc<Cache>,
+    logs: Arc<Logs>,
     listeners: Vec<(elisx_config::Listener, Listener, Arc<TcpListener>)>,
     health: Option<(SocketAddr, Arc<TcpListener>)>,
 }
@@ -63,6 +66,7 @@ impl Server {
             endpoints: Vec::new(),
             health: None,
             cache: Arc::default(),
+            logs: Arc::default(),
             tasks: JoinSet::new(),
         };
         server.activate(config)?;
@@ -101,20 +105,28 @@ impl Server {
         self.cache.clear();
     }
 
+    /// For programs that rename log files, such as logrotate.
+    pub fn reopen_logs(&self) {
+        self.logs.reopen();
+    }
+
     pub async fn stop(mut self) {
         self.health = None;
         self.endpoints.clear();
         self.tasks.join_all().await;
+        self.logs.flush();
     }
 
     fn prepare(&self, config: &Config) -> Result<Prepared, String> {
         let cache = Arc::default();
+        let logs = Arc::new(Logs::open(&config.logs, &self.logs)?);
         let (listeners, configured) = listener::build(
             config,
             &self.limits,
             &self.challenges,
             &self.metrics,
             &cache,
+            &logs,
         )?;
         let mut prepared = Vec::new();
         for (settings, listener) in config.listeners.iter().zip(listeners) {
@@ -129,6 +141,7 @@ impl Server {
             connections_per_client: config.limits.connections_per_client,
             configured,
             cache,
+            logs,
             listeners: prepared,
             health,
         })
@@ -139,6 +152,7 @@ impl Server {
         self.clients.set_limit(prepared.connections_per_client);
         self.metrics.set_configured(prepared.configured);
         self.cache = prepared.cache;
+        self.logs = prepared.logs;
         let mut old = std::mem::take(&mut self.endpoints);
         for (settings, listener, socket) in prepared.listeners {
             let unchanged = old.iter().position(|endpoint| endpoint.fits(&settings));

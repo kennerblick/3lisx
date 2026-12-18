@@ -9,6 +9,7 @@ use elisx_config::RequestLimit;
 
 use crate::clients::client;
 
+pub const TOO_MANY_REQUESTS: &str = "too many requests from this client";
 const SMALL: usize = 1024;
 
 /// Limits the requests of every client to one site.

@@ -2,7 +2,7 @@
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
-0035 on 2026-12-16.
+0035 on 2026-12-16, 0036 on 2026-12-18.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -43,6 +43,8 @@ not rewritten; a new one replaces them.
 | [0033](#adr-0033-software-bill-of-materials) | CycloneDX from the image with Syft, crates stored in the executable | Accepted |
 | [0034](#adr-0034-releases) | GitHub Releases and ghcr.io, signed without keys, published by a tag of the maintainer | Accepted |
 | [0035](#adr-0035-moving-to-3lisx) | Survey from outside, assistant with switch-over only after confirmation, undo, installer from the release | Accepted |
+| [0036](#adr-0036-login) | Ask a login server for every request, refuse ambiguous paths | Accepted |
+| [0037](#adr-0037-logs) | JSON or the formats of NGINX, queries without known secrets, no waiting for the disk | Proposed |
 
 ## ADR-0001: Rust
 
@@ -824,3 +826,65 @@ The importers translate `auth_request` if it behaves the same. The usual configu
 Authelia takes the address of the login page from its answer, as Caddy always does. There the
 result is complete except for `redirect`, and the site stays commented out until somebody adds
 it. `forwardAuth` of Traefik is not translated.
+
+## ADR-0037: Logs
+
+**Context.** Programs read the logs of a web server: fail2ban blocks addresses, attack-monitor
+on 3lis.de shows attacks and counts visitors. They expect the lines of NGINX. 3lisx wrote JSON
+without the query, the browser and the page before, and nothing at all about failed TLS
+handshakes. After a move, these programs would have stayed silent instead of failing. Each line
+was also written by the thread that answers requests, so a reader that stopped reading the
+output could stop the server.
+
+| Format | Assessment |
+| --- | --- |
+| Only JSON, extended | Clean, but every program needs a new parser first. |
+| A pattern such as `log_format` | Fits everything, but is a small language, and a mistake in it blinds the programs or lets clients forge fields. |
+| JSON and the two fixed formats that programs know | `combined` for requests, lines like those in the `error.log` of NGINX for limits and handshakes. No change for existing programs. |
+
+| Query | Assessment |
+| --- | --- |
+| Never log it | Protects visitors best, but hides attacks such as SQL injection, and `attack-monitor` would not see them. |
+| Log everything, as NGINX does | Session and reset tokens end up in files, backups and other programs. |
+| Log it, hide the values of parameters with names such as `token` or `password` | Attacks stay visible, except inside such a parameter. Secrets with unusual names are not found. |
+| The same, but only where a site asks for it | Safer, but whoever forgets it is blind to attacks without noticing. |
+
+| Which requests belong to which file | Assessment |
+| --- | --- |
+| `logs` in each site | Requests for unknown hosts belong to no site, so they need a rule of their own. |
+| `hosts` in each log | A log without it has everything. Few lines, and nothing is lost by default. |
+
+| When the output is too slow | Assessment |
+| --- | --- |
+| Wait | No line is lost, but the log stops the server. Anyone who can slow down the disk can do that. |
+| Keep everything in memory | Ends when the memory does. |
+| Keep 16 MiB for each output, then drop lines and count them | The server goes on. An attack that causes a flood can hide a few lines, which the metrics show. |
+
+| Signal after logrotate | Assessment |
+| --- | --- |
+| Only `SIGHUP` | Usual, but it also activates the configuration file. logrotate would activate at night what somebody is still writing. |
+| `SIGUSR1` as well, which only opens the files | As in NGINX. |
+
+**Decision.** `[[log]]` chooses a format (`json`, `combined` or `errors`), a file or the standard
+output, and optionally hosts. Without any, nothing changes: JSON to the standard output. The
+query and the referring page are logged with hidden secrets, `log_query = false` in a site
+leaves out every query. Texts of clients are cut off: 4096 bytes for path and query, 1024 for
+other headers. Lines in `errors` contain nothing that a client has chosen, because programs
+block the address that they find there.
+
+Files must end with `.log`, so that a configuration cannot append lines to keys or other files
+of 3lisx, and must not lie in a directory that a route delivers. 3lisx does not rotate files. It
+opens them again with `SIGUSR1` and with every reload. Messages about the server itself always
+go to the standard output.
+
+**Consequence.** Logs now contain more personal data: address, browser, the page before and what
+somebody searched for. Operators in the EU need a reason and a period for this; the supplied
+configuration for logrotate keeps 14 days. Names decide what is a secret, so applications with
+other names need `log_query = false`. Attacks in the value of a hidden parameter cannot be seen
+in the log.
+
+Failed handshakes are only in `errors` if the client sent something wrong. Browsers open and
+close connections without using them, and blocking them for this would hit visitors.
+
+The NGINX importer translates `access_log` and `error_log` to files in `/var/log/3lisx`. Other
+formats, `syslog:` and compressed logs cannot be written, so the site stays commented out.

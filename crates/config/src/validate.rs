@@ -3,6 +3,7 @@ mod headers;
 mod hosts;
 mod internal;
 mod listeners;
+mod log;
 mod login;
 mod routes;
 mod servers;
@@ -17,6 +18,7 @@ use self::{
     hosts::{check_hosts, check_site_listeners},
     internal::check_internal_addresses,
     listeners::check_listeners,
+    log::check_logs,
     login::{check_login, check_site_login},
     routes::check_routes,
     servers::check_upstream,
@@ -75,6 +77,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     if config.limits.connections_per_client == 0 {
         report.error("limits.connections_per_client", "must be at least 1");
     }
+    check_logs(&mut report, config);
     check_certificates(&mut report, config);
     for (i, upstream) in config.upstreams.iter().enumerate() {
         check_upstream(&mut report, &format!("upstream[{i}]"), upstream);

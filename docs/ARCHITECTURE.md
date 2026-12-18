@@ -97,7 +97,8 @@ erDiagram
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
 | Login | A server that decides whether a request [may pass](#login) |
-| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers) |
+| Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers), `log_query = false` keeps queries out of the [logs](#logs) |
+| Log | Where requests are [logged](#logs), and in which format |
 | Route | Path prefix with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
 
 Rules for requests:
@@ -224,8 +225,8 @@ before an open route leads to a target that always needed one.
 ### Headers for backends
 
 The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto` are
-set by 3lisx, and values sent by the client are dropped, as are `Forwarded`,
-`X-Real-IP` and headers in which some backends look for another path, such as
+set by 3lisx, and so is `X-Real-IP` with the same address as `X-Forwarded-For`. Values sent by
+the client are dropped, as are `Forwarded` and headers in which some backends look for another path, such as
 `X-Original-URL` and `X-Rewrite-URL`. If 3lisx runs behind another proxy, backends
 therefore see the address of that proxy; trusted proxies will become configurable.
 
@@ -383,6 +384,7 @@ metrics = true
 | `elisx_cache_lookups_total` | listener, site, result | Requests on sites with a cache; result is `hit` or `miss` |
 | `elisx_connections` | | Open connections |
 | `elisx_connections_refused_total` | | Connections of clients that had too many |
+| `elisx_log_lines_lost_total` | | Lines that could not be written, or for which too many were waiting |
 | `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |
 | `elisx_certificate_expiry_timestamp_seconds` | certificate | End of validity in Unix time |
 
@@ -394,6 +396,76 @@ metrics = true
 
 Useful alarms: `elisx_backend_up == 0`, and less than 14 days left of a certificate:
 `elisx_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
+
+### Logs
+
+Without any setting, 3lisx writes JSON to its standard output, which systemd keeps in the
+journal. Other programs may need files or other formats
+([ADR-0037](DECISIONS.md#adr-0037-logs)):
+
+```toml
+[[log]]                                  # everything, for fail2ban
+format = "combined"
+file = "/var/log/3lisx/access.log"
+
+[[log]]                                  # only one site
+format = "combined"
+file = "/var/log/3lisx/shop.access.log"
+hosts = ["shop.example.com"]
+
+[[log]]
+format = "errors"
+file = "/var/log/3lisx/error.log"
+```
+
+| Format | Content |
+| --- | --- |
+| `json` (default) | Every request with all fields, and failed TLS handshakes |
+| `combined` | Every request, in the format of NGINX and Apache with that name |
+| `errors` | Requests above a [limit](#limits) and failed TLS handshakes, like in the `error.log` of NGINX |
+
+- Without `file`, a log goes to the standard output. Messages about 3lisx itself, such as the
+  result of a reload, always go there as JSON.
+- As soon as there is a `[[log]]`, requests only go where these entries say.
+- `hosts` contains hosts as in the sites. Requests for unknown hosts and failed handshakes are
+  only in logs without `hosts`.
+- A file ends with `.log`, its directory exists, and no route delivers it to visitors. The
+  service may write to `/var/log/3lisx`, where members of the group `adm` can read the files.
+- [`3lisx.logrotate`](../packaging/3lisx.logrotate) keeps 14 days. After files were renamed,
+  `SIGUSR1` opens them again. `SIGHUP` and `3lisx reload` do so as well, but also activate the
+  configuration file.
+
+A request in JSON, with the fields that are always there first:
+
+| Field | Meaning |
+| --- | --- |
+| `time`, `duration_ms` | Beginning in UTC, and milliseconds until the end |
+| `client`, `listener`, `protocol` | Address of the connection, listener and HTTP version |
+| `method`, `host`, `path` | What was asked for. The path may contain `%`, as it was sent |
+| `upstream`, `status` | Who answered, and how. Empty if the client left before |
+| `bytes`, `complete` | Size of the body, and whether the client got all of it |
+| `query`, `referer`, `user_agent` | If the client sent them |
+| `tls`, `group` | Version and key exchange of a connection with TLS, such as `X25519MLKEM768` |
+| `cache` | `hit` or `miss` on sites with a [cache](#cache) |
+| `error` | Why 3lisx refused the request or could not answer it, such as `unknown host`, `too many requests from this client` or `login: not logged in` |
+
+A failed handshake has `"event":"tls handshake failed"` with `client`, `listener` and the reason
+in `detail`. `combined` writes status 499 if the client left before there was an answer, and
+`combined` and `errors` use the time zone of the system.
+
+**Secrets and personal data.** Queries show attacks, but can contain secrets. Values of
+parameters are replaced by `***` if their name contains `token`, `secret`, `passw`,
+`signature`, `apikey`, `api_key`, `credential`, `sessi` or `samlresponse`, or is `assertion`,
+`auth`, `code`, `jwt`, `key`, `otp`, `pass`, `pwd`, `sid` or `ticket`. This also applies to the
+referring page and to an address inside of a parameter. Secrets with other names, and those in
+paths, are logged. `log_query = false` in a site leaves out every query. Addresses, browsers and
+pages are personal data, so keep logs only as long as you need them.
+
+**No waiting.** Lines are written by a thread of their own. If the disk or the reader of the
+standard output is too slow, up to 16 MiB wait for each output. Further lines are lost, counted in
+`elisx_log_lines_lost_total` and mentioned in the standard output once a minute at most. Longer
+texts are cut off and end with `...`: path and query after 4096 bytes, other headers after 1024.
+Requests that are not HTTP at all end the connection without a line.
 
 ### Limits
 
@@ -629,8 +701,8 @@ session alive.
 
 ## Observability
 
-- **Logs:** JSON to standard output, one line per request. No query strings,
-  cookies or authorization headers by default.
+- **Logs:** one line per request, as JSON or in the [formats of NGINX](#logs). No cookies or
+  authorization headers, and queries without the values of known secrets.
 - **Metrics:** [Prometheus format](#metrics) on the address of the health endpoint.
   Labels are limited to configured names, so requests cannot create new time series.
 - **Latency:** histograms, from which p50, p95 and p99 are derived.
@@ -647,11 +719,12 @@ session alive.
 | `/var/lib/3lisx/` | Versions, ACME data |
 | `/var/lib/3lisx-admin/` | Database and certificate of the management |
 | `/run/3lisx/control.sock` | Control socket |
+| `/var/log/3lisx/` | Log files, if the configuration names some |
 
 [`INSTALLATION.md`](INSTALLATION.md) describes the systemd unit and the container image.
 Both use the same executable and the same paths. Neither runs as root: the service only
 gets `CAP_NET_BIND_SERVICE`, the container no right at all. The service can only write to
-`/var/lib/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
+`/var/lib/3lisx` and `/var/log/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
 contains neither shell nor package manager. A backup
 consists of `/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin`, with a consistent database copy
 made by SQLite's backup function.

@@ -18,6 +18,7 @@ install -D --mode 644 "$here/3lisx.sysusers" /etc/sysusers.d/3lisx.conf
 systemd-sysusers /etc/sysusers.d/3lisx.conf
 install -D --mode 644 "$here/3lisx.tmpfiles" /etc/tmpfiles.d/3lisx.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/3lisx.conf
+install -D --mode 644 "$here/3lisx.logrotate" /etc/logrotate.d/3lisx
 # The management replaces the configuration in it.
 install --directory --mode 775 --group elisx-admin /etc/3lisx
 install -D --mode 644 "$here/3lisx.service" /etc/systemd/system/3lisx.service

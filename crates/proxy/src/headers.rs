@@ -24,6 +24,7 @@ const HOP_BY_HOP: [HeaderName; 10] = [
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+const X_REAL_IP: HeaderName = HeaderName::from_static("x-real-ip");
 pub const X_FORWARDED_METHOD: HeaderName = HeaderName::from_static("x-forwarded-method");
 pub const X_FORWARDED_URI: HeaderName = HeaderName::from_static("x-forwarded-uri");
 pub const X_ORIGINAL_METHOD: HeaderName = HeaderName::from_static("x-original-method");
@@ -39,7 +40,7 @@ const FORGEABLE: [HeaderName; 13] = [
     X_FORWARDED_PROTO,
     HeaderName::from_static("x-forwarded-port"),
     HeaderName::from_static("x-forwarded-prefix"),
-    HeaderName::from_static("x-real-ip"),
+    X_REAL_IP,
     X_FORWARDED_METHOD,
     X_FORWARDED_URI,
     X_ORIGINAL_METHOD,
@@ -78,7 +79,8 @@ pub fn prepare_for_backend(
     headers.insert(X_FORWARDED_HOST, host.clone());
     headers.insert(X_FORWARDED_PROTO, HeaderValue::from_static(scheme));
     if let Ok(client) = HeaderValue::try_from(client.to_canonical().to_string()) {
-        headers.insert(X_FORWARDED_FOR, client);
+        headers.insert(X_FORWARDED_FOR, client.clone());
+        headers.insert(X_REAL_IP, client);
     }
 }
 
@@ -183,7 +185,7 @@ mod tests {
             ("upgrade", "websocket"),
             ("accept", "*/*"),
         ]);
-        assert_eq!(headers.len(), 5, "{headers:?}");
+        assert_eq!(headers.len(), 6, "{headers:?}");
         assert!(headers.contains_key("accept"));
     }
 
@@ -203,14 +205,16 @@ mod tests {
             ("x-forwarded-for", "10.0.0.1"),
             ("x_forwarded_for", "10.0.0.1"),
             ("x-real-ip", "10.0.0.1"),
+            ("X_Real_IP", "10.0.0.1"),
             ("forwarded", "for=10.0.0.1"),
             ("x-original-url", "/admin"),
             ("X_Rewrite_URL", "/admin"),
             ("x-forwarded-uri", "/public"),
             ("connection", "x-forwarded-for, host"),
         ]);
-        assert_eq!(headers.len(), 4, "{headers:?}");
+        assert_eq!(headers.len(), 5, "{headers:?}");
         assert_eq!(headers["x-forwarded-for"], "192.0.2.1");
+        assert_eq!(headers["x-real-ip"], "192.0.2.1");
         assert_eq!(headers["x-forwarded-proto"], "https");
         assert_eq!(headers["host"], "example.com");
     }

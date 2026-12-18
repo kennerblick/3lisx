@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use elisx_config::Config;
-use elisx_proxy::event;
+use elisx_proxy::{event, flush};
 use tokio::runtime::Runtime;
 
 use crate::{
@@ -37,6 +37,7 @@ fn serve(path: &str, config: Config, text: &str) -> Result<(), String> {
                 signal = signals.next() => match signal {
                     // The result is in the log.
                     Signal::Reload => drop(service.reload()),
+                    Signal::ReopenLogs => service.reopen_logs(),
                     Signal::Stop => break,
                 },
                 question = control.next() => question.answer(&mut service),
@@ -46,6 +47,7 @@ fn serve(path: &str, config: Config, text: &str) -> Result<(), String> {
         drop(control);
         service.stop().await;
         event("stopped", "all connections closed");
+        flush();
         Ok(())
     })
 }

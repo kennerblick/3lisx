@@ -159,6 +159,18 @@ export function SiteForm(properties: Properties) {
         </label>
         <small id="cache-hint">{texts.cacheHint}</small>
       </div>
+      <div className="field">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.logQuery}
+            aria-describedby="log-query-hint"
+            onChange={(event) => set({ logQuery: event.target.checked })}
+          />
+          {texts.logQuery}
+        </label>
+        <small id="log-query-hint">{texts.logQueryHint}</small>
+      </div>
       <HeaderFields
         headers={draft.headers}
         problems={(name) => messages(headerPlace(name))}

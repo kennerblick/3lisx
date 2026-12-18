@@ -56,7 +56,7 @@ fn older_version_is_activated_again() {
     fs::write(&file, &original).unwrap();
     reload(&mut server);
     let response = request(&server, front);
-    assert_eq!(response, "307 https://example.com/secret?token=1");
+    assert_eq!(response, "307 https://example.com/secret?token=geheim");
     assert_eq!(
         versions(&server),
         [first.clone(), second.clone(), first.clone()]
@@ -153,5 +153,5 @@ fn server_runs_without_a_place_for_the_history() {
     });
     server.wait_for("configuration not kept");
     let response = request(&server, front);
-    assert_eq!(response, "307 https://example.com/secret?token=1");
+    assert_eq!(response, "307 https://example.com/secret?token=geheim");
 }

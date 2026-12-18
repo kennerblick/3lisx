@@ -9,13 +9,19 @@ const UNIT: &str = "3lisx-trial";
 const STATE: &str = "/var/lib/3lisx-trial";
 pub const SHIFT: u16 = 10000;
 
-/// The configuration with every listener moved by `SHIFT`.
+/// The configuration with every listener moved by `SHIFT`, and without its logs: programs
+/// that read them must not count the requests of the trial.
 pub fn shifted(text: &str) -> Result<String, String> {
     let mut in_listener = false;
+    let mut in_log = false;
     let mut lines = Vec::new();
     for line in text.lines() {
         if line.starts_with('[') {
             in_listener = line.trim() == "[[listener]]";
+            in_log = line.trim() == "[[log]]";
+        }
+        if in_log {
+            continue;
         }
         let address = line
             .strip_prefix("address = \"")
@@ -79,11 +85,13 @@ mod tests {
     fn only_listeners_are_moved() {
         let text = "version = 1\n\n[[listener]]\nname = \"http\"\naddress = \"0.0.0.0:80\"\n\
             protocol = \"http\"\n\n[[listener]]\nname = \"https\"\naddress = \"[::]:443\"\n\n\
+            [[log]]\nfile = \"/var/log/3lisx/access.log\"\n\n\
             [[upstream]]\nname = \"app\"\naddress = \"127.0.0.1:8080\"\n";
         let moved = shifted(text).unwrap();
         assert!(moved.contains("address = \"0.0.0.0:10080\""));
         assert!(moved.contains("address = \"[::]:10443\""));
         assert!(moved.contains("address = \"127.0.0.1:8080\""));
+        assert!(!moved.contains("log"));
         assert!(shifted("[[listener]]\naddress = \"0.0.0.0:60000\"\n").is_err());
     }
 }

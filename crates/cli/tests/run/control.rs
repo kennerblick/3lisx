@@ -76,7 +76,7 @@ fn commands_show_the_result() {
     server.change_config("example.com", "example.org");
     assert!(command(&server, "reload").status.success());
     let response = request(&server, front);
-    assert_eq!(response, "307 https://example.org/secret?token=1");
+    assert_eq!(response, "307 https://example.org/secret?token=geheim");
     assert_ne!(active_version(&server), version);
 
     server.change_config("listeners = [\"front\"]", "listeners = [\"missing\"]");
@@ -109,7 +109,7 @@ fn only_the_next_version_is_activated() {
     assert_eq!(activate(&changed, &[&based_on]).0, 200);
     assert_eq!(activate(&original, &[&based_on]).0, 412);
     let response = request(&server, front);
-    assert_eq!(response, "307 https://example.org/secret?token=1");
+    assert_eq!(response, "307 https://example.org/secret?token=geheim");
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
 }
 
@@ -148,6 +148,6 @@ fn socket_of_another_process_stays() {
     assert_eq!(other.unwrap().1, socket.ino());
     assert_eq!(
         request(&server, front),
-        "307 https://example.com/secret?token=1"
+        "307 https://example.com/secret?token=geheim"
     );
 }

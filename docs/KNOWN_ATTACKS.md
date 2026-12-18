@@ -34,6 +34,11 @@ review by a person, and 3lisx has never been examined by outsiders.
 | TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
 | Endless attempts to renew a certificate | CVE-2025-55753 | Pauses grow to 6 hours and stay there | `schedule.rs` |
 | Unlimited answers of a certificate authority | CVE-2026-29168 (OCSP) | **Was possible for ACME**, now limited to 1 MiB and 30 seconds | `authority/client.rs` |
+| Invented lines or fields in the log | CVE-2024-47252 | Quotes and control characters are escaped in every format | `log/tests.rs` |
+| Getting another address blocked through text in the log | | Lines for limits and handshakes contain nothing from the client | `log/tests.rs`, `logs.rs` |
+| Filling the disk with long addresses and headers | | Texts are cut off in the log | `log/tests.rs` |
+| Stopping the server through a log that nobody reads | | **Was possible**, now lines are lost and counted | `log/writer.rs` |
+| Forged `X-Real-IP` | | Replaced by the address of the connection | `headers.rs`, `forwarding.rs` |
 
 ## Less likely by design, not tested
 
@@ -41,8 +46,6 @@ review by a person, and 3lisx has never been examined by outsiders.
   written in Rust, and `unsafe` is forbidden in this repository. Libraries may use it, and
   the cryptography (`aws-lc`) is written in C and assembly. CI compares all libraries with
   published vulnerabilities.
-- **Entries in the log with invented lines** (CVE-2024-47252). The log is written as JSON,
-  which escapes control characters.
 
 ## Not applicable
 

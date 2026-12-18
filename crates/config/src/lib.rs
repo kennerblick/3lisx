@@ -7,6 +7,7 @@
 mod acme;
 mod files;
 mod host_map;
+mod log;
 mod model;
 mod problem;
 mod protection;
@@ -16,6 +17,7 @@ mod write;
 pub use acme::Acme;
 pub use files::{check_files, is_private};
 pub use host_map::HostMap;
+pub use log::{Log, LogFormat};
 pub use model::*;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;

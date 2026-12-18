@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, net::SocketAddr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::Acme;
+use crate::{Acme, Log};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +13,8 @@ pub struct Config {
     pub acme: Option<Acme>,
     #[serde(default)]
     pub limits: Limits,
+    #[serde(default, rename = "log")]
+    pub logs: Vec<Log>,
     #[serde(default, rename = "listener")]
     pub listeners: Vec<Listener>,
     #[serde(default, rename = "certificate")]
@@ -222,6 +224,9 @@ pub struct Site {
     /// Keep answers of backends that allow it in memory (ADR-0032).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cache: bool,
+    /// Log what follows the `?` of an address, without known secrets (ADR-0037).
+    #[serde(default = "Site::logs_query", skip_serializing_if = "Clone::clone")]
+    pub log_query: bool,
     /// Set in every response of the site. An empty value removes the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
@@ -231,6 +236,10 @@ pub struct Site {
 
 impl Site {
     const DEFAULT_MAX_BODY_MIB: u32 = 100;
+
+    fn logs_query() -> bool {
+        true
+    }
 
     pub fn max_body_bytes(&self) -> u64 {
         u64::from(self.max_body_mib.unwrap_or(Self::DEFAULT_MAX_BODY_MIB)) << 20

@@ -132,4 +132,5 @@ not stop other requests. Replacing `hyper` or the allocator would be a larger de
   other, they do not say what a server can do elsewhere.
 - Only HTTP/1.1 with small answers. HTTP/2, large files, many hosts, compression and slow
   clients are not measured.
-- 3lisx writes its log, the others do not.
+- 3lisx writes its log, the others do not. Since these measurements, a thread of its own does this
+  and the lines have more fields; this has not been measured yet.

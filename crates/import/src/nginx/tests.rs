@@ -335,9 +335,11 @@ fn every_setting_that_is_not_translated_has_a_note() {
     );
     assert_eq!(import.active_sites, 1);
     let notes = notes(&import);
-    for line in [1, 3, 4, 8, 9, 10, 11, 12, 13] {
+    for line in [1, 3, 4, 8, 10, 11, 12, 13] {
         assert!(notes.contains(&format!(":{line}: ")), "{line}\n{notes}");
     }
+    // X-Real-IP is the same in 3lisx.
+    assert!(!notes.contains(":9: "), "{notes}");
     assert!(!import.text.contains("Set-Cookie"));
 }
 
@@ -555,4 +557,104 @@ fn logins_that_are_not_the_same_stay_commented_out() {
     assert_eq!(active(AUTHELIA, &pattern), 0);
     let pattern = format!("{open} location ~ ^/admin {{ {ASK} proxy_pass http://app; }}");
     assert_eq!(active(AUTHELIA, &pattern), 0);
+}
+
+/// All logs of the result as `format file hosts`, also those that are commented out.
+fn logs(text: &str) -> Vec<String> {
+    let text = text
+        .replace("# ", "")
+        .replace("This site is not active", "");
+    let text: String = text
+        .lines()
+        .skip_while(|line| *line != "[[log]]")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let end = text.find("[[listener]]").unwrap_or(text.len());
+    let logs = format!("version = 1\n{}", &text[..end]);
+    let logs = parse(&logs).unwrap().logs.into_iter();
+    logs.map(|log| {
+        let file = log.file.unwrap_or("-".into());
+        format!("{:?} {file} {}", log.format, log.hosts.join(","))
+    })
+    .collect()
+}
+
+#[test]
+fn logs_keep_their_names_and_sites() {
+    const A: &str = "server { server_name a; root /a; }";
+    let case = |config: &str| {
+        let (import, _) = import(config);
+        assert_eq!(import.inactive_sites, 0, "{}", import.text);
+        logs(&import.text)
+    };
+    let access = "Combined /var/log/3lisx/access.log ";
+    assert!(case(A).is_empty());
+    assert!(case(&format!("access_log off; {A}")).is_empty());
+    assert_eq!(
+        case(&format!("access_log /var/log/nginx/access.log; {A}")),
+        [access]
+    );
+    assert_eq!(
+        case(&format!(
+            "log_format main '$remote_addr - $remote_user [$time_local] \"$request\" ' \
+             '$status $body_bytes_sent \"$http_referer\" ' \
+             '\"$http_user_agent\" \"$http_x_forwarded_for\"'; \
+             access_log logs/access.log main buffer=32k flush=1m; {A}"
+        )),
+        [access]
+    );
+    // As on 3lis.de: one log for all and one of its own.
+    assert_eq!(
+        case(&format!(
+            "access_log /var/log/nginx/access.log; error_log /var/log/nginx/error.log; {A}
+             server {{ server_name b c; root /b; access_log /var/log/nginx/access.log;
+                      access_log /var/log/nginx/b.access.log; }}"
+        )),
+        [
+            access,
+            "Errors /var/log/3lisx/error.log ",
+            "Combined /var/log/3lisx/b.access.log b,c"
+        ]
+    );
+    // NGINX writes its usual log for a, because only b has another one.
+    assert_eq!(
+        case(&format!(
+            "{A} server {{ server_name b; root /b; access_log /srv/access.log; }}"
+        )),
+        [
+            "Combined /var/log/3lisx/access.log a",
+            "Combined /var/log/3lisx/access-2.log b"
+        ]
+    );
+    assert_eq!(
+        case(&format!("error_log /var/log/nginx/error.log warn; {A}")),
+        ["Errors /var/log/3lisx/error.log ", "Json - "]
+    );
+    assert_eq!(
+        case(&format!("access_log /dev/stdout; {A}")),
+        ["Combined - "]
+    );
+}
+
+#[test]
+fn sites_with_other_logs_are_commented_out() {
+    for log in [
+        "access_log /var/log/a.log json;",
+        "access_log syslog:server=192.0.2.1;",
+        "access_log /var/log/$host.log;",
+        "access_log /var/log/a.log.gz combined gzip=5;",
+        "error_log syslog:server=192.0.2.1;",
+    ] {
+        assert!(is_commented_out(&format!("{log} root /srv;")), "{log}");
+    }
+    let other = "location / { root /a; } location /b/ { access_log /b.log; root /a; }";
+    assert!(is_commented_out(other));
+    let off = "location / { root /a; } location /b/ { access_log off; root /b; }";
+    assert_eq!(routes(off).len(), 2);
+}
+
+#[test]
+fn nobody_loses_the_usual_log_without_a_note() {
+    let (import, _) = import("server { server_name a; root /a; }");
+    assert!(notes(&import).contains("access.log without being told"));
 }

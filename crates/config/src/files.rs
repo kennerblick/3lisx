@@ -21,6 +21,11 @@ pub fn check_files(config: &Config) -> Vec<Problem> {
             check_file(&mut report, format!("{at}.key"), &files.key, true);
         }
     }
+    for (i, log) in config.logs.iter().enumerate() {
+        if let Some(file) = &log.file {
+            check_log(&mut report, format!("log[{i}].file"), Path::new(file));
+        }
+    }
     for (i, site) in config.sites.iter().enumerate() {
         for (j, route) in site.routes.iter().enumerate() {
             if let Some(root) = &route.root
@@ -45,6 +50,20 @@ fn check_file(report: &mut Report, at: String, path: &str, private: bool) {
             format!("private key {path:?} is accessible to all users, run chmod o= on it"),
         ),
         Ok(_) => {}
+    }
+}
+
+/// The server creates the file, but not its directory.
+fn check_log(report: &mut Report, at: String, path: &Path) {
+    match std::fs::metadata(path) {
+        Ok(meta) if !meta.is_file() => report.error(at, format!("{path:?} is not a regular file")),
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if !path.parent().is_some_and(Path::is_dir) {
+                report.error(at, format!("the directory of {path:?} does not exist"));
+            }
+        }
+        Err(e) => report.error(at, format!("cannot access {path:?}: {e}")),
     }
 }
 

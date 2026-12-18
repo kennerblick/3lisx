@@ -5,7 +5,9 @@ use std::{
     slice::from_ref,
 };
 
-use elisx_config::{Certificate, Check, Listener, Login, Protocol, SCHEMA_VERSION, Site, Upstream};
+use elisx_config::{
+    Certificate, Check, Listener, Log, LogFormat, Login, Protocol, SCHEMA_VERSION, Site, Upstream,
+};
 use serde::Serialize;
 
 use crate::{Import, note::Notes};
@@ -18,6 +20,14 @@ pub struct ImportedSite {
     pub site: Site,
     /// Why it must not become active before somebody has looked at it.
     pub doubts: Vec<String>,
+    /// Where the other server logs its requests.
+    pub logs: Vec<Log>,
+}
+
+impl ImportedSite {
+    fn is_active(&self) -> bool {
+        self.doubts.is_empty()
+    }
 }
 
 #[derive(Default)]
@@ -58,14 +68,14 @@ impl Parts {
     /// missing.
     fn doubt_wildcards(&mut self) {
         let mut missing = self.hosts.clone();
-        for ImportedSite { site, doubts } in &self.sites {
+        for ImportedSite { site, doubts, .. } in &self.sites {
             for listener in site.listeners.iter().filter(|_| doubts.is_empty()) {
                 for host in &site.hosts {
                     missing.remove(&(listener.clone(), host.clone()));
                 }
             }
         }
-        for ImportedSite { site, doubts } in &mut self.sites {
+        for ImportedSite { site, doubts, .. } in &mut self.sites {
             let is_affected = |(listener, host): &&(String, String)| {
                 let mut hosts = site.hosts.iter();
                 site.listeners.contains(listener) && hosts.any(|wildcard| covers(wildcard, host))
@@ -91,6 +101,9 @@ impl Parts {
                 certificates.any(|c| c.acme && active.certificates.contains(c.name.as_str()));
             push_authority(&mut text, authority, is_active);
         }
+        for (log, active) in self.logs() {
+            push(&mut text, "log", &log, active)?;
+        }
         for listener in &self.listeners {
             if all.listeners.contains(&*listener.name) {
                 let active = active.listeners.contains(&*listener.name);
@@ -113,7 +126,7 @@ impl Parts {
                 push(&mut text, "login", login, active)?;
             }
         }
-        for ImportedSite { site, doubts } in &self.sites {
+        for ImportedSite { site, doubts, .. } in &self.sites {
             if !doubts.is_empty() {
                 text += "\n# This site is not active, because 3lisx would treat its visitors \
                          differently:";
@@ -124,6 +137,48 @@ impl Parts {
             push(&mut text, "site", site, doubts.is_empty())?;
         }
         Ok(text)
+    }
+
+    /// Every log with the hosts that it is for, and whether an active site needs it.
+    fn logs(&self) -> Vec<(Log, bool)> {
+        let mut known: Vec<&Log> = Vec::new();
+        for log in self.sites.iter().flat_map(|site| &site.logs) {
+            if !known.contains(&log) {
+                known.push(log);
+            }
+        }
+        let mut logs: Vec<_> = known.into_iter().map(|log| self.with_hosts(log)).collect();
+        let is_needed = |(log, active): &(Log, bool)| *active && log.format != LogFormat::Errors;
+        if logs.iter().any(|(_, active)| *active) && !logs.iter().any(is_needed) {
+            // Otherwise, requests would not be logged at all.
+            let json = Log {
+                format: LogFormat::Json,
+                file: None,
+                hosts: Vec::new(),
+            };
+            logs.push((json, true));
+        }
+        logs
+    }
+
+    /// Without hosts if all sites use the log, so that it also has the requests for others.
+    /// Failed TLS handshakes belong to no host.
+    fn with_hosts(&self, log: &Log) -> (Log, bool) {
+        let uses_it = |site: &&ImportedSite| site.logs.contains(log);
+        let active = self
+            .sites
+            .iter()
+            .filter(uses_it)
+            .any(ImportedSite::is_active);
+        let sites = || self.sites.iter().filter(|site| site.is_active() == active);
+        let is_for_all = log.format == LogFormat::Errors || sites().all(|site| uses_it(&site));
+        let hosts = sites().filter(uses_it).flat_map(|site| &site.site.hosts);
+        let hosts: BTreeSet<&String> = hosts.filter(|_| !is_for_all).collect();
+        let log = Log {
+            hosts: hosts.into_iter().cloned().collect(),
+            ..log.clone()
+        };
+        (log, active)
     }
 
     fn used_by(&self, choose: impl Fn(&ImportedSite) -> bool) -> Used<'_> {

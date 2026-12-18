@@ -10,7 +10,7 @@ use prometheus_client::{
     registry::{Registry, Unit},
 };
 
-use crate::{backend::Upstream, clients::Clients};
+use crate::{backend::Upstream, clients::Clients, log::lost_lines};
 
 const DURATIONS: [f64; 13] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
@@ -132,6 +132,11 @@ impl Metrics {
             "connections_refused",
             "Connections of clients that had too many",
             inner.clients.refused(),
+        );
+        registry.register(
+            "log_lines_lost",
+            "Lines that could not be written or had to wait too long",
+            lost_lines(),
         );
         registry.register(
             "backend_up",

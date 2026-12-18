@@ -123,10 +123,10 @@ pub fn is_only_from_backends(header: &str) -> bool {
 /// What happens to a header that the backend should get, or why this is not possible.
 pub fn backend_header(name: &str) -> Result<&'static str, &'static str> {
     match name.to_ascii_lowercase().as_str() {
-        "x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" => {
+        "x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" | "x-real-ip" => {
             Ok("3lisx sets this header itself, from the connection of the visitor")
         }
-        "forwarded" | "x-forwarded-port" | "x-forwarded-prefix" | "x-real-ip" => {
+        "forwarded" | "x-forwarded-port" | "x-forwarded-prefix" => {
             Ok("the backend does not get this header")
         }
         _ => Err(

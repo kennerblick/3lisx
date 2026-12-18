@@ -60,6 +60,23 @@ first=$(3lisx history | head -n 1 | awk '{print $2}')
 eventually answers /app/ 200
 expect "history" 3 "$(3lisx history | wc -l)"
 
+log=/var/log/3lisx/access.log
+{
+    cat config.toml
+    printf '[[log]]\nformat = "combined"\nfile = "%s"\n' $log
+} > /etc/3lisx/config.toml
+systemctl reload 3lisx
+status "/?id=1" > /dev/null
+eventually grep --quiet '^127.0.0.1 - - .* "GET /?id=1 HTTP/1.1" 200 ' $log
+expect "log file" "elisx adm 640" "$(stat --format '%U %G %a' $log)"
+logrotate --force /etc/logrotate.d/3lisx
+logs_again() {
+    status "/?id=2" > /dev/null
+    grep --quiet "id=2" $log
+}
+eventually logs_again
+expect "log file after logrotate" "0 1" "$(grep -c "id=1" $log) $(grep -c "id=1" $log.1)"
+
 api=https://127.0.0.1:9443/api/v1
 ask() {
     curl --silent --fail --cacert /var/lib/3lisx-admin/certificate.pem \

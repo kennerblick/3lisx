@@ -14,6 +14,7 @@ async fn request_and_response_are_passed_on() {
     let response = proxy
         .exchange(
             "POST /a%20b?q=1 HTTP/1.1\r\nHost: example.com\r\nX-Forwarded-For: 6.6.6.6\r\n\
+             X-Real-IP: 6.6.6.6\r\n\
              Content-Length: 5\r\nConnection: close\r\n\r\nhello",
         )
         .await;
@@ -23,6 +24,7 @@ async fn request_and_response_are_passed_on() {
         "POST /a%20b?q=1\n",
         "host: example.com\n",
         "x-forwarded-for: 127.0.0.1\n",
+        "x-real-ip: 127.0.0.1\n",
         "x-forwarded-proto: http\n",
         "body: 5 bytes\n",
     ] {

@@ -1,12 +1,13 @@
 //! `parser` splits a file into settings, `include` puts all files together. `server`
 //! translates a site with the help of `listen`, `location`, `redirect` and `upstream`, and
-//! `routes` decides what can stay. `login` translates `auth_request`. `scope` contains what inner blocks inherit, `known` the
-//! settings that 3lisx can do without.
+//! `routes` decides what can stay. `login` translates `auth_request`, `log` the logs.
+//! `scope` contains what inner blocks inherit, `known` the settings that 3lisx can do without.
 
 mod include;
 mod known;
 mod listen;
 mod location;
+mod log;
 mod login;
 mod parser;
 mod redirect;
@@ -64,6 +65,7 @@ struct Context {
     server: Option<Directive>,
     /// Requests per second that `limit_req_zone` allows, by name.
     rates: HashMap<String, u32>,
+    logs: log::Files,
     /// Listeners with the hosts that they already serve.
     hosts: BTreeSet<(String, String)>,
     site_names: Vec<String>,
@@ -113,14 +115,18 @@ fn convert_http(context: &mut Context, http: &Directive, outside: &Scope) -> Vec
     for zone in http.named("limit_req_zone") {
         scope::define_rate(context, zone);
     }
+    for format in http.named("log_format") {
+        context.logs.define_format(format);
+    }
     for upstream in http.named("upstream") {
         context.upstreams.define(&mut context.notes, upstream);
     }
     context.listeners = Listeners::collect(http.named("server"));
-    let done = ["limit_req_zone", "upstream", "server"];
+    let done = ["limit_req_zone", "log_format", "upstream", "server"];
     let settings = http.children().iter();
     let settings = settings.filter(|s| !done.contains(&s.name.as_str()));
-    let scope = outside.enter(context, settings, Place::Outer);
+    let mut scope = outside.enter(context, settings, Place::Outer);
+    log::set_default(context, http, &mut scope);
     http.named("server")
         .filter_map(|server| server::convert(context, server, &scope))
         .collect()

@@ -84,13 +84,16 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         max_body_mib: scope.max_body_mib.filter(|_| has_backend),
         compress_backend: false,
         cache: false,
+        log_query: true,
         headers: scope.headers(),
         listeners: listeners.into_iter().map(|l| l.name).collect(),
         hosts,
         routes,
     };
+    let logs = scope.access_logs.into_iter().flatten();
     Some(ImportedSite {
         site,
+        logs: logs.chain(scope.error_logs).collect(),
         doubts: scope.doubts,
     })
 }
