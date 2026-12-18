@@ -12,8 +12,8 @@ use super::{
     open::{Found, open},
 };
 use crate::{
+    answer::Refusal,
     compression::{self, Coding},
-    handler::Refusal,
 };
 
 /// A compressed form of a file.

@@ -50,7 +50,7 @@ Ordered by what an attacker on the internet reaches without any account.
 
 | Area | Why | Code | Tests |
 | --- | --- | --- | --- |
-| Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
+| Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `forward.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
 | Paths and static files | Leaving the web root through encodings, links, hidden files | `proxy/src/routing.rs`, `files/` (opened with `cap-std`) | `files.rs`, fuzz `route_path` |
 | Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL |
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |

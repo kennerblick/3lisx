@@ -4,29 +4,24 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use http_body_util::{Either, Full, Limited};
+use http_body_util::{Either, Full};
 use hyper::{
     Method, Request, Response, StatusCode,
-    body::{Body as _, Bytes, Incoming},
-    header::{CONNECTION, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER, TRANSFER_ENCODING},
+    body::Incoming,
+    header::{CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
     http::uri::Authority,
-    upgrade,
 };
 
 use crate::{
     activity::Activity,
-    cache::{Lookup, Recorded},
-    compression::{self, BackendBody},
+    answer::{Body, Refusal, header_value},
     endpoint::Current,
-    files::FileBody,
-    headers::prepare_for_backend,
+    forward::forward,
     listener::Listener,
     log::{LoggedBody, Record},
     routing::{Action, RoutePath, Site, requested_authority},
-    websocket::{self, Tunnel},
+    websocket::Tunnel,
 };
-
-pub type Body = Either<Full<Bytes>, Either<Recorded<BackendBody>, FileBody>>;
 
 /// What is known about a request from its connection.
 pub struct Origin {
@@ -46,39 +41,13 @@ impl Origin {
     }
 }
 
-/// A request that 3lisx answers with an error. The reason is only logged.
-pub struct Refusal {
-    status: StatusCode,
-    reason: String,
-}
-
-impl Refusal {
-    pub fn new(status: StatusCode, reason: impl Into<String>) -> Self {
-        Self {
-            status,
-            reason: reason.into(),
-        }
-    }
-
-    pub fn bad_request(reason: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, reason)
-    }
-
-    pub fn body_too_large() -> Self {
-        Self::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "body is larger than max_body_mib allows",
-        )
-    }
-
-    fn misdirected(reason: &str) -> Self {
-        Self::new(StatusCode::MISDIRECTED_REQUEST, reason)
-    }
-
-    fn answer(self, record: &mut Record, is_head: bool) -> Response<Body> {
-        record.error = Some(self.reason);
-        error_page(self.status, is_head)
-    }
+/// A request to a site, without the request itself.
+pub struct Visit<'a> {
+    pub origin: &'a Origin,
+    pub site: &'a Site,
+    pub authority: Authority,
+    pub scheme: &'static str,
+    pub activity: &'a Arc<Activity>,
 }
 
 pub async fn handle(
@@ -94,18 +63,16 @@ pub async fn handle(
     let mut response = match find_target(&origin, &listener, &request, &mut record) {
         Ok(Target::Challenge(answer)) => Response::new(Either::Left(answer.into())),
         Ok(Target::Site(site, authority)) => {
-            let scheme = listener.scheme();
-            let mut response = respond(
-                &origin,
+            let visit = Visit {
+                origin: &origin,
                 site,
                 authority,
-                scheme,
-                request,
-                &activity,
-                &mut record,
-            )
-            .await
-            .unwrap_or_else(|refusal| refusal.answer(&mut record, is_head));
+                scheme: listener.scheme(),
+                activity: &activity,
+            };
+            let mut response = respond(&visit, request, &mut record)
+                .await
+                .unwrap_or_else(|refusal| refusal.answer(&mut record, is_head));
             site.headers.apply(response.headers_mut());
             response
         }
@@ -163,16 +130,12 @@ fn find_target<'a>(
 }
 
 async fn respond(
-    origin: &Origin,
-    site: &Site,
-    authority: Authority,
-    scheme: &'static str,
-    mut request: Request<Incoming>,
-    activity: &Arc<Activity>,
+    visit: &Visit<'_>,
+    request: Request<Incoming>,
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
-    if let Some(throttle) = &site.throttle
-        && !throttle.admit(origin.client)
+    if let Some(throttle) = &visit.site.throttle
+        && !throttle.admit(visit.origin.client)
     {
         return Err(Refusal::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -181,102 +144,35 @@ async fn respond(
     }
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
-    let route = site
+    let route = visit
+        .site
         .routes
         .find(&path)
         .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))?;
     match &route.action {
-        Action::Redirect(target) => {
-            redirect(target, &authority.host().to_ascii_lowercase(), &request)
-        }
+        Action::Redirect(target) => redirect(target, &visit.authority, &request),
         Action::Serve(files) => files.respond(&request, &path).await,
-        Action::Forward(upstream) => {
-            record.upstream = Some(upstream.name().into());
-            let cached = match &site.cache {
-                Some(cache) => {
-                    Lookup::new(&request, scheme, &authority).map(|l| (cache.clone(), l))
-                }
-                None => None,
-            };
-            if let Some((cache, lookup)) = &cached
-                && let Some(answer) = cache.answer(lookup)
-            {
-                record.cache = Some("hit");
-                return Ok(answer.map(|body| Either::Left(Full::new(body))));
-            }
-            if request.body().size_hint().lower() > site.max_body {
-                return Err(Refusal::body_too_large());
-            }
-            let codings = match site.compress_backend && request.method() != Method::HEAD {
-                true => compression::accepted(request.headers()),
-                false => Vec::new(),
-            };
-            let client = websocket::is_requested(&request).then(|| upgrade::on(&mut request));
-            let host = header_value(authority.as_str())?;
-            prepare_for_backend(request.headers_mut(), &host, origin.client, scheme);
-            if client.is_some() {
-                websocket::announce(request.headers_mut());
-            }
-            // Not every client announces the size.
-            let max_body = usize::try_from(site.max_body).unwrap_or(usize::MAX);
-            let request = request.map(|body| Limited::new(body, max_body));
-            let mut response = upstream.forward(request, activity.clone()).await?;
-            if response.status() == StatusCode::SWITCHING_PROTOCOLS
-                && let Some(client) = client
-            {
-                let backend = upgrade::on(&mut response);
-                let mut tunnel = origin.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
-                *tunnel = Some(Tunnel { client, backend });
-            }
-            let response = compression::backend_answer(response, &codings);
-            let response = match cached {
-                Some((cache, lookup)) => {
-                    record.cache = Some("miss");
-                    lookup.record(cache, response)
-                }
-                None => response.map(Recorded::new),
-            };
-            Ok(response.map(|body| Either::Right(Either::Left(body))))
-        }
+        Action::Forward(upstream) => forward(visit, upstream, request, record).await,
     }
-}
-
-pub fn header_value(text: &str) -> Result<HeaderValue, Refusal> {
-    HeaderValue::from_str(text).map_err(|e| Refusal::bad_request(e.to_string()))
 }
 
 /// Temporary, because browsers keep permanent redirects even after a mistake has
 /// been corrected.
-fn redirect<B>(target: &str, host: &str, request: &Request<B>) -> Result<Response<Body>, Refusal> {
+fn redirect<B>(
+    target: &str,
+    authority: &Authority,
+    request: &Request<B>,
+) -> Result<Response<Body>, Refusal> {
+    let host = authority.host().to_ascii_lowercase();
     let uri = request
         .uri()
         .path_and_query()
         .map_or("/", |uri| uri.as_str());
-    let location = target.replace("{host}", host).replace("{uri}", uri);
+    let location = target.replace("{host}", &host).replace("{uri}", uri);
     let mut response = Response::new(Either::Left(Full::default()));
     *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
     response
         .headers_mut()
         .insert(LOCATION, header_value(&location)?);
     Ok(response)
-}
-
-pub fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
-    let text = if is_head {
-        String::new()
-    } else {
-        format!("{status}\n")
-    };
-    let mut response = Response::new(Either::Left(Full::from(text)));
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    if status == StatusCode::TOO_MANY_REQUESTS {
-        // Every limit allows at least one request per second.
-        let seconds = HeaderValue::from_static("1");
-        response.headers_mut().insert(RETRY_AFTER, seconds);
-    }
-    response
 }

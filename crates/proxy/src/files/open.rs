@@ -7,7 +7,7 @@ use std::{
 use cap_std::{ambient_authority, fs::Dir};
 
 use super::{failure, not_found};
-use crate::handler::Refusal;
+use crate::answer::Refusal;
 
 pub enum Found {
     File(File),
