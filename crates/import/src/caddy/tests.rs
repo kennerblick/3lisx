@@ -460,3 +460,48 @@ fn mistakes_name_their_line() {
     ));
     assert_eq!(import.active_sites, 0);
 }
+
+#[test]
+fn forward_auth_only_lacks_the_login_page() {
+    const LOGIN: &str = "forward_auth authelia:9091 {\n uri /api/authz/forward-auth
+        copy_headers Remote-User Remote-Groups\n }\n";
+    let site = format!(
+        "a.example {{\n tls /c.pem /k.pem\n handle /public/* {{\n reverse_proxy app:1\n }}
+         handle {{\n {LOGIN} reverse_proxy app:1\n }}\n}}"
+    );
+    let (import, config) = import(&site);
+    let redirects_only = |config: &Config| {
+        let mut routes = config.sites.iter().flat_map(|site| &site.routes);
+        routes.all(|route| route.redirect.is_some() || route.path == "/public/")
+    };
+    assert!(redirects_only(&config), "{}", import.text);
+    for part in [
+        "# [[login]]",
+        "# path = \"/api/authz/forward-auth\"",
+        "# headers = [\"Remote-Groups\", \"Remote-User\"]",
+        "# login = \"authelia-9091\"",
+        "https://auth.example.com/?rd={url}",
+    ] {
+        assert!(import.text.contains(part), "{part} in {}", import.text);
+    }
+    // Only the path without a login of its own.
+    assert_eq!(import.text.matches("# login = ").count(), 1);
+
+    for (from, to) in [
+        ("a.example", "http://a.example"),
+        ("Remote-Groups", "Remote-Groups>X-Groups"),
+        ("uri /api", "uri {path}/api"),
+        ("uri /api/authz/forward-auth", "header_up X-Key 1"),
+        ("handle {", "handle_path /x/* {"),
+        ("authelia:9091 {", "/x/* authelia:9091 {"),
+    ] {
+        assert!(site.contains(from), "{from}");
+        let changed = super::import_text(&site.replacen(from, to, 1)).unwrap();
+        assert!(redirects_only(&parse(&changed.text).unwrap()), "{to}");
+        assert!(
+            !changed.text.contains("[[login]]"),
+            "{to}: {}",
+            changed.text
+        );
+    }
+}

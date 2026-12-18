@@ -1,11 +1,14 @@
-import type { Upstream } from "../api.ts";
+import type { Login, Upstream } from "../api.ts";
 import { Choice } from "../Choice.tsx";
 import { Field } from "../Field.tsx";
 import { texts } from "../texts.ts";
-import type { DraftRoute, Target } from "./draft.ts";
+import { type DraftRoute, PUBLIC, type Target } from "./draft.ts";
 
 interface Properties {
   route: DraftRoute;
+  /** Empty if the site has none. */
+  siteLogin: string;
+  logins: Login[];
   upstreams: Upstream[];
   pathProblems: string[];
   valueProblems: string[];
@@ -21,7 +24,8 @@ const EXAMPLES = {
 };
 
 export function RouteFields(properties: Properties) {
-  const { route, upstreams, pathProblems, valueProblems, onChange, onRemove } = properties;
+  const { route, siteLogin, logins, upstreams, pathProblems, valueProblems } = properties;
+  const { onChange, onRemove } = properties;
   const { path, target, value } = route;
   const targets = TARGETS.filter((one) => one !== "upstream" || upstreams.length > 0);
   const setTarget = (next: string) => {
@@ -38,6 +42,18 @@ export function RouteFields(properties: Properties) {
         onValue={(next) => onChange({ ...route, path: next })}
         problems={pathProblems}
       />
+      {logins.length > 0 && (
+        <Choice
+          label={texts.routeLogin}
+          value={route.login === PUBLIC && !siteLogin ? "" : route.login}
+          onValue={(login) => onChange({ ...route, login })}
+          options={[
+            ["", siteLogin ? texts.likeSite(siteLogin) : texts.openToEverybody],
+            ...(siteLogin ? [[PUBLIC, texts.openToEverybody] as [string, string]] : []),
+            ...logins.map(({ name }): [string, string] => [name, name]),
+          ]}
+        />
+      )}
       <Choice
         label={texts.target}
         value={target}

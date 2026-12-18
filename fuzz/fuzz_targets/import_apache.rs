@@ -6,7 +6,13 @@ use elisx_config::parse;
 use elisx_import::apache::import_text;
 use libfuzzer_sys::fuzz_target;
 
-const FILES: [&str; 5] = ["/srv/", "/srv/a.txt", "/srv/b/", "/srv/b/.htaccess", "/srv/c.php"];
+const FILES: [&str; 5] = [
+    "/srv/",
+    "/srv/a.txt",
+    "/srv/b/",
+    "/srv/b/.htaccess",
+    "/srv/c.php",
+];
 
 fuzz_target!(|text: &str| {
     let Ok(import) = import_text(text, &FILES) else {

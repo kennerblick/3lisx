@@ -8,7 +8,7 @@ use http_body_util::{Either, Full};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::Incoming,
-    header::{CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
+    header::{CACHE_CONTROL, CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
     http::uri::Authority,
 };
 
@@ -17,6 +17,7 @@ use crate::{
     answer::{Body, Refusal, header_value},
     endpoint::Current,
     forward::forward,
+    headers::remove_forged,
     listener::Listener,
     log::{LoggedBody, Record},
     routing::{Action, RoutePath, Site, requested_authority},
@@ -131,9 +132,10 @@ fn find_target<'a>(
 
 async fn respond(
     visit: &Visit<'_>,
-    request: Request<Incoming>,
+    mut request: Request<Incoming>,
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
+    remove_forged(request.headers_mut(), &visit.site.identity);
     if let Some(throttle) = &visit.site.throttle
         && !throttle.admit(visit.origin.client)
     {
@@ -149,11 +151,28 @@ async fn respond(
         .routes
         .find(&path)
         .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))?;
-    match &route.action {
-        Action::Redirect(target) => redirect(target, &visit.authority, &request),
-        Action::Serve(files) => files.respond(&request, &path).await,
-        Action::Forward(upstream) => forward(visit, upstream, request, record).await,
+    if matches!(route.action, Action::Forward(_)) && !path.is_unambiguous() {
+        return Err(Refusal::bad_request(
+            "backends could read the path differently",
+        ));
     }
+    let identity = match &route.login {
+        Some(login) => Some(login.ask(visit, &request).await?),
+        None => None,
+    };
+    let mut response = match &route.action {
+        Action::Redirect(target) => redirect(target, &visit.authority, &request)?,
+        Action::Serve(files) => files.respond(&request, &path).await?,
+        Action::Forward(upstream) => {
+            forward(visit, upstream, request, identity.as_ref(), record).await?
+        }
+    };
+    if identity.is_some() {
+        // Caches between 3lisx and the client must not give the answer to others.
+        let headers = response.headers_mut().entry(CACHE_CONTROL);
+        headers.or_insert(HeaderValue::from_static("private"));
+    }
+    Ok(response)
 }
 
 /// Temporary, because browsers keep permanent redirects even after a mistake has

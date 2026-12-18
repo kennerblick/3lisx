@@ -60,7 +60,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 20] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 21] {
     [
         ("/openapi.json", get(description)),
         (
@@ -87,6 +87,7 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 20] {
         ("/listeners", get(parts::listeners)),
         ("/certificates", get(parts::certificates)),
         ("/upstreams", get(parts::upstreams)),
+        ("/logins", get(parts::logins)),
         ("/sites", get(sites::list)),
         (
             "/sites/{name}",
@@ -133,8 +134,9 @@ async fn config(caller: Caller) -> Answer {
 
 async fn check(caller: Caller, body: Body) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    let result = core::send(Request::post("/check"), text(body)?).await?;
-    Ok(answer(JSON, result))
+    let active = Active::load().await?;
+    let result = parts::examine(&active, text(body)?).await?;
+    Ok(([(CONTENT_TYPE, JSON)], result.to_string()).into_response())
 }
 
 async fn versions(caller: Caller) -> Answer {

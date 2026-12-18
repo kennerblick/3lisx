@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use elisx_config::RequestLimit;
 
-use super::{Context, known};
+use super::{Context, known, login::Question};
 use crate::{
     Level::{Differs, LeftOut},
     directive::Directive,
@@ -21,7 +21,7 @@ const FOR_SITES: [&str; 4] = [
 ];
 
 /// What backends get from 3lisx in any case.
-const REQUESTED_HOST: [&str; 4] = [
+pub const REQUESTED_HOST: [&str; 4] = [
     "$host",
     "$host$is_request_port$request_port",
     "$host:$server_port",
@@ -55,6 +55,7 @@ pub struct Scope {
     pub key: Option<String>,
     /// What keeps visitors out, by kind.
     protection: BTreeMap<&'static str, bool>,
+    pub login: Question,
     /// Why the block cannot be used without somebody looking at it.
     pub doubts: Vec<String>,
 }
@@ -71,6 +72,7 @@ impl Default for Scope {
             chain: None,
             key: None,
             protection: BTreeMap::new(),
+            login: Question::default(),
             doubts: Vec::new(),
         }
     }
@@ -89,13 +91,22 @@ impl Scope {
             match setting.name.as_str() {
                 "add_header" => scope.added_headers.clear(),
                 "proxy_hide_header" => scope.hidden_headers.clear(),
-                "proxy_set_header" => scope.keeps_host = false,
+                "proxy_set_header" => {
+                    scope.keeps_host = false;
+                    scope.login.identity.clear();
+                }
+                "auth_request_set" => scope.login.answers.clear(),
+                "error_page" => scope.login.page = None,
                 "limit_req" => scope.limit = None,
                 "ssl_certificate" => scope.chain = None,
                 "ssl_certificate_key" => scope.key = None,
                 "allow" | "deny" => _ = scope.protection.remove("addresses"),
                 _ => {}
             }
+        }
+        // Other settings can use these variables before they are defined.
+        for setting in settings.clone().filter(|s| s.name == "auth_request_set") {
+            scope.login.define(setting);
         }
         for setting in settings {
             scope.apply(context, setting, place);
@@ -143,7 +154,9 @@ impl Scope {
             "ssl_certificate" => set_file(context, setting, &mut self.chain),
             "ssl_certificate_key" => set_file(context, setting, &mut self.key),
             "auth_basic" => self.protect(context, setting, "password", value != "off"),
-            "auth_request" => self.protect(context, setting, "request", value != "off"),
+            "auth_request" => self.login.setting = (value != "off").then(|| setting.clone()),
+            "auth_request_set" => {}
+            "error_page" if setting.has("401") => self.login.page = Some(setting.clone()),
             "ssl_verify_client" => self.protect(context, setting, "certificate", value != "off"),
             "internal" => self.protect(context, setting, "internal", true),
             "deny" => self.protect(context, setting, "addresses", true),
@@ -184,6 +197,10 @@ impl Scope {
 
     fn set_backend_header(&mut self, context: &mut Context, setting: &Directive) {
         let (name, value) = (setting.argument(0), setting.argument(1));
+        if self.login.is_identity(name, value) {
+            self.login.identity.push(setting.clone());
+            return;
+        }
         let message = match (name.to_ascii_lowercase().as_str(), value) {
             ("host", value) if REQUESTED_HOST.contains(&value) => {
                 self.keeps_host = true;

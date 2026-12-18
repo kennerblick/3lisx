@@ -140,6 +140,7 @@ fn convert(notes: Notes, sources: &[Source], names: &str) -> Result<Import, Stri
         known::explain_rest(&mut context.notes, &source.root);
     }
     let parts = Parts {
+        logins: Vec::new(),
         listeners: entries.into_iter().map(|entry| entry.listener).collect(),
         certificates: context.certificates,
         upstreams: context.upstreams,

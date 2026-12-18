@@ -67,6 +67,7 @@ fn site(certificates: &mut Vec<Certificate>, name: String, group: Group) -> Impo
     });
     let routes = routes.into_iter();
     let site = Site {
+        login: None,
         name: Some(name),
         hosts: group.hosts,
         listeners: group.listeners,

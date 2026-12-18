@@ -5,6 +5,7 @@ use elisx_config::Route;
 use super::{
     Context,
     location::{self, Location, Matcher},
+    login,
     redirect::Origin,
     scope::{Place, Scope},
 };
@@ -17,7 +18,8 @@ use crate::{
 /// How regular expressions for names that begin with a dot start.
 const HIDDEN: [&str; 5] = [r"/\.", r"\/\.", r"^/\.", r"(^|/)\.", r"(?:^|/)\."];
 
-struct Kept {
+struct Kept<'a> {
+    setting: &'a Directive,
     route: Route,
     action: Action,
     /// NGINX uses it for this path only, 3lisx also for everything below it.
@@ -33,7 +35,8 @@ pub fn convert(
     origin: &Origin,
 ) -> Vec<Route> {
     let rest = rest_of_site(context, server, scope);
-    let all = all_locations(server);
+    let mut all = all_locations(server);
+    all.retain(|location| !login::is_only_for_questions(server, location));
     let place = match all.len() + usize::from(rest.is_some()) {
         1 => Place::OnlyLocation,
         _ => Place::Location,
@@ -47,6 +50,12 @@ pub fn convert(
 
     let mut found = Vec::new();
     for location in server.named("location").chain(&rest) {
+        if login::is_only_for_questions(server, location) {
+            let message = "only for auth_request. Visitors who ask for this path get the answer \
+                           of the route around it instead of status 404";
+            context.notes.add(Differs, location, message);
+            continue;
+        }
         let matcher = Matcher::of(location);
         let is_error_page = is_plain_file(location)
             && matches!(&matcher, Matcher::Exact(path) if error_pages.contains(&path.as_str()));
@@ -125,7 +134,10 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
     let mut kept: Vec<Kept> = Vec::new();
     let mut missing = Vec::new();
     let mut patterns = Vec::new();
-    for location in found {
+    for mut location in found {
+        let reason = location.missing.take();
+        let reason = reason.filter(|reason| !scope.doubts.contains(reason));
+        scope.doubts.extend(reason);
         let Some(path) = location.matcher.path().map(str::to_owned) else {
             patterns.push(location);
             continue;
@@ -155,6 +167,7 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
             context.notes.add(Differs, location.setting, message);
         }
         kept.push(Kept {
+            setting: location.setting,
             route: action.route(path),
             action,
             is_widened: is_exact,
@@ -170,6 +183,7 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
             scope.doubt(context, setting, &message);
         }
     }
+    doubt_open_neighbours(context, scope, &kept);
     for location in patterns {
         let same_action = |kept: &Kept| {
             let is_single_redirect = kept.is_widened && kept.route.redirect.is_some();
@@ -186,4 +200,28 @@ fn arrange(context: &mut Context, scope: &mut Scope, found: Vec<Location>) -> Ve
         }
     }
     kept.into_iter().map(|kept| kept.route).collect()
+}
+
+/// NGINX compares paths as text, so `/admin` also protects `/admin.php`, and an exact path
+/// opens nothing below it. 3lisx would open both if the route around them has no login.
+fn doubt_open_neighbours(context: &mut Context, scope: &mut Scope, kept: &[Kept]) {
+    for one in kept {
+        let around = kept.iter().filter(|other| {
+            let (inner, outer) = (&one.route.path, &other.route.path);
+            contains(outer, inner) && !is_same(outer, inner)
+        });
+        let around = around.max_by_key(|other| other.route.path.len());
+        let Some(around) = around.filter(|around| around.route.login != one.route.login) else {
+            continue;
+        };
+        let (path, outer) = (&one.route.path, &around.route.path);
+        let message = if one.is_widened && around.route.login.is_some() {
+            format!("everything below {path:?} would not need the login of {outer:?} any more")
+        } else if !one.is_widened && one.route.login.is_some() && !path.ends_with('/') {
+            format!("NGINX also protects \"{path}x\", which would reach {outer:?} instead")
+        } else {
+            continue;
+        };
+        scope.doubt(context, one.setting, &message);
+    }
 }

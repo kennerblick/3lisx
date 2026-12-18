@@ -9,6 +9,7 @@ mod files;
 mod host_map;
 mod model;
 mod problem;
+mod protection;
 mod validate;
 mod write;
 
@@ -17,7 +18,8 @@ pub use files::{check_files, is_private};
 pub use host_map::HostMap;
 pub use model::*;
 pub use problem::{Problem, Severity};
-pub use validate::{check_host, check_path, check_server, validate};
+pub use protection::lost_protection;
+pub use validate::{check_host, check_login_page, check_path, check_server, validate};
 pub use write::{new_file, rename_file, replace_file, write_file};
 
 /// The configuration schema version this build understands.

@@ -83,6 +83,8 @@ erDiagram
     SITE }o--o| CERTIFICATE : uses
     SITE ||--|{ ROUTE : has
     ROUTE }o--o| UPSTREAM : "forwards to"
+    ROUTE }o--o| LOGIN : "is protected by"
+    LOGIN }o--|| UPSTREAM : asks
     UPSTREAM ||--|{ SERVER : contains
 ```
 
@@ -94,8 +96,9 @@ erDiagram
 | ACME | Certificate authority for automatic certificates and the agreement to its terms |
 | Certificate | Paths of the certificate chain and private key, or `acme = true` |
 | Upstream | A named group of backend servers with an optional check |
+| Login | A server that decides whether a request [may pass](#login) |
 | Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers) |
-| Route | Path prefix with exactly one action: `upstream`, `root` or `redirect` |
+| Route | Path prefix with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
 
 Rules for requests:
 
@@ -109,8 +112,11 @@ Rules for requests:
 - The longest path prefix wins, and only whole segments match: `/app` matches
   `/app/x` but not `/apple`.
 - Routes are compared with the decoded path without repeated slashes, the backend
-  receives the original. Paths that a backend could read differently, for example
-  with `..` segments, are refused with status 400.
+  receives the original. Paths with `..` segments are refused with status 400.
+- Some backends take an encoded slash (`%2f`), a backslash (`\`, `%5c`) or a semicolon (`;`,
+  `%3b`) for a separator, or decode a path twice (`%252f`). They could find another route than
+  3lisx, so routes with an `upstream` refuse such paths with status 400, also for WebSocket
+  ([ADR-0036](DECISIONS.md#adr-0036-login)). Queries may contain all of this.
 - A redirect is temporary (status 307), so that browsers do not keep a mistake.
   `{host}` and `{uri}` in its target stand for the requested host and the path
   with query.
@@ -159,12 +165,69 @@ rules of a shared cache:
 Check the backend before: a personal page with `Cache-Control: max-age=60` and without
 `private` would reach other visitors. The log shows `"cache": "hit"` or `"miss"`.
 
+### Login
+
+3lisx can ask another server for every request whether it may pass
+([ADR-0036](DECISIONS.md#adr-0036-login)). A complete example for Authelia is
+[`examples/login.toml`](../examples/login.toml):
+
+```toml
+[[login]]
+name = "authelia"
+upstream = "authelia"
+path = "/api/authz/auth-request"
+timeout_seconds = 5  # the default, at most 30
+headers = ["Remote-User", "Remote-Groups", "Remote-Name", "Remote-Email"]
+redirect = "https://auth.example.com/?rd={url}"
+
+[[site.route]]
+path = "/statistics"
+login = "authelia"
+upstream = "app"
+```
+
+`login` in a route protects this route. `login` in a `[[site]]` protects all routes that have
+none of their own, and `public = true` opens a single one of them.
+
+3lisx sends the login server a `GET` request with the headers of the visitor, but without the
+body. It adds `X-Forwarded-Method`, `-Proto`, `-Host`, `-Uri` and `-For` as well as
+`X-Original-Method`, `-URI` and `-URL`. Path and query have the same bytes as in the request to
+the backend.
+
+| Answer of the login server | What happens |
+| --- | --- |
+| 200 to 299 | The request passes. The backend gets the `headers` from the answer |
+| 401, or a redirect | Not logged in: status 303 to `redirect`, where `{url}` is the requested address. Without `redirect`, status 401 |
+| 403 | Status 403 |
+| Anything else, or no connection | Status 502 |
+| None within `timeout_seconds` | Status 503 |
+
+- Nothing else of the answer is used. Its body, cookies and redirects do not reach visitors.
+- Files, redirects and WebSocket are protected as well. An open WebSocket connection stays open
+  after a logout.
+- What clients send in the `headers` of any login is removed on every site, because a backend
+  may be reachable through several.
+- Answers of protected routes are never kept in the [cache](#cache) and get
+  `Cache-Control: private` if the backend sets nothing.
+- The questions do not count for the `limit` of a site, but at most 128 per login run at the
+  same time. Others wait, and the wait counts for `timeout_seconds`.
+- The check refuses a login on `http` listeners.
+
+The login only helps if nobody can reach the backend without 3lisx: let it listen on
+`127.0.0.1` or an internal network. The backend sees all cookies, also the one of the login.
+Authelia must not be reachable by others who could send it `X-Forwarded-For`.
+
+Set up the `[[login]]` in the configuration file. The GUI can choose it for sites and routes.
+Both the GUI and the API warn before a route becomes open that needed a login until now, and
+before an open route leads to a target that always needed one.
+
 ### Headers for backends
 
 The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto` are
-set by 3lisx, and values sent by the client are dropped, as are `Forwarded` and
-`X-Real-IP`. If 3lisx runs behind another proxy, backends therefore see the address
-of that proxy; trusted proxies will become configurable.
+set by 3lisx, and values sent by the client are dropped, as are `Forwarded`,
+`X-Real-IP` and headers in which some backends look for another path, such as
+`X-Original-URL` and `X-Rewrite-URL`. If 3lisx runs behind another proxy, backends
+therefore see the address of that proxy; trusted proxies will become configurable.
 
 ### Headers for browsers
 
@@ -346,6 +409,8 @@ Useful alarms: `elisx_backend_up == 0`, and less than 14 days left of a certific
 | Connecting to a backend | 5 seconds |
 | Silence of a backend before its response | 60 seconds, including attempts with other servers |
 | Answer to a backend check | 5 seconds |
+| Answer of a login server | 5 seconds, configurable; then status 503 |
+| Questions to a login server at a time | 128 for each login; further ones wait |
 | Connection without any progress | 75 seconds |
 | WebSocket connection without any message | 10 minutes |
 | Running requests after a stop signal | 30 seconds |
@@ -535,7 +600,7 @@ exist, the rest of this section is planned.
 | `GET /sites`, `GET /sites/{name}` | Sites of the active configuration | read-only |
 | `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | operator |
 | `POST /config/edit` | Show the configuration after a change of several parts, activate nothing | read-only |
-| `GET /listeners`, `GET /upstreams`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
+| `GET /listeners`, `GET /upstreams`, `GET /logins`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
 | `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site | operator |

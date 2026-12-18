@@ -3,6 +3,7 @@ mod headers;
 mod hosts;
 mod internal;
 mod listeners;
+mod login;
 mod routes;
 mod servers;
 #[cfg(test)]
@@ -16,10 +17,13 @@ use self::{
     hosts::{check_hosts, check_site_listeners},
     internal::check_internal_addresses,
     listeners::check_listeners,
+    login::{check_login, check_site_login},
     routes::check_routes,
     servers::check_upstream,
 };
-pub use self::{hosts::check_host, routes::check_path, servers::check_server};
+pub use self::{
+    hosts::check_host, login::check_login_page, routes::check_path, servers::check_server,
+};
 use crate::{Config, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
 
 type Names<'a> = HashMap<&'a str, usize>;
@@ -55,6 +59,11 @@ pub fn validate(config: &Config) -> Vec<Problem> {
         "upstream",
         config.upstreams.iter().map(|u| Some(&u.name)),
     );
+    let logins = names(
+        &mut report,
+        "login",
+        config.logins.iter().map(|l| Some(&l.name)),
+    );
     names(
         &mut report,
         "site",
@@ -69,6 +78,9 @@ pub fn validate(config: &Config) -> Vec<Problem> {
     check_certificates(&mut report, config);
     for (i, upstream) in config.upstreams.iter().enumerate() {
         check_upstream(&mut report, &format!("upstream[{i}]"), upstream);
+    }
+    for (i, login) in config.logins.iter().enumerate() {
+        check_login(&mut report, &format!("login[{i}]"), login, &upstreams);
     }
 
     // (listener index, lower-case host) -> where it was first used
@@ -85,6 +97,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
                 format!("unknown certificate {name:?}"),
             );
         }
+        check_site_login(&mut report, &at, site, config, &logins);
         if let Some(limit) = &site.limit {
             check_request_limit(&mut report, &at, limit);
         }

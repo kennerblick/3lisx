@@ -1,0 +1,61 @@
+# A site that only people with a login can see, with Authelia.
+# Check with: 3lisx check --no-files examples/login.toml
+version = 1
+
+[[listener]]
+name = "https"
+address = "0.0.0.0:443"
+protocol = "https"
+
+[[certificate]]
+name = "example"
+chain = "/etc/3lisx/certs/example.com/chain.pem"
+key = "/etc/3lisx/certs/example.com/key.pem"
+
+[[upstream]]
+name = "authelia"
+servers = ["http://127.0.0.1:9091"]
+
+[[upstream]]
+name = "app"
+servers = ["http://127.0.0.1:8080"]
+
+[[login]]
+name = "authelia"
+upstream = "authelia"
+path = "/api/authz/auth-request"
+# The app gets them from 3lisx. What visitors send in them is removed, on every site.
+headers = ["Remote-User", "Remote-Groups", "Remote-Name", "Remote-Email"]
+redirect = "https://auth.example.com/?rd={url}"
+
+# The page where people log in. It must not need a login itself.
+[[site]]
+hosts = ["auth.example.com"]
+listeners = ["https"]
+certificate = "example"
+
+[[site.route]]
+path = "/"
+upstream = "authelia"
+
+[[site]]
+hosts = ["app.example.com"]
+listeners = ["https"]
+certificate = "example"
+login = "authelia"
+
+[[site.route]]
+path = "/"
+upstream = "app"
+
+# Everybody may see this.
+[[site.route]]
+path = "/public"
+public = true
+upstream = "app"
+
+# The other way round, for a site where only a part is protected:
+# [[site.route]]
+# path = "/statistics"
+# login = "authelia"
+# upstream = "app"

@@ -13,10 +13,10 @@ been checked by outsiders yet.
 
   | Stage | Crates | Lines |
   | --- | --- | --- |
-  | 1. Server, reachable from the internet | `proxy`, `tls`, `config`, `certs`, `control`, `cli` | 6,200 |
-  | 2. Management, meant for `127.0.0.1` | `admin`, `scan`, and the GUI in `web/` | 2,300, and TypeScript |
+  | 1. Server, reachable from the internet | `proxy`, `tls`, `config`, `certs`, `control`, `cli` | 6,700 |
+  | 2. Management, meant for `127.0.0.1` | `admin`, `scan`, and the GUI in `web/` | 2,400, and TypeScript |
   | 3. Migration assistant, runs as root when an administrator starts it | `migrate` | 800 |
-  | Not needed for a first review | `import`, `survey` | 12,300 |
+  | Not needed for a first review | `import`, `survey` | 12,700 |
 
   The last two rows belong only to the separate program `3lisx-migrate`. The server contains
   none of their code, and what they write has to pass the same check as every configuration.
@@ -53,6 +53,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `forward.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
 | Paths and static files | Leaving the web root through encodings, links, hidden files | `proxy/src/routing.rs`, `files/` (opened with `cap-std`) | `files.rs`, fuzz `route_path` |
 | Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL |
+| Login for sites | A request passes without a yes, or with a forged name ([ADR-0036](DECISIONS.md#adr-0036-login)) | `proxy/src/login.rs`, `handler.rs`, `routing.rs`, `config/src/validate/login.rs` | `login.rs` in `proxy/tests`, fuzz `route_path`, `packaging/test/login.sh` against Authelia |
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
 | Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
 | Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `clients.rs`, `throttle.rs`, `connection.rs` | `limits.rs`, `http2_attacks.rs` |

@@ -86,8 +86,9 @@ The notes appear separately, each with file and line:
 
 ### Sites that are commented out
 
-3lisx has no passwords, address rules, conditions or regular expressions. A location that
-needs them is left out. If another route would then answer its requests, for example `/` for
+3lisx has no passwords, address rules, conditions or regular expressions, and for a login it
+needs a [server such as Authelia](ARCHITECTURE.md#login). A location that needs something else
+is left out. If another route would then answer its requests, for example `/` for
 a protected `/admin`, the whole site is commented out, and the reason is written above it.
 The same happens with settings that the import does not know, and with a wildcard such as
 `*.example.com` if `admin.example.com` is missing in the result.
@@ -108,9 +109,35 @@ application itself.
 | `client_max_body_size` | `max_body_mib`, also the 1 MiB that NGINX uses without an entry |
 | `limit_req` | `limit`, for a whole site |
 | `add_header`, `proxy_hide_header` | `headers`, for a whole site |
+| `auth_request`, `auth_request_set`, `error_page 401` | [Login](ARCHITECTURE.md#login), see below |
+
+### Logins
+
+`auth_request` becomes a `[[login]]` if 3lisx asks the same question: its location may only
+contain `proxy_pass` with a fixed address, settings without influence on the answer, and the
+usual headers such as `X-Original-URL $scheme://$http_host$request_uri`. Backends must get the
+names of users under the same name as from the login server. Everything else leaves the
+location out.
+
+NGINX compares paths as text: `location /admin` also protects `/admin.php`. 3lisx compares whole
+parts of a path. If the route around it has another login or none, the site stays commented out.
+`location /admin/` does not have this problem, but check who answers `/admin` itself.
+
+The configuration from the documentation of Authelia contains
+
+```nginx
+auth_request_set $redirection_url $upstream_http_location;
+error_page 401 =302 $redirection_url;
+```
+
+Only Authelia knows this address, but 3lisx needs it in the configuration. The site is
+translated completely and stays commented out. Add
+`redirect = "https://auth.example.com/?rd={url}"` with your address to the `[[login]]` and
+remove the `#`. With a fixed address in `error_page`, nothing is missing.
 
 ### Differences without a note
 
+- Paths with `%2f`, `\`, `;` or double encoding are not forwarded, they get status 400.
 - A host that no site has gets status 421. NGINX uses the first site instead.
 - `/app/` also stands for `/app`.
 - Backends also get headers whose names contain underscores. NGINX removes them.
@@ -218,8 +245,12 @@ protection that 3lisx does not have.
 | `redir` | Redirect with status 307 |
 | `header`, `header_down`, `request_body` | `headers` and `max_body_mib`, for a whole site |
 
-Left out are, among others, passwords, `forward_auth`, `respond`, changed paths, PHP, and
-certificates that Caddy issues itself, for example for `localhost`.
+Left out are, among others, passwords, `respond`, changed paths, PHP, and certificates that
+Caddy issues itself, for example for `localhost`.
+
+`forward_auth` with `uri` and `copy_headers` becomes a [login](ARCHITECTURE.md#login), but the
+site stays commented out: Caddy passes on the redirect of the login server, 3lisx needs the
+address of the page in `redirect`.
 
 `try_files {path} /index.html` is translated without its last part, which single-page
 applications need: addresses that are no files lead to status 404. A note says so.

@@ -48,12 +48,12 @@ const GROUPS: &[Group] = &[
     (
         NotNeeded,
         "variables are not supported, every place that needs one has its own note",
-        "geo map set split_clients uninitialized_variable_warn",
+        "geo map set set_escape_uri split_clients uninitialized_variable_warn",
     ),
     (
         NotNeeded,
         "only matters for protected locations, which are left out",
-        "allow auth_basic_user_file auth_delay auth_request_set satisfy ssl_client_certificate \
+        "allow auth_basic_user_file auth_delay satisfy ssl_client_certificate \
          ssl_crl ssl_verify_depth",
     ),
     (

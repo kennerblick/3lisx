@@ -16,6 +16,10 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs`, `files.rs` |
 | Leaving the directory through links | | Status 404 | `files.rs` |
 | WebSocket connection without the agreement of the backend | CVE-2019-17567 | Nothing is passed on | `websocket.rs` |
+| Reaching a protected path through a spelling that only the backend understands (`%2f`, `%5c`, `;`, `%252f`) | CVE-2025-0108 | **Was possible for routes**, now status 400 on all routes that forward | `routing.rs`, `login.rs` |
+| Naming another path in a header (`X-Original-URL`, `X-Rewrite-URL`) | CVE-2018-14773 | Headers are removed | `headers.rs`, `login.rs` |
+| Forged name of a user for the backend (`Remote-User`, `Remote_User`), or removing the real one with `Connection` | | Headers are removed on every site, then set from the answer of the login server | `login.rs` |
+| Overloading or stopping the login server so that requests pass | | Nobody passes, other routes go on | `login.rs` |
 | Many parts of a file at once | CVE-2011-3192 | Answered with the whole file | `files/conditions.rs` |
 | Making the proxy contact another server | CVE-2021-40438, CVE-2021-44224 | Goes to the configured backend or is refused | `forwarding.rs` |
 | A second request hidden in the first | CVE-2021-33193, CVE-2022-22720, CVE-2023-25690 | Refused, the backend sees nothing | `smuggling.rs`, `http2_attacks.rs` |

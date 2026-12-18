@@ -19,6 +19,8 @@ pub struct Config {
     pub certificates: Vec<Certificate>,
     #[serde(default, rename = "upstream")]
     pub upstreams: Vec<Upstream>,
+    #[serde(default, rename = "login")]
+    pub logins: Vec<Login>,
     #[serde(default, rename = "site")]
     pub sites: Vec<Site>,
 }
@@ -168,6 +170,32 @@ impl Check {
     }
 }
 
+/// A server that decides for every request whether it may pass, such as Authelia (ADR-0036).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    pub name: String,
+    pub upstream: String,
+    /// Where the server answers such questions, may contain a query.
+    pub path: String,
+    /// The longest wait for its answer.
+    #[serde(default = "Login::default_timeout")]
+    pub timeout_seconds: u64,
+    /// Taken from its answer and given to the backend. Never accepted from clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
+    /// The page where people log in. `{url}` is replaced by the address they asked for.
+    /// Without it, they get status 401.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirect: Option<String>,
+}
+
+impl Login {
+    pub fn default_timeout() -> u64 {
+        5
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
@@ -180,6 +208,9 @@ pub struct Site {
     /// Required when any listener is `https`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<String>,
+    /// Name of the login for all routes that have none of their own and are not public.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<RequestLimit>,
     /// The largest body of a request that is forwarded, 100 without an entry.
@@ -204,6 +235,12 @@ impl Site {
     pub fn max_body_bytes(&self) -> u64 {
         u64::from(self.max_body_mib.unwrap_or(Self::DEFAULT_MAX_BODY_MIB)) << 20
     }
+
+    /// The login that a request to this route needs. `None` if it is open to everybody.
+    pub fn login_of<'a>(&'a self, route: &'a Route) -> Option<&'a str> {
+        let of_site = self.login.as_deref().filter(|_| !route.public);
+        route.login.as_deref().or(of_site)
+    }
 }
 
 /// For every client on its own. Addresses of the same IPv6 network (/64) count as
@@ -222,6 +259,12 @@ pub struct RequestLimit {
 pub struct Route {
     /// Path prefix, matched on segment boundaries.
     pub path: String,
+    /// Name of the login that protects this route.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    /// Open to everybody, although the site has a login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
     /// Directory with static files. The whole requested path is appended to it.

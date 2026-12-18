@@ -40,6 +40,7 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         return None;
     }
 
+    context.server = Some(server.clone());
     let settings = server.children().iter();
     let settings = settings.filter(|s| !OWN.contains(&s.name.as_str()));
     let mut scope = outer.enter(context, settings, Place::Server);
@@ -66,10 +67,17 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         return None;
     }
 
+    let is_unencrypted = listeners.iter().any(|l| l.protocol == Protocol::Http);
+    if is_unencrypted && routes.iter().any(|route| route.login.is_some()) {
+        let message = "a login needs HTTPS only, otherwise others can read its cookie";
+        scope.doubt(context, server, message);
+    }
+
     let name = new_name(&hosts[0], context.site_names.iter().map(String::as_str));
     context.site_names.push(name.clone());
     let has_backend = routes.iter().any(|route| route.upstream.is_some());
     let site = Site {
+        login: None,
         name: Some(name),
         certificate: certificate(context, server, &listeners, &hosts, &mut scope),
         limit: scope.limit.clone(),

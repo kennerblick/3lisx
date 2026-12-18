@@ -12,14 +12,7 @@ pub(super) fn check_upstream(report: &mut Report, at: &str, upstream: &Upstream)
 }
 
 fn check_check(report: &mut Report, at: &str, check: &Check) {
-    let path = &check.path;
-    let is_path = path.starts_with('/') && !path.contains('#');
-    if !is_path || path.parse::<PathAndQuery>().is_err() {
-        report.error(
-            format!("{at}.path"),
-            format!("invalid path {path:?}: must start with '/' and contain no '#'"),
-        );
-    }
+    check_request_path(report, format!("{at}.path"), &check.path);
     if !(200..=599).contains(&check.status) {
         report.error(format!("{at}.status"), "must be between 200 and 599");
     }
@@ -27,6 +20,17 @@ fn check_check(report: &mut Report, at: &str, check: &Check) {
         report.error(
             format!("{at}.interval_seconds"),
             format!("must be between 1 and {LONGEST_INTERVAL}"),
+        );
+    }
+}
+
+/// A path that 3lisx itself asks for, with or without a query.
+pub(super) fn check_request_path(report: &mut Report, at: String, path: &str) {
+    let is_path = path.starts_with('/') && !path.contains('#');
+    if !is_path || path.parse::<PathAndQuery>().is_err() {
+        report.error(
+            at,
+            format!("invalid path {path:?}: must start with '/' and contain no '#'"),
         );
     }
 }

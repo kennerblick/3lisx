@@ -428,6 +428,27 @@
         }
       }
     },
+    "/logins": {
+      "get": {
+        "operationId": "listLogins",
+        "summary": "Logins of the active configuration",
+        "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
+        "responses": {
+          "200": {
+            "description": "In the order of the configuration.",
+            "headers": { "ETag": { "$ref": "#/components/headers/Version" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Login" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/Internal" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/sites": {
       "get": {
         "operationId": "listSites",
@@ -913,6 +934,19 @@
           "check": { "$ref": "#/components/schemas/HealthCheck" }
         }
       },
+      "Login": {
+        "type": "object",
+        "description": "A server that decides for every request whether it may pass.",
+        "required": ["name", "upstream", "path", "timeout_seconds"],
+        "properties": {
+          "name": { "type": "string" },
+          "upstream": { "type": "string" },
+          "path": { "type": "string" },
+          "timeout_seconds": { "type": "integer" },
+          "headers": { "type": "array", "items": { "type": "string" } },
+          "redirect": { "type": "string" }
+        }
+      },
       "HealthCheck": {
         "type": "object",
         "required": ["path"],
@@ -931,6 +965,10 @@
           "hosts": { "type": "array", "items": { "type": "string" } },
           "listeners": { "type": "array", "items": { "type": "string" } },
           "certificate": { "type": "string", "description": "Required if a listener uses HTTPS." },
+          "login": {
+            "type": "string",
+            "description": "Name of a [[login]] for all routes that have none of their own and are not public."
+          },
           "limit": { "$ref": "#/components/schemas/RequestLimit" },
           "max_body_mib": {
             "type": "integer",
@@ -1004,6 +1042,12 @@
         "required": ["path"],
         "properties": {
           "path": { "type": "string", "description": "Beginning of the path, whole segments." },
+          "login": { "type": "string", "description": "Name of the [[login]] that protects it." },
+          "public": {
+            "type": "boolean",
+            "default": false,
+            "description": "Open to everybody, although the site has a login."
+          },
           "upstream": { "type": "string" },
           "root": { "type": "string", "description": "Directory with static files." },
           "redirect": { "type": "string", "description": "May contain `{host}` and `{uri}`." }

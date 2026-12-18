@@ -3,6 +3,28 @@
 What changes for users of 3lisx. Each release gets a section, with the steps an update needs.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- A login for routes or whole sites: 3lisx asks a server such as Authelia for every request
+  ([Login](docs/ARCHITECTURE.md#login),
+  [ADR-0036](docs/DECISIONS.md#adr-0036-login)). The GUI can choose it, and GUI and API warn
+  before a route loses it.
+- `3lisx-migrate import nginx` translates `auth_request`, `import caddy` translates
+  `forward_auth` except for the address of the login page.
+
+### Security
+
+- Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double
+  encoding with status 400. Before, such a path could belong to another route than the one
+  that the backend saw. **Applications that need such paths do not work behind 3lisx any more.**
+- `X-Original-URL`, `X-Rewrite-URL` and similar headers from clients are removed.
+
+### Update
+
+- The check refuses routes with an `upstream` and a semicolon in their path.
+
 ## 0.1.0 - 2026-12-17
 
 The first release, so nothing needs to be updated. 3lisx is in early development and not for

@@ -5,10 +5,10 @@ mod servers;
 
 use std::{error::Error, iter, sync::Arc, time::Duration};
 
-use http_body_util::{LengthLimitError, Limited};
+use http_body_util::{Empty, LengthLimitError, Limited};
 use hyper::{
     Request, Response, StatusCode, Uri, Version,
-    body::Incoming,
+    body::{Body, Bytes, Incoming},
     header::UPGRADE,
     http::uri::{PathAndQuery, Scheme},
 };
@@ -19,6 +19,7 @@ pub use self::client::Clients;
 use self::{
     body::SharedBody,
     check::Check,
+    client::Client,
     servers::{Server, Servers},
 };
 use crate::{
@@ -72,16 +73,41 @@ impl Upstream {
         self.servers.iter().map(Arc::as_ref)
     }
 
-    /// Expects headers that are already prepared for a backend. Another server is
-    /// only tried if there was no connection: otherwise the request may already
-    /// have had an effect.
+    /// Expects headers that are already prepared for a backend.
     pub async fn forward(
         &self,
         request: Request<Limited<Incoming>>,
-        activity: Arc<Activity>,
+        activity: &Arc<Activity>,
     ) -> Result<Response<Incoming>, Refusal> {
+        let request = request.map(|body| SharedBody::new(ActiveBody::new(body, activity.clone())));
+        self.send(&self.clients.requests, request, activity).await
+    }
+
+    /// The same for a request of 3lisx itself, which has no body.
+    pub async fn ask(
+        &self,
+        request: Request<Empty<Bytes>>,
+        activity: &Arc<Activity>,
+    ) -> Result<Response<Incoming>, Refusal> {
+        self.send(&self.clients.checks, request, activity).await
+    }
+
+    /// Another server is only tried if there was no connection: otherwise the request may
+    /// already have had an effect.
+    async fn send<B>(
+        &self,
+        client: &Client<B>,
+        request: Request<B>,
+        activity: &Activity,
+    ) -> Result<Response<Incoming>, Refusal>
+    where
+        B: Body<Data = Bytes, Error: Into<Box<dyn Error + Send + Sync>>>
+            + Clone
+            + Send
+            + Unpin
+            + 'static,
+    {
         let (mut head, body) = request.into_parts();
-        let body = SharedBody::new(ActiveBody::new(body, activity.clone()));
         head.version = Version::HTTP_11;
         let may_switch = head.headers.contains_key(UPGRADE);
 
@@ -91,7 +117,7 @@ impl Upstream {
                 .map_err(|e| Refusal::bad_request(e.to_string()))?;
             let request = Request::from_parts(head.clone(), body.clone());
             let result = tokio::select! {
-                result = self.clients.requests.request(request) => result,
+                result = client.request(request) => result,
                 () = activity.stalled(self.response_timeout) => {
                     return Err(Refusal::new(StatusCode::GATEWAY_TIMEOUT, "backend did not respond"));
                 }

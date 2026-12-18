@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use axum::http::{Request, StatusCode};
-use elisx_config::{Certificate, Site, Upstream};
+use elisx_config::{Certificate, Site, Upstream, lost_protection, parse};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,6 +44,12 @@ pub async fn upstreams(caller: Caller) -> Answer {
     active.answer(&json!(active.config()?.upstreams))
 }
 
+pub async fn logins(caller: Caller) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    let active = Active::load().await?;
+    active.answer(&json!(active.config()?.logins))
+}
+
 /// New contents by name, `null` removes.
 type Changes = BTreeMap<String, Option<Value>>;
 
@@ -67,11 +73,25 @@ pub async fn edit(caller: Caller, body: Body) -> Answer {
     apply::<Upstream>(&mut text, edit.upstream)?;
     apply::<Site>(&mut text, edit.site)?;
 
-    let checked = core::send(Request::post("/check"), text.clone()).await?;
-    let mut content: Value =
-        serde_json::from_str(checked.body()).map_err(|e| Problem::internal(e.to_string()))?;
+    let mut content = examine(&active, text.clone()).await?;
     content["configuration"] = text.into();
     active.answer(&content)
+}
+
+/// Checks the text and compares it with the active configuration to find routes that lose
+/// their login.
+pub async fn examine(active: &Active, text: String) -> Result<Value, Problem> {
+    let new = parse(&text);
+    let checked = core::send(Request::post("/check"), text).await?;
+    let mut content: Value =
+        serde_json::from_str(checked.body()).map_err(|e| Problem::internal(e.to_string()))?;
+    if let (Ok(old), Ok(new)) = (active.config(), new)
+        && let Some(problems) = content["problems"].as_array_mut()
+    {
+        let warnings = lost_protection(&old, &new);
+        problems.extend(warnings.iter().map(|warning| json!(warning)));
+    }
+    Ok(content)
 }
 
 fn apply<T: Part>(text: &mut String, changes: Changes) -> Result<(), Problem> {

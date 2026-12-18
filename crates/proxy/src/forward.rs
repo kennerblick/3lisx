@@ -2,7 +2,7 @@ use std::sync::{Arc, PoisonError};
 
 use http_body_util::{Either, Full, Limited};
 use hyper::{
-    Method, Request, Response, StatusCode,
+    HeaderMap, Method, Request, Response, StatusCode,
     body::{Body as _, Incoming},
     upgrade::{self, OnUpgrade},
 };
@@ -18,15 +18,20 @@ use crate::{
     websocket::{self, Tunnel},
 };
 
-/// Answers a request from the cache or with the answer of a backend.
+/// Answers a request from the cache or with the answer of a backend. `identity` says who is
+/// logged in, and such an answer is only for this client.
 pub async fn forward(
     visit: &Visit<'_>,
     upstream: &Upstream,
     mut request: Request<Incoming>,
+    identity: Option<&HeaderMap>,
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
     record.upstream = Some(upstream.name().into());
-    let cached = look_up(visit, &request);
+    let cached = match identity {
+        Some(_) => None,
+        None => look_up(visit, &request),
+    };
     if let Some((cache, lookup)) = &cached
         && let Some(answer) = cache.answer(lookup)
     {
@@ -39,10 +44,14 @@ pub async fn forward(
 
     let codings = wanted_codings(visit, &request);
     let client = prepare(visit, &mut request)?;
+    // Not before: a client can name headers in `Connection` that are removed then.
+    for (name, value) in identity.into_iter().flatten() {
+        request.headers_mut().append(name, value.clone());
+    }
     // Not every client announces the size.
     let max_body = usize::try_from(visit.site.max_body).unwrap_or(usize::MAX);
     let request = request.map(|body| Limited::new(body, max_body));
-    let mut response = upstream.forward(request, visit.activity.clone()).await?;
+    let mut response = upstream.forward(request, visit.activity).await?;
     if let Some(client) = client {
         open_tunnel(visit, client, &mut response);
     }
