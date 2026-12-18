@@ -24,7 +24,7 @@ impl Running {
         let directory = std::env::temp_dir().join(format!("elisx-{name}-{}", std::process::id()));
         fs::create_dir(&directory).unwrap();
         fs::write(directory.join("config.toml"), config(&directory)).unwrap();
-        let mut process = Command::new(env!("CARGO_BIN_EXE_3lisx"))
+        let mut process = Command::new(crate::program())
             .arg("run")
             .arg(directory.join("config.toml"))
             .env("SSL_CERT_FILE", directory.join("localhost"))

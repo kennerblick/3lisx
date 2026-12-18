@@ -1,0 +1,29 @@
+[package]
+name = "elisx-migrate"
+description = "Moves websites from other web servers to 3lisx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "3lisx-migrate"
+path = "src/main.rs"
+
+[dependencies]
+elisx-config = { path = "../config" }
+elisx-import = { path = "../import" }
+elisx-survey = { path = "../survey" }
+elisx-tls = { path = "../tls" }
+
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+url = "2"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+
+[lints]
+workspace = true

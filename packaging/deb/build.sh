@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds a Debian package from an executable. It installs what packaging/install.sh installs,
+# Builds a Debian package from 3lisx and 3lisx-migrate, which lies next to it. It installs what packaging/install.sh installs,
 # but below /usr, and starts nothing (ADR-0034).
-# Usage: packaging/deb/build.sh <executable> <version> <amd64 or arm64> <output directory>
+# Usage: packaging/deb/build.sh <3lisx> <version> <amd64 or arm64> <output directory>
 set -euo pipefail
 program=$(realpath "$1")
 version=$2
@@ -14,6 +14,7 @@ root=$(mktemp -d)
 trap 'rm -r "$root"' EXIT
 chmod 755 "$root"
 install -D --mode 755 "$program" "$root/usr/bin/3lisx"
+install -D --mode 755 "$(dirname "$program")/3lisx-migrate" "$root/usr/bin/3lisx-migrate"
 for unit in 3lisx.service 3lisx-admin.service; do
     mkdir -p "$root/usr/lib/systemd/system"
     sed 's|/usr/local/bin/3lisx|/usr/bin/3lisx|' "$packaging/$unit" \

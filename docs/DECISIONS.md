@@ -741,3 +741,10 @@ changed without a decision of the administrator.
 they are stopped only after a confirmation for exactly this switch, and they can always be
 restored. Servers in containers are found and reported, not switched. The one-line installer
 works only from the first release on.
+
+**Change on 2026-12-18.** All of this is now a program of its own, `3lisx-migrate`. The
+importers are more than half of the code and only an administrator uses them, so the server
+and its security review get smaller without them. `3lisx migrate` became `3lisx-migrate`,
+`3lisx import` and `3lisx survey` became `3lisx-migrate import` and `3lisx-migrate survey`,
+also where earlier decisions name them. The package installs both programs, the container
+image only the server.

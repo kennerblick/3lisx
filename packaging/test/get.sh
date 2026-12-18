@@ -23,7 +23,7 @@ echo "$output"
 expect "steps shown" 1 "$(grep -c '^+ sha256sum --check checksum' <<< "$output")"
 expect "installed" "3lisx $version" "$(3lisx --version)"
 expect "nothing started" inactive "$(systemctl is-active 3lisx || true)"
-expect "assistant named" 1 "$(grep -c 'Next: sudo 3lisx migrate' <<< "$output")"
+expect "assistant named" 1 "$(grep -c 'Next: sudo 3lisx-migrate' <<< "$output")"
 
 apt-get remove --yes --quiet 3lisx > /dev/null
 echo changed >> "$(echo "$release"/3lisx_*.deb)"

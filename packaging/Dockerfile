@@ -15,13 +15,14 @@ WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY --from=web /web/dist web/dist
-RUN cargo auditable build --release --locked --package elisx
+RUN cargo auditable build --release --locked --package elisx --package elisx-migrate
 # User 65532 runs the server, 65533 the management. The directory of the control socket
 # hands down its group to the socket (setgid).
 RUN mkdir --parents /empty/server /empty/admin /empty/run \
     && mkdir --mode 700 /empty/server/3lisx /empty/admin/3lisx-admin \
     && mkdir --mode 2750 /empty/run/3lisx
 
+# Without 3lisx-migrate, which takes over web servers of the machine itself.
 # Only the C library and certificate authorities: no shell, no package manager.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /source/target/release/3lisx /usr/local/bin/3lisx

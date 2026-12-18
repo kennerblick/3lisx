@@ -3,12 +3,10 @@ use std::{fs, time::SystemTime};
 use elisx_certs::Certificates;
 use elisx_config::{Config, Problem};
 use elisx_proxy::{CertificateInUse, Limits, Server, event};
+use elisx_tls::examine;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::{
-    check::examine,
-    history::{History, Origin, version_of},
-};
+use crate::history::{History, Origin, version_of};
 
 /// The server, the configuration in force and the care for its certificates.
 pub struct Service {

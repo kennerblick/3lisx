@@ -9,14 +9,23 @@ not run.
 | Command | Purpose |
 | --- | --- |
 | `3lisx check <config.toml>` | Find mistakes, change nothing. `--no-files` skips files and certificates |
-| `sudo 3lisx migrate` | Find web servers on this machine, import the configuration of one, write it, try it on other ports and switch to 3lisx, each after a confirmation; run again, switch back, see [Migration](MIGRATION.md#with-the-assistant) |
-| `3lisx survey [--json] <url>` | Look at a running website from outside and report what matters for a move to 3lisx, see [Migration](MIGRATION.md#before-the-move-look-at-the-running-site) |
-| `3lisx import nginx <nginx.conf>` | Translate a configuration of NGINX and print it, change nothing. The notes about differences go to the standard error, see [Migration](MIGRATION.md) |
-| `3lisx import traefik <file> ...` | The same for all files of Traefik and Compose that belong together |
-| `3lisx import caddy <Caddyfile>` | The same for a Caddyfile with everything that it imports |
-| `3lisx import apache <httpd.conf>` | The same for a configuration of Apache. Also looks into the directories of the websites |
-| `3lisx import haproxy <haproxy.cfg> ...` | The same for all files that HAProxy gets with `-f`, in the same order |
 | `3lisx run <config.toml>` | Check and serve. Usually started by systemd or a container |
+
+## Moving from another web server
+
+`3lisx-migrate` is a program of its own, installed together with 3lisx but not part of the
+container image. Exit status: 0 success, 1 nothing usable or something stands in the way,
+2 wrong usage or a file that cannot be read.
+
+| Command | Purpose |
+| --- | --- |
+| `sudo 3lisx-migrate` | Find web servers on this machine, import the configuration of one, write it, try it on other ports and switch to 3lisx, each after a confirmation; run again, switch back, see [Migration](MIGRATION.md#with-the-assistant) |
+| `3lisx-migrate survey [--json] <url>` | Look at a running website from outside and report what matters for a move to 3lisx, see [Migration](MIGRATION.md#before-the-move-look-at-the-running-site) |
+| `3lisx-migrate import nginx <nginx.conf>` | Translate a configuration of NGINX and print it, change nothing. The notes about differences go to the standard error, see [Migration](MIGRATION.md) |
+| `3lisx-migrate import traefik <file> ...` | The same for all files of Traefik and Compose that belong together |
+| `3lisx-migrate import caddy <Caddyfile>` | The same for a Caddyfile with everything that it imports |
+| `3lisx-migrate import apache <httpd.conf>` | The same for a configuration of Apache. Also looks into the directories of the websites |
+| `3lisx-migrate import haproxy <haproxy.cfg> ...` | The same for all files that HAProxy gets with `-f`, in the same order |
 
 ## Running server
 

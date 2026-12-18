@@ -69,13 +69,18 @@ jobs:
           persist-credentials: false
       - run: docker build --file packaging/Dockerfile --tag 3lisx .
       - run: packaging/test/container.sh 3lisx
-      - name: Take the executable out of the image
+      - name: Take the executables out of the image
         run: |
           mkdir -p "dist/$NAME"
           container=$(docker create 3lisx)
           docker cp "$container:/usr/local/bin/3lisx" "dist/$NAME/3lisx"
           docker rm "$container" > /dev/null
+          docker build --file packaging/Dockerfile --target build --tag 3lisx-build .
+          container=$(docker create 3lisx-build)
+          docker cp "$container:/source/target/release/3lisx-migrate" "dist/$NAME/3lisx-migrate"
+          docker rm "$container" > /dev/null
           "dist/$NAME/3lisx" --version
+          "dist/$NAME/3lisx-migrate" --version
           cp LICENSE README.md CHANGELOG.md "dist/$NAME/"
           tar --create --gzip --file "dist/$NAME.tar.gz" --directory dist "$NAME"
           packaging/deb/build.sh "dist/$NAME/3lisx" "${{ needs.check.outputs.version }}" \

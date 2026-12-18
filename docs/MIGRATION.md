@@ -3,7 +3,7 @@
 ## Before the move: look at the running site
 
 ```console
-3lisx survey https://example.com/
+3lisx-migrate survey https://example.com/
 ```
 
 Reads the site like a visitor, and only its host: at most 200 pages, one request per second,
@@ -27,7 +27,7 @@ is the reliable part. Only survey sites that you run.
 ## With the assistant
 
 ```console
-sudo 3lisx migrate
+sudo 3lisx-migrate
 ```
 
 Finds NGINX, Apache, Caddy, HAProxy and Traefik as systemd knows them, with their state and
@@ -39,7 +39,7 @@ every note and asks before it writes the result:
 - otherwise to `/etc/3lisx/config.migrated.toml`, and the existing file stays as it is.
 
 It checks what it wrote. Up to here the old server keeps running. Traefik and servers in
-containers are only reported: name their files with `3lisx import`.
+containers are only reported: name their files with `3lisx-migrate import`.
 
 If the old server runs, it then offers a trial next to it. 3lisx starts as a temporary unit
 `3lisx-trial`, with the user of the service, its own state and every listener on its port
@@ -59,7 +59,7 @@ If it wrote `/etc/3lisx/config.toml` and the old server runs, it offers the swit
    with another status or not at all, it switches back at once.
 
 Hosts that did not answer the old server, for example because their certificate is not
-trusted here, cannot be compared; check them yourself. Run `sudo 3lisx migrate` again to
+trusted here, cannot be compared; check them yourself. Run `sudo 3lisx-migrate` again to
 switch back: both services return to the recorded state. The files of the old server are
 never changed, and `/etc/3lisx/config.toml` stays for the next attempt.
 
@@ -69,7 +69,7 @@ With a configuration of 3lisx already in place, combine the two by hand and see
 ## From NGINX
 
 ```console
-3lisx import nginx /etc/nginx/nginx.conf > config.toml
+3lisx-migrate import nginx /etc/nginx/nginx.conf > config.toml
 ```
 
 The command reads the file with everything that it includes, prints a configuration for
@@ -135,7 +135,7 @@ Usually it is easier to let 3lisx obtain them, see
 ## From Traefik
 
 ```console
-3lisx import traefik traefik.yml dynamic.yml compose.yml > config.toml
+3lisx-migrate import traefik traefik.yml dynamic.yml compose.yml > config.toml
 ```
 
 Give the command all files that belong together, in any order: the static and the dynamic
@@ -151,7 +151,7 @@ In both cases, import its own output. It can contain passwords, so delete the fi
 
 ```console
 docker compose config > all.yml
-3lisx import traefik all.yml > config.toml
+3lisx-migrate import traefik all.yml > config.toml
 ```
 
 ### What is translated
@@ -191,7 +191,7 @@ Docker network. Otherwise replace them by addresses.
 ## From Caddy
 
 ```console
-3lisx import caddy /etc/caddy/Caddyfile > config.toml
+3lisx-migrate import caddy /etc/caddy/Caddyfile > config.toml
 ```
 
 The command reads the Caddyfile with everything that it imports. Caddy does not have to be
@@ -243,13 +243,13 @@ Try the result on other ports while Caddy keeps running, as described in
 ## From Apache
 
 ```console
-3lisx import apache /etc/httpd/conf/httpd.conf > config.toml
+3lisx-migrate import apache /etc/httpd/conf/httpd.conf > config.toml
 ```
 
 On Debian and Ubuntu, the configuration needs the variables from `envvars`:
 
 ```console
-sudo sh -c '. /etc/apache2/envvars && 3lisx import apache /etc/apache2/apache2.conf' > config.toml
+sudo sh -c '. /etc/apache2/envvars && 3lisx-migrate import apache /etc/apache2/apache2.conf' > config.toml
 ```
 
 The command reads the file with everything that it includes. Apache does not have to be
@@ -294,7 +294,7 @@ Try the result on other ports while Apache keeps running, as described in
 ## From HAProxy
 
 ```console
-3lisx import haproxy /etc/haproxy/haproxy.cfg > config.toml
+3lisx-migrate import haproxy /etc/haproxy/haproxy.cfg > config.toml
 ```
 
 If HAProxy gets several files with `-f`, name all of them in the same order. HAProxy does not

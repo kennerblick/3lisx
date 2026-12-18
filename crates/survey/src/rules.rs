@@ -77,7 +77,7 @@ pub static REWRITES: Rule = rule(
     Hint,
     "Redirects to other paths",
     "The old server may change addresses with patterns. 3lisx redirects by prefix only; \
-     `3lisx import` shows which rules it cannot translate.",
+     `3lisx-migrate import` shows which rules it cannot translate.",
 );
 pub static HTTP3: Rule = rule(
     "http3",

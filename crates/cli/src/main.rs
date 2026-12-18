@@ -3,12 +3,9 @@ mod check;
 mod client;
 mod control;
 mod history;
-mod import;
-mod migrate;
 mod run;
 mod service;
 mod signals;
-mod survey;
 
 use std::{env, process::ExitCode};
 
@@ -16,13 +13,6 @@ const USAGE: &str = "\
 Usage:
   3lisx run <config.toml>                  check a configuration and serve it
   3lisx check [--no-files] <config.toml>   validate a configuration, change nothing
-  3lisx import nginx <nginx.conf>          translate a configuration and print it
-  3lisx import traefik <file> ...          the same for files of Traefik and Compose
-  3lisx import caddy <Caddyfile>           the same for a configuration of Caddy
-  3lisx import apache <httpd.conf>         the same for a configuration of Apache
-  3lisx import haproxy <haproxy.cfg> ...   the same for files of HAProxy
-  3lisx survey [--json] <url>              look at a running website, would 3lisx serve it?
-  3lisx migrate                            find web servers here and take over one
   3lisx status                             show the state of the running 3lisx
   3lisx reload                             activate its changed configuration file
   3lisx config                             print the active configuration
@@ -56,22 +46,6 @@ fn main() -> ExitCode {
         ["run", path] if !path.starts_with('-') => run::run(path),
         ["check", "--no-files", path] => check::check(path, false),
         ["check", path] if !path.starts_with('-') => check::check(path, true),
-        ["import", "apache", path] if !path.starts_with('-') => import::from_apache(path),
-        ["import", "caddy", path] if !path.starts_with('-') => import::from_caddy(path),
-        ["import", "haproxy", ref paths @ ..]
-            if !paths.is_empty() && !paths.iter().any(|path| path.starts_with('-')) =>
-        {
-            import::from_haproxy(paths)
-        }
-        ["import", "nginx", path] if !path.starts_with('-') => import::from_nginx(path),
-        ["import", "traefik", ref paths @ ..]
-            if !paths.is_empty() && !paths.iter().any(|path| path.starts_with('-')) =>
-        {
-            import::from_traefik(paths)
-        }
-        ["migrate"] => migrate::run(),
-        ["survey", url] if !url.starts_with('-') => survey::run(url, false),
-        ["survey", "--json", url] => survey::run(url, true),
         ["status"] => client::status(),
         ["reload"] => client::reload(),
         ["config"] => client::config(),

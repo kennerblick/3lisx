@@ -30,6 +30,6 @@ expect "an update keeps the configuration" same \
 
 apt-get remove --yes --quiet 3lisx > /dev/null
 expect "stopped on removal" inactive "$(systemctl is-active 3lisx || true)"
-expect "program removed" missing "$(test -e /usr/bin/3lisx || echo missing)"
+expect "program removed" missing "$(test -e /usr/bin/3lisx || test -e /usr/bin/3lisx-migrate || echo missing)"
 expect "configuration kept" same "$(cmp --silent config.toml /etc/3lisx/config.toml && echo same)"
 expect "history kept" yes "$(test -d /var/lib/3lisx && echo yes)"
