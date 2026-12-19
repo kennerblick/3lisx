@@ -8,11 +8,10 @@ use axum::{
         request::Parts,
     },
 };
-use elisx_proxy::event;
 
 use crate::{
     api::App,
-    database::Database,
+    audit::{Audit, Change},
     problem::Problem,
     tokens::{Account, Role},
 };
@@ -26,16 +25,16 @@ pub struct Caller {
     /// The key of the session, `None` with a token.
     pub session: Option<String>,
     action: String,
-    database: Arc<Database>,
+    audit: Arc<Audit>,
 }
 
 impl Caller {
-    pub fn new(account: Account, action: String, database: Arc<Database>) -> Self {
+    pub fn new(account: Account, action: String, audit: Arc<Audit>) -> Self {
         Self {
             account,
             session: None,
             action,
-            database,
+            audit,
         }
     }
 
@@ -48,15 +47,15 @@ impl Caller {
         Err(Problem::new(StatusCode::FORBIDDEN, message))
     }
 
-    /// Writes the action to the audit log, and to the log of the process in case the
-    /// first one fails.
+    /// Writes the action to the audit log.
     pub fn record(&self, done: bool, detail: &str) {
         let (who, action) = (&self.account.name, &self.action);
-        let kind = if done { "done" } else { "refused" };
-        event(kind, format!("{who}: {action}: {detail}"));
-        if let Err(message) = self.database.record(who, action, done, detail) {
-            event("audit log not written", message);
-        }
+        self.audit.record(who, action, done, detail);
+    }
+
+    /// Writes to the audit log that a change follows. Without this entry, it must not happen.
+    pub fn begin(&self) -> Result<Change, Problem> {
+        self.audit.begin(&self.account.name, &self.action)
     }
 }
 
@@ -88,7 +87,7 @@ impl FromRequestParts<App> for Caller {
         let action = action.chars().take(200).collect();
         Ok(Self {
             session,
-            ..Self::new(account, action, app.database.clone())
+            ..Self::new(account, action, app.audit.clone())
         })
     }
 }
@@ -110,7 +109,7 @@ fn bearer(header: &HeaderValue) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(token)
 }
 
-fn session_key(headers: &HeaderMap) -> Option<&str> {
+pub fn session_key(headers: &HeaderMap) -> Option<&str> {
     let cookies = headers.get_all(COOKIE).iter();
     cookies
         .filter_map(|cookies| cookies.to_str().ok())

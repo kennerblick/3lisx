@@ -147,10 +147,10 @@ address = "127.0.0.1:9443"
 ```console
 sudo systemctl reload 3lisx
 sudo systemctl enable --now 3lisx-admin
-sudo -u elisx-admin 3lisx token create laptop administrator 90
+sudo -u elisx-admin 3lisx token create laptop administrator
 ```
 
-The last command prints a token, valid for 90 days. Anyone who has it can change the
+The last command prints a token, valid for 90 days. Another number of days can follow the role. Anyone who has it can change the
 configuration and publish every file that 3lisx can read, so store it like a password. The
 roles [`read-only` and `operator`](API.md#roles) cannot change the configuration.
 
@@ -181,7 +181,8 @@ above before you continue. From another computer, forward the port:
 ssh -L 9443:127.0.0.1:9443 server.example.com
 ```
 
-Under "Change password" you can add the code of an authenticator app to your login. Store the
+Under "Change password" you can see where you are logged in, end other sessions and add the code of an
+authenticator app to your login. Store the
 recovery codes that it shows. If both are lost, an administrator of the server helps with
 `sudo -u elisx-admin 3lisx user remove-second-factor kim`.
 
@@ -190,8 +191,8 @@ be created, changed and removed, and earlier versions restored. Every change is 
 comparison before it becomes active. With the role `operator`, changes can be prepared and saved
 for an administrator.
 
-`sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
-access of one at once. `GET /audit` shows administrators who changed what.
+`sudo -u elisx-admin 3lisx token list` shows all tokens and when they were last used, `token delete
+<name>` ends the access of one at once. `GET /audit` shows administrators who changed what.
 
 ### Update
 
@@ -319,9 +320,11 @@ directory of the control socket and the configuration.
 4. Create a token and copy the certificate for programs that use the API:
 
    ```console
-   docker exec 3lisx-admin 3lisx token create laptop administrator 90
+   docker exec 3lisx-admin 3lisx token create laptop administrator
    docker cp 3lisx-admin:/var/lib/3lisx-admin/certificate.pem management.pem
    ```
 
 Whoever can write to the volume `3lisx-run` as user 65532 or 65533 controls 3lisx, so do
-not share it with other containers.
+not share it with other containers. Other numbers for these users are only possible if both containers
+run as the same one, because the server listens to nobody else
+([ADR-0047](DECISIONS.md#adr-0047-who-may-use-the-control-socket)).

@@ -1,8 +1,6 @@
-#[cfg(unix)]
-use std::fs;
 use std::{fs::DirBuilder, io::ErrorKind, path::Path, time::SystemTime};
 
-use elisx_config::{Acme, read_private, replace_file};
+use elisx_config::{Acme, check_directory, read_private, replace_file};
 use elisx_tls::{CertifiedKey, Uses, check_certificate, parse_certificate};
 use zeroize::Zeroizing;
 
@@ -24,9 +22,9 @@ impl Store {
         private_directories()
             .create(&directory)
             .map_err(|e| format!("cannot create {directory:?}: {e}"))?;
-        check_directory(&self.acme.storage, 0o022)?;
-        check_directory(&home, 0o077)?;
-        check_directory(&directory, 0o077)
+        check_directory(Path::new(&self.acme.storage), 0o022)?;
+        check_directory(Path::new(&home), 0o077)?;
+        check_directory(Path::new(&directory), 0o077)
     }
 
     pub fn account(&self) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
@@ -72,34 +70,6 @@ fn usable(pem: &[u8], uses: &Uses) -> Result<CertifiedKey, String> {
     Ok(certificate)
 }
 
-/// Whoever can write to a directory, or put a link in its place, can exchange the keys there.
-#[cfg(unix)]
-fn check_directory(path: &str, forbidden: u32) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
-
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot access {path:?}: {e}"))?;
-    if !meta.is_dir() {
-        return Err(format!("{path:?} is a link or no directory"));
-    }
-    if meta.uid() != rustix::process::geteuid().as_raw() {
-        return Err(format!(
-            "{path:?} does not belong to the user that runs 3lisx"
-        ));
-    }
-    if meta.mode() & forbidden != 0 {
-        return Err(format!(
-            "{path:?} is accessible to other users, run chmod 700 on it"
-        ));
-    }
-    Ok(())
-}
-
-/// Only for development.
-#[cfg(not(unix))]
-fn check_directory(_: &str, _: u32) -> Result<(), String> {
-    Ok(())
-}
-
 fn private_directories() -> DirBuilder {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
@@ -112,7 +82,7 @@ fn private_directories() -> DirBuilder {
 #[cfg(test)]
 mod tests {
     use std::{
-        fs::Permissions,
+        fs::{self, Permissions},
         os::unix::fs::{PermissionsExt, symlink},
     };
 
@@ -257,7 +227,7 @@ mod tests {
         symlink(&elsewhere, &home).unwrap();
         assert!(store.create().unwrap_err().contains("is a link"));
         if rustix::process::geteuid().as_raw() != 0 {
-            let error = check_directory("/usr", 0o022).unwrap_err();
+            let error = check_directory(Path::new("/usr"), 0o022).unwrap_err();
             assert!(error.contains("does not belong"), "{error}");
         }
     }

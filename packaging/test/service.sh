@@ -37,6 +37,15 @@ expect "control socket" "elisx elisx-control 660" \
 if sudo -u nobody 3lisx status; then
     expect "other users at the control socket" "an error" "success"
 fi
+usermod --append --groups elisx-control nobody
+expect "a member of the group can open the socket" yes \
+    "$(sudo -u nobody test -w /run/3lisx/control.sock && echo yes)"
+if sudo -u nobody 3lisx status; then
+    expect "a member of the group at the control socket" "an error" "success"
+fi
+gpasswd --delete nobody elisx-control > /dev/null
+journalctl --unit 3lisx | grep --quiet "control socket refused"
+echo "ok: the attempt is in the log"
 expect "storage" "elisx 700" "$(stat --format '%U %a' /var/lib/3lisx/acme)"
 systemd-analyze security --no-pager --threshold 20 3lisx.service > /dev/null
 echo "ok: rating of systemd"

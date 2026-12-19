@@ -21,7 +21,7 @@ pub struct Management {
     pub server: Running,
     pub front: u16,
     pub port: u16,
-    state: PathBuf,
+    pub state: PathBuf,
     process: Child,
 }
 
@@ -33,10 +33,14 @@ pub struct Answer {
 
 impl Management {
     pub fn start(name: &str) -> Self {
+        Self::start_at(name, "127.0.0.1")
+    }
+
+    fn start_at(name: &str, address: &str) -> Self {
         let (front, back, port) = (free_port(), free_port(), free_port());
         let server = Running::start(name, |directory| {
             let config = config(directory, front, back);
-            format!("{config}\n[admin]\naddress = \"127.0.0.1:{port}\"\n")
+            format!("{config}\n[admin]\naddress = \"{address}:{port}\"\n")
         });
         let state = server.directory.join("admin");
         let mut process = Command::new(env!("CARGO_BIN_EXE_3lisx"))
@@ -246,14 +250,15 @@ fn audit_log_shows_changes_and_refusals() {
             entry("administrator", "PUT /config", true),
             entry("administrator", "PUT /config", false),
             entry("read-only", "PUT /config", false),
+            entry("operator", "GET /config", true),
             entry("command line", "create token administrator", true),
             entry("command line", "create token read-only", true),
             entry("command line", "create token operator", true),
         ]
     );
     assert!(entries[1]["detail"].as_str().unwrap().ends_with(" same"));
-    let older = audit(&format!("/audit?before={}", entries[5]["id"]));
-    assert_eq!(older, entries[6..]);
+    let older = audit(&format!("/audit?before={}", entries[6]["id"]));
+    assert_eq!(older, entries[7..]);
 }
 
 #[test]
@@ -342,6 +347,7 @@ fn weaknesses_of_a_site_are_found() {
 
     let log = management.ask("GET", "/audit", &[administrator], "").body;
     assert!(log.contains("POST /sites/shop/scan"), "{log}");
+    assert!(log.contains("localhost: 2 findings"), "{log}");
 }
 
 #[test]
@@ -495,7 +501,21 @@ fn only_valid_tokens_give_access() {
 
     let list = String::from_utf8(management.token(&["list"]).stdout).unwrap();
     assert!(list.starts_with("read-only  read-only  until 2"), "{list}");
-    assert!(!list.contains("elisx_"));
+    assert!(list.contains("last used 2") && !list.contains("elisx_"));
+    let created = management.token(&["create", "short", "read-only"]);
+    assert!(
+        !String::from_utf8(created.stderr)
+            .unwrap()
+            .contains("warning")
+    );
+    let created = management.token(&["create", "long", "read-only", "91"]);
+    let message = String::from_utf8(created.stderr).unwrap();
+    assert!(
+        message.contains("warning: this token is valid for 91 days"),
+        "{message}"
+    );
+    let list = String::from_utf8(management.token(&["list"]).stdout).unwrap();
+    assert!(list.contains("never used"), "{list}");
     assert!(management.token(&["delete", "read-only"]).status.success());
     assert_eq!(management.ask("GET", "/status", &[reader], "").status, 401);
     let unknown = management.token(&["create", "a", "king", "1"]);
@@ -549,7 +569,9 @@ fn server_that_is_gone_is_reported() {
     let access = &management.access("read-only");
     management.server.process.kill().unwrap();
     management.server.process.wait().unwrap();
-    assert_eq!(management.ask("GET", "/status", &[access], "").status, 503);
+    let answer = management.ask("GET", "/status", &[access], "");
+    assert_eq!(answer.status, 503);
+    assert!(!answer.body.contains("control.sock"), "{}", answer.body);
 }
 
 #[test]
@@ -561,16 +583,59 @@ fn state_is_private_and_kept() {
     };
     assert_eq!(mode(""), 0o700);
     assert_eq!(mode("key.pem"), 0o600);
+    assert_eq!(mode("management.db"), 0o600);
     let certificate = fs::read(management.state.join("certificate.pem")).unwrap();
-    let again = Command::new(env!("CARGO_BIN_EXE_3lisx"))
-        .arg("admin")
-        .arg(management.file())
-        .env("STATE_DIRECTORY", &management.state)
-        .output()
-        .unwrap();
-    assert_eq!(again.status.code(), Some(1), "the address is in use");
+    let start_again = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_3lisx"))
+            .arg("admin")
+            .arg(management.file())
+            .env("STATE_DIRECTORY", &management.state)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let message = start_again();
+    assert!(message.contains("cannot listen"), "{message}");
+    let allow = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(&management.state, mode).unwrap();
+    };
+    allow(0o755);
+    let message = start_again();
+    assert!(message.contains("accessible to other users"), "{message}");
+    allow(0o700);
     assert_eq!(
         fs::read(management.state.join("certificate.pem")).unwrap(),
         certificate
+    );
+}
+
+/// `localhost` and addresses must not be remembered, other programs use them as well.
+#[test]
+fn exposed_management_is_reported() {
+    let local = Management::start("admin-local");
+    let access = &local.access("read-only");
+    let answer = local.ask("GET", "/status", &[access], "");
+    assert!(
+        answer.body.contains("\"management_exposed\":false"),
+        "{}",
+        answer.body
+    );
+    assert!(!answer.headers.contains("strict-transport-security"));
+    let answer = local.ask("GET", "/status", &[access, "Host: admin.example.com"], "");
+    assert!(
+        answer
+            .headers
+            .contains("strict-transport-security: max-age=31536000")
+    );
+
+    let exposed = Management::start_at("admin-exposed", "0.0.0.0");
+    let access = &exposed.access("read-only");
+    let answer = exposed.ask("GET", "/status", &[access], "");
+    assert!(
+        answer.body.contains("\"management_exposed\":true"),
+        "{}",
+        answer.body
     );
 }

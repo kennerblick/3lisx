@@ -35,6 +35,11 @@ export function Overview() {
 function Details({ status, configuration, needy }: Awaited<ReturnType<typeof load>>) {
   return (
     <>
+      {status.management_exposed && (
+        <p className="failure" role="alert">
+          {texts.managementExposed}
+        </p>
+      )}
       {needy.length > 0 && (
         <p className="failure" role="alert">
           {texts.needAttention}{" "}

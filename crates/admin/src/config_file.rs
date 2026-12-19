@@ -85,10 +85,12 @@ impl ConfigFile {
             return result;
         }
         rename_file(&new, &self.path).map_err(|e| {
-            Problem::internal(format!(
+            let message = format!(
                 "the configuration is only active until the next restart, cannot replace {:?}: {e}",
                 self.path
-            ))
+            );
+            // Not only for the log: the administrator who wanted it has to know.
+            Problem::new(StatusCode::INTERNAL_SERVER_ERROR, message)
         })?;
         result
     }

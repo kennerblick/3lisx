@@ -1,4 +1,4 @@
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::{
     database::{Database, now},
@@ -12,10 +12,23 @@ const IDLE: i64 = 60 * MINUTE;
 /// Even with requests.
 const LONGEST: i64 = 12 * 60 * MINUTE;
 
+/// What is known about a session.
+pub struct Session {
+    /// The beginning of its hash, which does not give access.
+    pub id: String,
+    /// Where it was started.
+    pub client: String,
+    /// Unix time, as well as `used`.
+    pub created: i64,
+    pub used: i64,
+    /// Whether it is the one that asks.
+    pub current: bool,
+}
+
 /// Sessions of users who have logged in. Only the hashes of their keys are stored.
 impl Database {
     /// Returns the key of the new session.
-    pub fn create_session(&self, user: &str) -> Result<String, String> {
+    pub fn create_session(&self, user: &str, client: &str) -> Result<String, String> {
         let key = new_key()?;
         let create = || {
             let database = self.connection();
@@ -24,8 +37,9 @@ impl Database {
                 (now() - IDLE, now() - LONGEST),
             )?;
             database.execute(
-                "INSERT INTO session (hash, user, created, used) VALUES (?1, ?2, ?3, ?3)",
-                (hash_key(&key), user, now()),
+                "INSERT INTO session (hash, user, created, used, client)
+                 VALUES (?1, ?2, ?3, ?3, ?4)",
+                (hash_key(&key), user, now(), client),
             )
         };
         create().map_err(|e| e.to_string())?;
@@ -62,6 +76,48 @@ impl Database {
             .execute("DELETE FROM session WHERE hash = ?1", [hash_key(key)]);
         ended.map(|_| ()).map_err(|e| e.to_string())
     }
+
+    /// The newest first. `current` is the key of the one that asks.
+    pub fn sessions(&self, user: &str, current: &str) -> Result<Vec<Session>, String> {
+        let database = self.connection();
+        let list = || {
+            let mut query = database.prepare(
+                "SELECT lower(hex(substr(hash, 1, 8))), client, created, used, hash = ?2
+                 FROM session WHERE user = ?1 AND used > ?3 AND created > ?4
+                 ORDER BY created DESC, rowid DESC",
+            )?;
+            let values = (user, hash_key(current), now() - IDLE, now() - LONGEST);
+            query
+                .query_map(values, read)?
+                .collect::<rusqlite::Result<_>>()
+        };
+        list().map_err(|e| e.to_string())
+    }
+
+    /// Whether the user had such a session.
+    pub fn end_session_of(&self, user: &str, id: &str) -> Result<bool, String> {
+        let ended = self.connection().execute(
+            "DELETE FROM session WHERE user = ?1 AND lower(hex(substr(hash, 1, 8))) = ?2",
+            (user, id),
+        );
+        ended.map(|n| n > 0).map_err(|e| e.to_string())
+    }
+}
+
+/// Ends all sessions of a user except the one with this key.
+pub(crate) fn end_others(database: &Connection, user: &str, key: &str) -> rusqlite::Result<()> {
+    let end = "DELETE FROM session WHERE user = ?1 AND hash <> ?2";
+    database.execute(end, (user, hash_key(key))).map(|_| ())
+}
+
+fn read(row: &Row) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get(0)?,
+        client: row.get(1)?,
+        created: row.get(2)?,
+        used: row.get(3)?,
+        current: row.get(4)?,
+    })
 }
 
 #[cfg(test)]
@@ -70,11 +126,36 @@ mod tests {
     use crate::{database::tests::Directory, tokens::Role};
 
     #[test]
+    fn users_see_and_end_their_own_sessions() {
+        let directory = Directory::new("session-list");
+        let database = Database::open(&directory.0).unwrap();
+        for user in ["kim", "lou"] {
+            database.create_user(user, Role::Operator).unwrap();
+        }
+        let start = |client| database.create_session("kim", client).unwrap();
+        let (first, second) = (start("192.0.2.1"), start("192.0.2.2"));
+        let list = database.sessions("kim", &first).unwrap();
+        let seen: Vec<_> = list
+            .iter()
+            .map(|s| (s.client.as_str(), s.current))
+            .collect();
+        assert_eq!(seen, [("192.0.2.2", false), ("192.0.2.1", true)]);
+        assert!(!second.contains(&list[0].id));
+
+        assert!(database.sessions("lou", &first).unwrap().is_empty());
+        assert!(!database.end_session_of("lou", &list[0].id).unwrap());
+        assert!(database.end_session_of("kim", &list[0].id).unwrap());
+        assert!(!database.end_session_of("kim", &list[0].id).unwrap());
+        assert!(database.find_session(&second).unwrap().is_none());
+        assert!(database.find_session(&first).unwrap().is_some());
+    }
+
+    #[test]
     fn sessions_end() {
         let directory = Directory::new("sessions");
         let database = Database::open(&directory.0).unwrap();
         database.create_user("kim", Role::Operator).unwrap();
-        let start = || database.create_session("kim").unwrap();
+        let start = || database.create_session("kim", "192.0.2.1").unwrap();
         let works = |key: &str| database.find_session(key).unwrap().is_some();
         let set = |column: &str, age: i64| {
             let change = format!("UPDATE session SET {column} = ?1");

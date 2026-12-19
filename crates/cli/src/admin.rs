@@ -5,7 +5,7 @@ use std::{
     process::ExitCode,
 };
 
-use elisx_admin::{Database, Role, serve};
+use elisx_admin::{Database, RECOMMENDED_DAYS, Role, serve};
 use elisx_proxy::{event, flush};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Runtime;
@@ -43,28 +43,42 @@ pub fn run(path: &str) -> ExitCode {
     finish(serve())
 }
 
-pub fn create_token(name: &str, role: &str, days: &str) -> ExitCode {
-    with_database(|database| {
-        let days = days.parse().map_err(|_| format!("{days:?} is no number"))?;
-        let role: Role = role.parse()?;
+pub fn create_token(name: &str, role: &str, days: Option<&str>) -> ExitCode {
+    let wanted = || {
+        let days = days.map_or(Ok(RECOMMENDED_DAYS), str::parse);
+        let days = days.map_err(|_| "the days are no number")?;
+        Ok::<_, String>((role.parse::<Role>()?, days))
+    };
+    let (role, days) = match wanted() {
+        Ok(wanted) => wanted,
+        Err(message) => return finish(Err(message)),
+    };
+    let detail = format!("{role}, {days} days");
+    change(&format!("create token {name}"), &detail, |database| {
         let token = database.create_token(name, role, days)?;
         show_note(role);
+        if days > RECOMMENDED_DAYS {
+            eprintln!(
+                "warning: this token is valid for {days} days, whoever finds it has access for \
+                 that long. {RECOMMENDED_DAYS} days or less are better"
+            );
+        }
         eprintln!("This token is not shown again:");
         println!("{token}");
-        let action = format!("create token {name}");
-        let detail = format!("{role}, {days} days");
-        database.record(COMMAND_LINE, &action, true, &detail)
+        Ok(())
     })
 }
 
 pub fn create_user(name: &str, role: &str) -> ExitCode {
-    with_database(|database| {
-        let role: Role = role.parse()?;
+    let role: Role = match role.parse() {
+        Ok(role) => role,
+        Err(message) => return finish(Err(message)),
+    };
+    change(&format!("create user {name}"), role, |database| {
         let password = database.create_user(name, role)?;
         show_note(role);
         show_password(&password);
-        let action = format!("create user {name}");
-        database.record(COMMAND_LINE, &action, true, &role.to_string())
+        Ok(())
     })
 }
 
@@ -78,30 +92,24 @@ pub fn list_users() -> ExitCode {
 }
 
 pub fn reset_password(name: &str) -> ExitCode {
-    with_database(|database| {
+    change(&format!("reset password {name}"), "", |database| {
         let password = database.reset_password(name)?;
         show_password(&password.ok_or_else(|| format!("no user {name:?}"))?);
-        database.record(COMMAND_LINE, &format!("reset password {name}"), true, "")
+        Ok(())
     })
 }
 
 /// For somebody who has lost the app and the recovery codes.
 pub fn remove_second_factor(name: &str) -> ExitCode {
-    with_database(|database| {
-        if !database.remove_second_factor(name)? {
-            return Err(format!("no user {name:?} with a second factor"));
-        }
-        let action = format!("remove second factor {name}");
-        database.record(COMMAND_LINE, &action, true, "")
+    change(&format!("remove second factor {name}"), "", |database| {
+        let removed = database.remove_second_factor(name, "")?;
+        must_exist(removed, || format!("user {name:?} with a second factor"))
     })
 }
 
 pub fn delete_user(name: &str) -> ExitCode {
-    with_database(|database| {
-        if !database.delete_user(name)? {
-            return Err(format!("no user {name:?}"));
-        }
-        database.record(COMMAND_LINE, &format!("delete user {name}"), true, "")
+    change(&format!("delete user {name}"), "", |database| {
+        must_exist(database.delete_user(name)?, || format!("user {name:?}"))
     })
 }
 
@@ -119,21 +127,50 @@ fn show_password(password: &str) {
 pub fn list_tokens() -> ExitCode {
     with_database(|database| {
         for token in database.tokens()? {
-            let expires = OffsetDateTime::from_unix_timestamp(token.expires);
-            let expires = expires.map_err(|e| e.to_string())?;
-            let expires = expires.format(&Rfc3339).map_err(|e| e.to_string())?;
-            println!("{}  {}  until {expires}", token.name, token.role);
+            let expires = to_text(token.expires)?;
+            let used = match token.used {
+                Some(time) => format!("last used {}", to_text(time)?),
+                None => "never used".into(),
+            };
+            println!("{}  {}  until {expires}  {used}", token.name, token.role);
         }
         Ok(())
     })
 }
 
 pub fn delete_token(name: &str) -> ExitCode {
+    change(&format!("delete token {name}"), "", |database| {
+        must_exist(database.delete_token(name)?, || format!("token {name:?}"))
+    })
+}
+
+fn must_exist(found: bool, what: impl FnOnce() -> String) -> Result<(), String> {
+    match found {
+        true => Ok(()),
+        false => Err(format!("no {}", what())),
+    }
+}
+
+fn to_text(time: i64) -> Result<String, String> {
+    let time = OffsetDateTime::from_unix_timestamp(time).map_err(|e| e.to_string())?;
+    time.format(&Rfc3339).map_err(|e| e.to_string())
+}
+
+/// Nothing changes without an entry in the audit log.
+fn change(
+    action: &str,
+    detail: impl ToString,
+    work: impl FnOnce(&Database) -> Result<(), String>,
+) -> ExitCode {
     with_database(|database| {
-        if !database.delete_token(name)? {
-            return Err(format!("no token {name:?}"));
-        }
-        database.record(COMMAND_LINE, &format!("delete token {name}"), true, "")
+        let entry = database.begin(COMMAND_LINE, action)?;
+        let result = work(database);
+        let detail = match &result {
+            Ok(()) => detail.to_string(),
+            Err(message) => message.clone(),
+        };
+        database.finish(entry, result.is_ok(), &detail)?;
+        result
     })
 }
 

@@ -1,32 +1,27 @@
-use std::{
-    collections::HashMap,
-    net::IpAddr,
-    sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
-};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use axum::http::StatusCode;
-use tokio::{sync::Semaphore, task::spawn_blocking};
+use elisx_proxy::event;
+use tokio::{sync::Semaphore, task::spawn_blocking, time::sleep};
 
-use crate::{database::Database, problem::Problem, users::LONGEST_PASSWORD};
+use crate::{
+    attempts::{Attempts, PAUSE, Source, Verdict, judge},
+    database::{Database, LONGEST_NAME},
+    problem::Problem,
+    users::LONGEST_PASSWORD,
+};
 
-const ATTEMPTS: u32 = 5;
-const PAUSE: Duration = Duration::from_secs(15 * 60);
 /// Each one needs 19 MiB of memory.
 const CHECKS_AT_A_TIME: usize = 2;
+/// Including those that wait for the others.
+const MOST_CHECKS: usize = 10;
 
 /// Checks passwords, but not too many.
 pub struct Login {
     database: Arc<Database>,
     checks: Arc<Semaphore>,
-    failed: Mutex<HashMap<Source, Failures>>,
-}
-
-#[derive(PartialEq, Eq, Hash)]
-enum Source {
-    Network(IpAddr),
-    /// Somebody who knows the password of this user and guesses codes.
-    User(String),
+    places: Semaphore,
+    failed: Attempts,
 }
 
 /// What somebody has proved with a password and a code.
@@ -56,25 +51,22 @@ impl Proof {
     }
 }
 
-struct Failures {
-    number: u32,
-    first: Instant,
-}
-
 impl Login {
     pub fn new(database: Arc<Database>) -> Self {
         Self {
             database,
             checks: Arc::new(Semaphore::new(CHECKS_AT_A_TIME)),
-            failed: Mutex::default(),
+            places: Semaphore::new(MOST_CHECKS),
+            failed: Attempts::default(),
         }
     }
 
-    /// Whether the password is right. Refused after too many mistakes from one address.
+    /// Whether the password is right. Slower, and from other machines refused, after too many
+    /// mistakes.
     pub async fn check(&self, client: IpAddr, name: &str, password: &str) -> Result<bool, Problem> {
         let right = self.check_password(client, name, password).await?;
         if right {
-            self.forget(&Source::Network(network(client)));
+            self.failed.forget(&Source::of(client));
         }
         Ok(right)
     }
@@ -96,14 +88,15 @@ impl Login {
             if code.is_empty() {
                 return Ok(Proof::CodeMissing);
             }
-            self.admit(Source::User(name.into()))?;
+            let codes = Source::Codes(name.into());
+            self.admit(&codes).await?;
             let right = self.database.use_code(name, code);
             if !right.map_err(Problem::internal)? {
                 return Ok(Proof::WrongCode);
             }
-            self.forget(&Source::User(name.into()));
+            self.failed.forget(&codes);
         }
-        self.forget(&Source::Network(network(client)));
+        self.failed.forget(&Source::of(client));
         Ok(Proof::Complete)
     }
 
@@ -113,13 +106,20 @@ impl Login {
         name: &str,
         password: &str,
     ) -> Result<bool, Problem> {
-        self.admit(Source::Network(network(client)))?;
-        if password.len() > LONGEST_PASSWORD {
+        self.admit(&Source::of(client)).await?;
+        if name.len() > LONGEST_NAME || password.len() > LONGEST_PASSWORD {
             return Ok(false);
         }
+        let passwords = Source::Passwords(name.into());
+        self.admit(&passwords).await?;
         let (name, password) = (name.to_owned(), password.to_owned());
-        self.slowly(move |database| database.check_password(&name, &password))
-            .await
+        let right = self
+            .slowly(move |database| database.check_password(&name, &password))
+            .await?;
+        if right {
+            self.failed.forget(&passwords);
+        }
+        Ok(right)
     }
 
     pub async fn set_password(&self, name: &str, password: &str) -> Result<bool, Problem> {
@@ -128,10 +128,15 @@ impl Login {
             .await
     }
 
+    /// Refuses instead of letting many wait: each one occupies a connection.
     async fn slowly<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Database) -> Result<T, String> + Send + 'static,
     ) -> Result<T, Problem> {
+        let _place = self.places.try_acquire().map_err(|_| {
+            let message = "too many passwords are being checked, try again";
+            Problem::too_many(message, Duration::from_secs(5))
+        })?;
         let permit = self.checks.clone().acquire_owned().await;
         let permit = permit.map_err(|e| Problem::internal(e.to_string()))?;
         let database = self.database.clone();
@@ -145,46 +150,62 @@ impl Login {
             .map_err(Problem::internal)
     }
 
-    /// Counts every attempt as a failure until it succeeds, so that many at the same time
-    /// do not help.
-    fn admit(&self, source: Source) -> Result<(), Problem> {
-        let number = self.failures(|failed| {
-            failed.retain(|_, failures| failures.first.elapsed() < PAUSE);
-            let failures = failed.entry(source).or_insert(Failures {
-                number: 0,
-                first: Instant::now(),
-            });
-            failures.number = failures.number.saturating_add(1);
-            failures.number
-        });
-        if number <= ATTEMPTS {
-            return Ok(());
+    /// Waits as long as the failures before demand it.
+    async fn admit(&self, source: &Source) -> Result<(), Problem> {
+        let number = self.failed.count(source);
+        self.warn(source, number);
+        match judge(source, number) {
+            Verdict::Wait(delay) => {
+                sleep(delay).await;
+                Ok(())
+            }
+            Verdict::Refuse => {
+                let message = "too many attempts, try again in 15 minutes";
+                Err(Problem::too_many(message, PAUSE))
+            }
         }
-        let message = "too many attempts, try again in 15 minutes";
-        Err(Problem::too_many(message, PAUSE))
     }
 
-    fn forget(&self, source: &Source) {
-        self.failures(|failed| failed.remove(source));
+    /// Only for users that exist, and rarely: everybody can cause this.
+    fn warn(&self, source: &Source, number: u32) {
+        let Source::Passwords(name) = source else {
+            return;
+        };
+        if !matches!(number, 20 | 200 | 2_000 | 20_000) {
+            return;
+        }
+        let detail = format!("{number} attempts with wrong passwords, somebody may be guessing");
+        event("password guessing", format!("{name:?}: {detail}"));
+        let recorded = self
+            .database
+            .has_user(name)
+            .and_then(|exists| match exists {
+                true => {
+                    let recorded = self.database.record(name, "POST /session", false, &detail);
+                    recorded.map(|_| ())
+                }
+                false => Ok(()),
+            });
+        if let Err(message) = recorded {
+            event("audit log not written", message);
+        }
     }
 
-    fn failures<T>(&self, work: impl FnOnce(&mut HashMap<Source, Failures>) -> T) -> T {
-        work(&mut self.failed.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
-
-/// With IPv6, a single customer usually gets a whole /64 network.
-fn network(address: IpAddr) -> IpAddr {
-    match address.to_canonical() {
-        IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) >> 64 << 64).into()),
-        v4 => v4,
+    pub fn tidy(&self) {
+        self.failed.tidy();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use tokio::{task::JoinSet, time::Instant};
+
     use super::*;
     use crate::{database::tests::Directory, secret::new_shared_secret, tokens::Role};
+
+    fn address(host: u8) -> IpAddr {
+        [192, 0, 2, host].into()
+    }
 
     #[tokio::test]
     async fn guessing_codes_does_not_help_from_many_addresses() {
@@ -196,9 +217,8 @@ mod tests {
         let codes = &codes.unwrap();
         let login = Login::new(database);
         let attempt = async |host: u8, code: &str| {
-            let address = IpAddr::from([192, 0, 2, host]);
-            let proof = login.check_both(address, "kim", &password, code).await;
-            proof.map_err(|problem| problem.status)
+            let proof = login.check_both(address(host), "kim", &password, code);
+            proof.await.map_err(|problem| problem.status)
         };
 
         assert_eq!(attempt(0, "").await, Ok(Proof::CodeMissing));
@@ -210,18 +230,72 @@ mod tests {
         let refused = Err(StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(attempt(6, &codes[1]).await, refused);
 
-        login.forget(&Source::User("kim".into()));
+        login.failed.forget(&Source::Codes("kim".into()));
         for _ in 0..5 {
             assert_eq!(attempt(7, "").await, Ok(Proof::CodeMissing));
         }
         assert_eq!(attempt(7, &codes[1]).await, refused, "one address");
     }
 
-    #[test]
-    fn neighbours_share_their_attempts() {
-        let network = |address: &str| network(address.parse().unwrap()).to_string();
-        assert_eq!(network("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::");
-        assert_eq!(network("::ffff:192.0.2.7"), "192.0.2.7");
-        assert_eq!(network("192.0.2.7"), "192.0.2.7");
+    #[tokio::test(start_paused = true)]
+    async fn guessing_passwords_gets_slower_from_many_addresses() {
+        let directory = Directory::new("guessing-passwords");
+        let database = Arc::new(Database::open(&directory.0).unwrap());
+        let password = database.create_user("kim", Role::Operator).unwrap();
+        let login = Login::new(database.clone());
+        let mut slowest = Duration::ZERO;
+        for host in 1..=20 {
+            let start = Instant::now();
+            assert!(
+                !login
+                    .check(address(host), "kim", "wrong")
+                    .await
+                    .ok()
+                    .unwrap()
+            );
+            slowest = start.elapsed();
+        }
+        assert!(slowest >= Duration::from_secs(30), "{slowest:?}");
+        let alarm = &database.entries(None).unwrap()[0];
+        assert!(alarm.who == "kim" && alarm.detail.starts_with("20 attempts"));
+
+        let start = Instant::now();
+        assert!(
+            login
+                .check(address(99), "kim", &password)
+                .await
+                .ok()
+                .unwrap()
+        );
+        assert!(start.elapsed() >= Duration::from_secs(30));
+        let start = Instant::now();
+        assert!(
+            login
+                .check(address(99), "kim", &password)
+                .await
+                .ok()
+                .unwrap()
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "counts again from zero"
+        );
+    }
+
+    #[tokio::test]
+    async fn few_passwords_wait_to_be_checked() {
+        let directory = Directory::new("waiting");
+        let login = Arc::new(Login::new(Arc::new(Database::open(&directory.0).unwrap())));
+        let mut checks = JoinSet::new();
+        for host in 0..40 {
+            let login = login.clone();
+            // Names of their own, so that nobody is slowed down.
+            let name = format!("user-{host}");
+            checks.spawn(async move { login.check(address(host), &name, "wrong").await });
+        }
+        let results = checks.join_all().await;
+        let refused = results.into_iter().filter_map(Result::err);
+        let refused: Vec<_> = refused.map(|problem| problem.status).collect();
+        assert_eq!(refused, [StatusCode::TOO_MANY_REQUESTS; 40 - MOST_CHECKS]);
     }
 }

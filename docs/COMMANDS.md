@@ -64,12 +64,13 @@ sudo 3lisx config | diff - /etc/3lisx/config.toml
 | `3lisx user create <name> <role>` | Create a user and print the first password once |
 | `3lisx user list` | Names and roles of the users |
 | `3lisx user reset-password <name>` | Print a new password once and end all sessions of the user |
-| `3lisx user remove-second-factor <name>` | Let the password be enough again, for somebody who has lost the app and the recovery codes |
+| `3lisx user remove-second-factor <name>` | Let the password be enough again, for somebody who has lost the app and the recovery codes. Ends all sessions of the user |
 | `3lisx user delete <name>` | End the access of a user at once |
-| `3lisx token create <name> <role> <days>` | Create a token and print it once |
-| `3lisx token list` | Names, roles and expiry of the tokens |
+| `3lisx token create <name> <role> [<days>]` | Create a token and print it once. Valid for 90 days without another number, more lead to a warning |
+| `3lisx token list` | Names, roles, expiry and last use of the tokens |
 | `3lisx token delete <name>` | End the access of a token at once |
 
-A new password does not remove a second factor. Users are for people, tokens for programs. Both have one of the
+The commands for users and tokens must run as the user of the management, with
+`sudo -u elisx-admin`. A new password does not remove a second factor. Users are for people, tokens for programs. Both have one of the
 [roles](API.md#roles), and no name can be used twice. A new operator or administrator gets a note
 about what the role means, on the error output.

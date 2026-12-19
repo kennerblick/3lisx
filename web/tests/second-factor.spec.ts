@@ -59,6 +59,17 @@ test("asks for a code after the second factor was set up", async ({ page, server
   await logInAgain(recoveryCodes[0] ?? "");
   await expect(page.getByText("Unused recovery codes: 9")).toBeVisible();
 
+  await page.getByRole("link", { name: "Change password" }).click();
+  await page.getByLabel("Current password").fill(server.password);
+  await page.getByLabel("New password", { exact: true }).fill(server.password);
+  await page.getByLabel("Repeat new password").fill(server.password);
+  const change = page.getByRole("button", { name: "Change password" });
+  await change.click();
+  await page.getByLabel("Code", { exact: true }).fill("x");
+  await change.click();
+  await expect(failure).toContainText("code is wrong");
+  await page.getByRole("link", { name: "Second factor" }).click();
+
   await prove(page, server.password, recoveryCodes[1] ?? "", "Switch off");
   await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
   await page.getByRole("button", { name: "Log out" }).click();

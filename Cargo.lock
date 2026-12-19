@@ -500,6 +500,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rcgen",
+ "rusqlite",
+ "rustix",
  "serde_json",
  "time",
  "tokio",
@@ -557,6 +559,7 @@ name = "elisx-config"
 version = "0.1.0"
 dependencies = [
  "http",
+ "rustix",
  "serde",
  "toml",
  "zeroize",

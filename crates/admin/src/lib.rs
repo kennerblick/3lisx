@@ -5,10 +5,12 @@
 //! `gui` delivers the pages, `openapi` describes the answers, `config_file` activates and writes the configuration, `core` talks to the server.
 //! `rollback` is for the command line, `edit` changes single parts, `login` checks passwords,
 //! `checks` limits how often configurations are checked.
-//! `database` contains `users`, `second_factor`, `sessions`, `tokens` and the `audit` log,
+//! `attempts` counts the failed ones, `audit` decides what gets into the audit log.
+//! `database` contains `users`, `second_factor`, `sessions`, `tokens` and the log's `entries`,
 //! `secret` creates keys, `one_time_code` calculates codes of authenticator apps.
 
 mod api;
+mod attempts;
 mod audit;
 mod caller;
 mod certificate;
@@ -17,6 +19,7 @@ mod config_file;
 mod core;
 mod database;
 mod edit;
+mod entries;
 mod gui;
 mod login;
 mod one_time_code;
@@ -34,4 +37,4 @@ pub use database::Database;
 pub use problem::Problem;
 pub use rollback::roll_back;
 pub use server::serve;
-pub use tokens::{Account, Role, Token};
+pub use tokens::{Account, RECOMMENDED_DAYS, Role, Token};

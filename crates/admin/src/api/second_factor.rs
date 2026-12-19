@@ -7,14 +7,12 @@ use serde_json::json;
 
 use super::{
     Answer, App, Body, json_answer,
-    session::{Client, read, session_of},
+    session::{Client, read, refuse, session_of},
 };
 use crate::{
     caller::Caller, database::now, login::Proof, one_time_code::Secret, problem::Problem,
     secret::new_shared_secret, tokens::Role,
 };
-
-const WRONG_PASSWORD: &str = "the current password is wrong";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,15 +83,16 @@ pub async fn add(
     if !app.login.check(client, name, &password).await? {
         return Err(refuse(&caller, Proof::WrongPassword));
     }
+    let entry = caller.begin()?;
     let codes = app
         .database
         .add_second_factor(name, &secret, period, session);
-    let codes = codes.map_err(Problem::internal)?.ok_or_else(|| {
+    let codes = codes.map_err(Problem::internal).and_then(|codes| {
         let message = "there already is a second factor, remove it first";
-        Problem::new(StatusCode::CONFLICT, message)
-    })?;
-    caller.record(true, "added");
-    Ok(json_answer(&json!({ "recovery_codes": codes })))
+        codes.ok_or_else(|| Problem::new(StatusCode::CONFLICT, message))
+    });
+    entry.finish(&codes, "added");
+    Ok(json_answer(&json!({ "recovery_codes": codes? })))
 }
 
 pub async fn remove(
@@ -103,21 +102,17 @@ pub async fn remove(
     body: Body,
 ) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    session_of(&caller)?;
+    let session = session_of(&caller)?;
     let Removal { password, code } = read(body)?;
     let name = &caller.account.name;
     let proof = app.login.check_both(client, name, &password, &code).await?;
     if proof != Proof::Complete {
         return Err(refuse(&caller, proof));
     }
-    let removed = app.database.remove_second_factor(name);
-    removed.map_err(Problem::internal)?;
-    caller.record(true, "removed");
+    let entry = caller.begin()?;
+    let removed = app.database.remove_second_factor(name, session);
+    let removed = removed.map_err(Problem::internal);
+    entry.finish(&removed, "removed");
+    removed?;
     Ok(StatusCode::NO_CONTENT.into_response())
-}
-
-fn refuse(caller: &Caller, proof: Proof) -> Problem {
-    let problem = proof.problem(StatusCode::FORBIDDEN, WRONG_PASSWORD);
-    caller.record(false, &problem.detail);
-    problem
 }

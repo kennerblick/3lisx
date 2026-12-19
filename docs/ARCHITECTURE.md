@@ -767,16 +767,19 @@ for 3lisx itself and may change with any version.
 
 - `PUT /config` needs `If-Match` with the quoted hash of the configuration it is based on.
   If another one has become active, the answer is 412 and nothing changes.
-- The headers `3lisx-user` and `3lisx-comment` of `PUT /config` go into the history.
+- The headers `3lisx-user` and `3lisx-comment` of `PUT /config` go into the history. The user is
+  only believed from the management and from the user of the core, root appears as `command-line`.
 - `PUT /config` does not change the configuration file. That is up to the caller, see
   [ADR-0014](DECISIONS.md#adr-0014-who-writes-the-configuration-file). Until then, a
   restart or reload returns to the file.
 - A configuration that cannot be activated leads to 422 with all problems.
-- Only the user of the core and root can connect, and the group of the directory if that
-  hands down its group (setgid). Whoever can connect controls 3lisx and can let it serve
-  every file that it can read itself.
-- Without a directory for the socket, 3lisx runs normally and logs
-  `control socket not available`.
+- The core only listens to root, to its own user and to `elisx-admin`. The kernel names the user at
+  the other end ([ADR-0047](DECISIONS.md#adr-0047-who-may-use-the-control-socket)). `elisx-admin`
+  also needs the rights of the file: the group of the directory may connect if the directory hands
+  down its group (setgid). Whoever is listened to controls 3lisx and can let it serve every file
+  that it can read itself.
+- Without a directory for the socket, or if others can write to it, 3lisx runs without the socket and
+  logs `control socket not available`.
 
 ## API
 
@@ -797,20 +800,26 @@ exist, the rest of this section is planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
   the address needs a restart of the management process.
-- Tokens are created with `3lisx token create <name> <role> <days>` and sent as
-  `Authorization: Bearer`. They are 256 random bits, only their SHA-256 hash is stored.
+- Tokens are created with `3lisx token create <name> <role> [<days>]`, are valid for 90 days without
+  another wish, and are sent as `Authorization: Bearer`. They are 256 random bits, only their SHA-256 hash is stored.
 - Users are created with `3lisx user create <name> <role>` and log in with
   `POST /session`. How passwords and sessions are stored and when a session ends is
   described in [ADR-0020](DECISIONS.md#adr-0020-passwords-and-sessions). A new password
   ends all sessions of the user.
+- `GET /sessions` lists the own sessions, `DELETE /sessions/{id}` ends one. A new login in the same
+  browser replaces its session.
 - Five wrong passwords from an address block its logins for 15 minutes, with status 429.
-  IPv6 addresses count by their /64 network. At most two passwords are checked at a time.
+  IPv6 addresses count by their /64 network. Attempts for the same user, and those from the machine
+  itself, are not refused but wait for up to 30 seconds
+  ([ADR-0045](DECISIONS.md#adr-0045-slower-instead-of-locked-out)). At most two passwords are
+  checked at a time, eight more wait, further ones get status 429.
 - Users can add a [second factor](DECISIONS.md#adr-0025-second-factor). Nothing is stored
-  until the app has proved with a code that it knows the secret. Adding it ends the other
-  sessions of the user. Five wrong codes block further ones for this user for 15 minutes.
+  until the app has proved with a code that it knows the secret. Adding or removing it ends the other
+  sessions of the user, and a new password also needs a code. Five wrong codes block further ones for this user for 15 minutes.
 - `PUT /config` is refused with 409 if somebody has edited the configuration file without
   activating it. No edit is lost that way.
-- At most 64 connections, 60 seconds each, 1 MiB per request.
+- At most 64 connections, 16 for one address, 60 seconds each, 10 for the headers of a request, 1 MiB
+  per request.
 - Checks (`POST /config/check` and `POST /config/edit`) only look at files and certificates for
   administrators. For others, `files_checked` is false, and the answer does not depend on which
   files exist ([ADR-0041](DECISIONS.md#adr-0041-only-administrators-activate)).
@@ -819,9 +828,15 @@ exist, the rest of this section is planned.
   An edit changes at most 100 parts.
 - Activations accept `?comment=`, one line of up to 200 characters. Returning to an older
   version needs `If-Match` with the active one, like any other change.
-- The audit log contains every activation, every attempt, every check, every request that a role does not
-  allow, every login, and changes of users and tokens. `GET /audit` returns the newest 100
-  entries, `?before=<id>` the ones before. Nothing is deleted automatically.
+- The audit log contains every activation with the API, every attempt, and every change of users,
+  passwords, second factors and tokens. These are written before they happen, and without an entry
+  they do not happen. It also contains logins, logouts, ended sessions, read configurations, checks and
+  requests that a role does not allow, up to 100 of them for an account in an hour; the rest is
+  counted ([ADR-0046](DECISIONS.md#adr-0046-what-the-audit-log-guarantees)). `GET /audit` returns the
+  newest 100 entries, `?before=<id>` the ones before. Entries stay for a year, at most 100,000.
+- Errors of the system, such as paths of files, only appear in the log of the process.
+- `management_exposed` in `GET /status` and a warning in the GUI tell that the management does not
+  listen on a loopback address. Under a name of its own it sends `Strict-Transport-Security`.
 - Requests without a valid token or session and wrong passwords are not in the audit log,
   because anyone could fill the disk with them. Wrong passwords appear in the log of the
   process with the address they came from.
@@ -831,6 +846,7 @@ exist, the rest of this section is planned.
 | `GET /openapi.json` | Description of the API | read-only |
 | `POST /session` | Log in | none |
 | `GET /session`, `DELETE /session` | Own name and role, log out | read-only |
+| `GET /sessions`, `DELETE /sessions/{id}` | Own sessions, end one of them | read-only |
 | `PUT /session/password` | Change the own password | read-only |
 | `GET`, `POST`, `PUT /session/second-factor` | Show the own second factor, propose one, add it | read-only |
 | `POST /session/second-factor/remove` | Remove the own second factor | read-only |

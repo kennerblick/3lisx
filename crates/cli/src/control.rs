@@ -1,5 +1,5 @@
 //! Lets other programs on this machine ask the running process. They speak HTTP
-//! over a Unix socket that only the owner can open.
+//! over a Unix socket, and `peers` says who may do that.
 
 use elisx_config::{Problem, Severity};
 use elisx_control::{COMMENT, USER};
@@ -23,6 +23,8 @@ use crate::{
 /// Followed by the beginning of a hash.
 const VERSION: &str = "/versions/";
 
+#[cfg(unix)]
+mod peers;
 #[cfg(unix)]
 mod socket;
 

@@ -16,7 +16,7 @@ test("shows the state after the login until the logout", async ({ page, server }
   await expect(page.getByLabel("Password")).toBeVisible();
 });
 
-test("refuses wrong passwords and explains the pause", async ({ page, server }) => {
+test("refuses wrong passwords, but locks nobody out", async ({ page, server }) => {
   await page.goto(server.url);
   await page.getByLabel("Name").fill("kim");
   await page.getByLabel("Password").fill(server.password.slice(1));
@@ -29,8 +29,42 @@ test("refuses wrong passwords and explains the pause", async ({ page, server }) 
     await expect(failure).toHaveText("Name or password is wrong.");
     await expect(submit).toBeEnabled();
   }
+  await page.route("**/session", (route) =>
+    route.fulfill({ status: 429, json: { detail: "too many attempts" } }),
+  );
   await submit.click();
   await expect(failure).toContainText("15 minutes");
+  await page.unroute("**/session");
+  await page.getByLabel("Password").fill(server.password);
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+});
+
+test("lists sessions and ends them", async ({ page, browser, server }) => {
+  await logIn(page, server);
+  const elsewhere = await browser.newPage();
+  await logIn(elsewhere, server);
+  await page.getByRole("link", { name: "Change password" }).click();
+  await page.getByRole("link", { name: "Sessions" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText("This session")).toHaveCount(1);
+  await page.getByRole("button", { name: "End session" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await elsewhere.reload();
+  await expect(elsewhere.getByLabel("Password")).toBeVisible();
+  await elsewhere.close();
+});
+
+test("warns if other machines can reach the management", async ({ page, server }) => {
+  await logIn(page, server);
+  const warning = page.getByText("Other machines can reach this management.");
+  await expect(warning).toHaveCount(0);
+  await page.route("**/status", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...(await response.json()), management_exposed: true } });
+  });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(warning).toBeVisible();
 });
 
 test("changes the password", async ({ page, server }) => {

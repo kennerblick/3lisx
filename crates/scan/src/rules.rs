@@ -40,9 +40,8 @@ pub const NO_REQUEST_LIMIT: Rule = Rule {
 pub const UNREACHABLE: Rule = Rule {
     id: "unreachable",
     severity: Severity::Important,
-    summary: "The site cannot be reached by its name.",
-    advice: "Check the DNS entry, the firewall and the forwarding of the port. Some networks \
-             only refuse connections that come from inside.",
+    summary: "The address of the listener does not answer.",
+    advice: "Look into the log of 3lisx, and whether it runs with this configuration.",
 };
 
 pub const TLS_FAILED: Rule = Rule {
@@ -50,7 +49,7 @@ pub const TLS_FAILED: Rule = Rule {
     severity: Severity::Important,
     summary: "A secure connection is not possible.",
     advice: "Check that the certificate is valid, complete and from an authority that \
-             browsers trust, and that the name leads to this server.",
+             browsers trust.",
 };
 
 pub const FAILING: Rule = Rule {
@@ -64,8 +63,8 @@ pub const NO_REDIRECT: Rule = Rule {
     id: "no-redirect",
     severity: Severity::Important,
     summary: "The unencrypted address does not lead to the encrypted one.",
-    advice: "The configuration contains a redirect, so another server probably answers. \
-             Check the DNS entry and the forwarding of the port.",
+    advice: "The configuration contains a redirect, so another program probably \
+             answers at this address. Look which one uses the port.",
 };
 
 pub const NO_HSTS: Rule = Rule {

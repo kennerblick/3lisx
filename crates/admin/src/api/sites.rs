@@ -83,9 +83,14 @@ pub async fn scan(State(app): State<App>, caller: Caller, name: Name) -> Answer 
         Problem::too_many(message, Duration::from_secs(10))
     })?;
     let site = &config.sites[index];
-    caller.record(true, &site.hosts.join(" "));
-    let report = elisx_scan::check(&config, site).await.map_err(failure)?;
-    Ok(json_answer(&json!(report)))
+    let report = elisx_scan::check(&config, site).await;
+    let result = match &report {
+        Ok(report) => format!("{} findings", report.findings.len()),
+        Err(message) => message.clone(),
+    };
+    let detail = format!("{}: {result}", site.hosts.join(" "));
+    caller.record(report.is_ok(), &detail);
+    Ok(json_answer(&json!(report.map_err(failure)?)))
 }
 
 /// A path that is not valid text is not the name of any site.

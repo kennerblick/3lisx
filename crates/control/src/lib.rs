@@ -15,6 +15,9 @@ pub use client::ask;
 pub const USER: &str = "3lisx-user";
 pub const COMMENT: &str = "3lisx-comment";
 
+/// Appears in the history in place of the name of a user or token.
+pub const COMMAND_LINE: &str = "command-line";
+
 const DEFAULT_RUNTIME: &str = "/run/3lisx";
 
 /// systemd names the directory of a service in `RUNTIME_DIRECTORY`.
