@@ -49,11 +49,7 @@ fn check_servers(report: &mut Report, at: &str, servers: &[String]) {
         report.error(at, "at least one server is required");
     }
     for (j, server) in servers.iter().enumerate() {
-        let result = match server.strip_prefix("fastcgi://") {
-            Some(socket) => check_socket(socket),
-            None => check_server(server),
-        };
-        if let Err(message) = result {
+        if let Err(message) = check_server(server) {
             report.error(format!("{at}[{j}]"), message);
         }
         if server.starts_with("fastcgi://") != servers[0].starts_with("fastcgi://") {
@@ -88,6 +84,9 @@ fn check_socket(socket: &str) -> Result<(), String> {
 
 /// Never echoes the value: it may contain credentials by mistake.
 pub fn check_server(server: &str) -> Result<(), String> {
+    if let Some(socket) = server.strip_prefix("fastcgi://") {
+        return check_socket(socket);
+    }
     let uri: Uri = server
         .parse()
         .map_err(|e| format!("invalid server URL: {e}"))?;

@@ -5,7 +5,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Child, Command, Output},
     thread::{sleep, spawn},
     time::Duration,
 };
@@ -126,7 +126,8 @@ impl Ports {
         };
         let format = "\n%{http_code} %{redirect_url} %header{x-frame-options}";
         let output = Command::new("curl")
-            .args(["--silent", "--noproxy", "*", "--write-out", format])
+            .args(["--silent", "--noproxy", "*", "--max-time", "10"])
+            .args(["--write-out", format])
             .arg("--cacert")
             .arg(directory.join("localhost"))
             .args(["--resolve", &format!("{host}:{port}:127.0.0.1")])
@@ -218,7 +219,8 @@ fn write_files(directory: &Path, ports: &Ports, backend: u16) {
     }
 }
 
-fn ask_nginx(directory: &Path, ports: &Ports) -> Vec<String> {
+/// Returns as soon as it answers on the port.
+pub fn start_nginx(directory: &Path, port: u16) -> Child {
     let mut nginx = Command::new("nginx")
         .arg("-e")
         .arg(directory.join("error.log"))
@@ -226,10 +228,15 @@ fn ask_nginx(directory: &Path, ports: &Ports) -> Vec<String> {
         .arg(directory.join("nginx/nginx.conf"))
         .spawn()
         .unwrap();
-    while TcpStream::connect(("127.0.0.1", ports.https)).is_err() {
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(nginx.try_wait().unwrap().is_none(), "nginx has ended");
         sleep(Duration::from_millis(50));
     }
+    nginx
+}
+
+fn ask_nginx(directory: &Path, ports: &Ports) -> Vec<String> {
+    let mut nginx = start_nginx(directory, ports.https);
     let answers = ports.ask_all(directory);
     assert!(
         ports

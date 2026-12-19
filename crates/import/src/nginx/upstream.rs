@@ -9,6 +9,8 @@ use crate::{
     output::{upstream_for, with_port},
 };
 
+const ONLY_FASTCGI: &str = "sockets in the file system are only possible for FastCGI";
+
 #[derive(Default)]
 pub struct Upstreams {
     /// By name.
@@ -19,7 +21,7 @@ pub struct Upstreams {
 /// An `upstream` block.
 struct Group {
     setting: Directive,
-    /// Without a scheme, because only `proxy_pass` names it.
+    /// Without a scheme, because only `proxy_pass` and `fastcgi_pass` know it.
     servers: Vec<String>,
     is_used: bool,
 }
@@ -64,7 +66,7 @@ impl Upstreams {
             _ => return Err("only http:// and https:// are possible".into()),
         };
         if rest.starts_with("unix:") {
-            return Err("sockets in the file system are not supported".into());
+            return Err(ONLY_FASTCGI.into());
         }
         let (host, replacement) = match rest.find('/') {
             Some(slash) => (&rest[..slash], Some(&rest[slash..])),
@@ -75,21 +77,39 @@ impl Upstreams {
                            always forwards the original path";
             return Err(message.into());
         }
-        let servers: Vec<String> = match self.groups.get_mut(host) {
+        self.find_group(scheme, host, usual_port)
+    }
+
+    /// The name of the upstream for `fastcgi_pass`.
+    pub fn find_fastcgi(&mut self, address: &str) -> Result<String, String> {
+        if address.contains('$') {
+            return Err("variables are not possible".into());
+        }
+        self.find_group("fastcgi", address, 80)
+    }
+
+    /// `host` is the name of a group or the address of a single server.
+    fn find_group(&mut self, scheme: &str, host: &str, port: u16) -> Result<String, String> {
+        let servers = match self.groups.get_mut(host) {
             Some(group) => {
                 group.is_used = true;
-                let servers = group.servers.iter();
-                servers.map(|s| format!("{scheme}://{s}")).collect()
+                group.servers.clone()
             }
-            None => vec![format!("{scheme}://{}", with_port(host, usual_port))],
+            None if host.starts_with("unix:") => vec![host.into()],
+            None => vec![with_port(host, port)],
         };
+        let servers = servers.iter().map(|server| address(scheme, server));
+        let servers = servers.collect::<Result<Vec<_>, _>>()?;
         if servers.is_empty() {
             return Err("none of its servers can be used".into());
         }
         for server in &servers {
             check_server(server)?;
         }
-        Ok(upstream_for(&mut self.used, host, servers, None))
+        // "php8.4-fpm" for "unix:/run/php/php8.4-fpm.sock"
+        let name = host.rsplit('/').next().unwrap_or(host);
+        let name = name.strip_suffix(".sock").unwrap_or(name);
+        Ok(upstream_for(&mut self.used, name, servers, None))
     }
 
     pub fn into_parts(self, notes: &mut Notes) -> Vec<Upstream> {
@@ -101,12 +121,18 @@ impl Upstreams {
     }
 }
 
+fn address(scheme: &str, server: &str) -> Result<String, &'static str> {
+    match server.strip_prefix("unix:") {
+        None => Ok(format!("{scheme}://{server}")),
+        Some(path) if scheme == "fastcgi" => Ok(format!("fastcgi://{path}")),
+        Some(_) => Err(ONLY_FASTCGI),
+    }
+}
+
 /// The address of a server, unless it cannot be used.
 fn server(notes: &mut Notes, setting: &Directive) -> Option<String> {
     let address = setting.argument(0);
-    let problem = if address.starts_with("unix:") {
-        Some("sockets in the file system are not supported")
-    } else if setting.has("down") {
+    let problem = if setting.has("down") {
         Some("it is switched off")
     } else if setting.has("backup") {
         Some("3lisx has no servers for emergencies only, it would use this one all the time")
@@ -121,5 +147,8 @@ fn server(notes: &mut Notes, setting: &Directive) -> Option<String> {
         let message = "all servers get the same share, and a failed one is skipped for 10 seconds";
         notes.add(Differs, setting, message);
     }
-    Some(with_port(address, 80))
+    match address.starts_with("unix:") {
+        true => Some(address.into()),
+        false => Some(with_port(address, 80)),
+    }
 }

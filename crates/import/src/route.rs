@@ -9,6 +9,11 @@ pub const COMPRESSION: &str =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Upstream(String),
+    /// Runs scripts below `root`.
+    Script {
+        upstream: String,
+        root: String,
+    },
     Root(String),
     Redirect(String),
     /// Only for those whom the login with this name lets pass.
@@ -20,6 +25,22 @@ impl Action {
         match login {
             Some(login) => Self::Protected(Box::new(self), login),
             None => self,
+        }
+    }
+
+    pub fn login(&self) -> Option<&str> {
+        match self {
+            Self::Protected(_, login) => Some(login),
+            _ => None,
+        }
+    }
+
+    /// Whether a backend gets the whole request.
+    pub fn forwards(&self) -> bool {
+        match self {
+            Self::Protected(action, _) => action.forwards(),
+            Self::Upstream(_) => true,
+            Self::Script { .. } | Self::Root(_) | Self::Redirect(_) => false,
         }
     }
 
@@ -38,6 +59,10 @@ impl Action {
         };
         match self {
             Self::Upstream(name) => route.upstream = Some(name.clone()),
+            Self::Script { upstream, root } => {
+                route.upstream = Some(upstream.clone());
+                route.script_root = Some(root.clone());
+            }
             Self::Root(directory) => route.root = Some(directory.clone()),
             Self::Redirect(target) => route.redirect = Some(target.clone()),
             Self::Protected(action, login) => {

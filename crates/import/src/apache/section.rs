@@ -15,7 +15,8 @@ use crate::{
     route::COMPRESSION,
 };
 
-const NO_PROGRAMS: &str = "3lisx does not run programs, so visitors would see the source code";
+const NO_PROGRAMS: &str =
+    "the import does not translate programs, so visitors could see their source code";
 
 /// Pages that Apache makes itself.
 const OWN_PAGES: [&str; 4] = [

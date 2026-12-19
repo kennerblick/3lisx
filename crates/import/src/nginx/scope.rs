@@ -56,6 +56,10 @@ pub struct Scope {
     /// What keeps visitors out, by kind.
     protection: BTreeMap<&'static str, bool>,
     pub login: Question,
+    /// The start pages of directories.
+    pub index: Vec<String>,
+    /// Each `fastcgi_param`.
+    pub script_parameters: Vec<Directive>,
     /// `None` if nothing is said about it.
     pub access_logs: Option<Vec<Log>>,
     pub error_logs: Vec<Log>,
@@ -76,6 +80,8 @@ impl Default for Scope {
             key: None,
             protection: BTreeMap::new(),
             login: Question::default(),
+            index: vec!["index.html".into()],
+            script_parameters: Vec::new(),
             access_logs: None,
             error_logs: Vec::new(),
             doubts: Vec::new(),
@@ -102,6 +108,7 @@ impl Scope {
                 }
                 "auth_request_set" => scope.login.answers.clear(),
                 "error_page" => scope.login.page = None,
+                "fastcgi_param" => scope.script_parameters.clear(),
                 "limit_req" => scope.limit = None,
                 "access_log" => scope.access_logs = None,
                 "error_log" => scope.error_logs.clear(),
@@ -144,11 +151,8 @@ impl Scope {
         }
         match name {
             "root" => self.set_root(context, setting),
-            "index" if setting.arguments == ["index.html"] => {}
-            "index" => {
-                let message = "only index.html is delivered for a directory";
-                context.notes.add(Differs, setting, message);
-            }
+            "index" => self.index.clone_from(&setting.arguments),
+            "fastcgi_param" => self.script_parameters.push(setting.clone()),
             "proxy_set_header" => self.set_backend_header(context, setting),
             "add_header" => self.add_header(context, setting),
             "proxy_hide_header" => {

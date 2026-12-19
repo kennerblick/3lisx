@@ -29,7 +29,7 @@ fn routes(server: &str) -> Vec<String> {
             .iter()
             .find_map(|(kind, target)| Some((kind, target.as_ref()?)));
         let (kind, target) = action.unwrap();
-        format!("{} {kind} {target}", route.path)
+        format!("{} {kind} {target}", route.title())
     };
     routes.map(describe).collect()
 }
@@ -63,7 +63,7 @@ fn proxies_files_and_redirects_are_translated() {
             "/api/ upstream app-3000",
             "/static/ root /var/www",
             "/media/ root /srv",
-            "/old redirect https://{host}/new",
+            "/old (exact) redirect https://{host}/new",
         ]
     );
 }
@@ -145,9 +145,11 @@ fn nothing_becomes_accessible() {
         "location / { root /srv; } location ~ \\.php$ { fastcgi_pass unix:/run/php; }",
         "root /srv; location ~ \\.php$ { fastcgi_pass unix:/run/php; }",
         "location / { proxy_pass http://app; } location ~ /\\.ht { deny all; }",
-        "location / { deny all; } location = /a { root /srv; }",
-        "location = / { return 301 http://b/; } location / { root /srv; }",
         "location /a { root /b; } location /a/ { proxy_pass http://app; }",
+        "location / { root /srv; } location ~ \\.php$ { deny all; }",
+        "location / { root /srv; } location = /a.php { deny all; } location ~ \\.php$ { proxy_pass http://app; }",
+        "location ^~ /a/ { deny all; } location ~ \\.php$ { proxy_pass http://app; }",
+        "location / { proxy_pass http://app; } location /a/ { location ~ \\.php$ { deny all; } proxy_pass http://app; }",
         "root /srv; error_page 404 /a.php; location = /a.php { fastcgi_pass unix:/run/php; }",
         "location / { root /srv; location ~ \\.php$ { fastcgi_pass unix:/run/php; } }",
         "modsecurity on; location / { root /srv; }",
@@ -184,11 +186,15 @@ fn harmless_patterns_do_not_matter() {
         location = /404.html { internal; }";
     assert_eq!(
         routes(files),
-        ["/old redirect http://b.example/", "/ root /srv"]
+        ["/old (exact) redirect http://b.example/", "/ root /srv"]
     );
     let proxy =
         "root /srv; location / { proxy_pass http://app; } location ~ \\.css$ { expires 1d; }";
-    assert!(is_commented_out(proxy), "NGINX delivers these files itself");
+    assert_eq!(routes(proxy), ["/ upstream app", "/*.css root /srv"]);
+    let order = "location ~ /\\. { deny all; }";
+    let php = "location ~ \\.php$ { proxy_pass http://app; }";
+    assert_eq!(routes(&format!("root /srv; {php} {order}")).len(), 2);
+    assert!(is_commented_out(&format!("root /srv; {order} {php}")));
 }
 
 #[test]
@@ -548,7 +554,7 @@ fn logins_that_are_not_the_same_stay_commented_out() {
     let without_slash = protected.replace("/admin/", "/admin");
     assert_eq!(active(AUTHELIA, &without_slash), 0);
     let exact = format!("{location} location = /health {{ proxy_pass http://app; }}");
-    assert_eq!(active(AUTHELIA, &exact), 0);
+    assert_eq!(active(AUTHELIA, &exact), 1);
     let both = format!("{location} location /admin {{ {ASK} proxy_pass http://other; }}");
     assert_eq!(active(AUTHELIA, &both), 1);
 
@@ -657,4 +663,244 @@ fn sites_with_other_logs_are_commented_out() {
 fn nobody_loses_the_usual_log_without_a_note() {
     let (import, _) = import("server { server_name a; root /a; }");
     assert!(notes(&import).contains("access.log without being told"));
+}
+
+const PARAMETERS: &str = "
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+    fastcgi_param QUERY_STRING $query_string;
+    fastcgi_param SERVER_NAME $server_name;
+    fastcgi_param HTTPS $https if_not_empty;
+    fastcgi_param HTTP_PROXY \"\";";
+
+/// A location that runs scripts.
+fn php(path: &str, settings: &str) -> String {
+    format!(
+        "location {path} {{ {PARAMETERS} {settings} fastcgi_pass unix:/run/php/php8.4-fpm.sock; }}"
+    )
+}
+
+/// The snippet of 3lis.de (attack-monitor, deploy/nginx-3lis-php-honeypot.conf) with the files
+/// of Debian that it includes.
+const HONEYPOT: &str = r#"
+    location = /lernen/index.php {
+        fastcgi_split_path_info ^(.+?\.php)(/.*)$;
+        try_files $fastcgi_script_name =404;
+        set $path_info $fastcgi_path_info;
+        fastcgi_param PATH_INFO $path_info;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_pass unix:/var/run/php/php8.4-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $request_filename;
+        fastcgi_param QUERY_STRING $query_string;
+        fastcgi_param REDIRECT_STATUS 200;
+    }
+    location ~ \.php(?:$|/) {
+        proxy_pass http://127.0.0.1:8098;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }"#;
+
+#[test]
+fn the_honeypot_of_3lis_de_is_translated() {
+    let nested = php("~ \\.php$", "").replace("/run/", "/var/run/");
+    let everything_else = nested.as_str();
+    assert_eq!(
+        routes(&format!(
+            "root /var/www/html; index index.html index.php; {HONEYPOT}
+             location ~* \\.(?:js|mjs|css)$ {{ try_files $uri =404; }}
+             location ^~ /files/ {{ try_files $uri $uri/ =404; }}
+             location /portsentry/ {{ {nested} }}
+             location / {{ try_files $uri $uri/ =404; }}
+             {everything_else}"
+        )),
+        [
+            "/lernen/index.php (exact) upstream php8.4-fpm",
+            "/files/ root /var/www/html",
+            "/portsentry/ root /var/www/html",
+            "/portsentry/*.php upstream php8.4-fpm",
+            "/ root /var/www/html",
+            "/*.php upstream 127.0.0.1-8098",
+        ]
+    );
+}
+
+#[test]
+fn scripts_run_where_nginx_runs_them() {
+    let (import, config) = import(&format!(
+        "upstream php {{ server unix:/run/php.sock; server 10.0.0.1:9000; }}
+         server {{ server_name a.example; root /srv; index index.php index.html $x; {}
+             location /open/ {{ }} location ^~ /files/ {{ }}
+             location ~ ^/only/.*\\.(php|phtml)$ {{ {PARAMETERS} fastcgi_pass php; }} }}",
+        php("= /start.php", "")
+    ));
+    assert_eq!(import.active_sites, 1, "{}", import.text);
+    let servers = config.upstreams.iter().map(|u| u.servers.join(" "));
+    assert_eq!(
+        servers.collect::<Vec<_>>(),
+        [
+            "fastcgi:///run/php/php8.4-fpm.sock",
+            "fastcgi:///run/php.sock fastcgi://10.0.0.1:9000"
+        ]
+    );
+    let site = &config.sites[0];
+    let titles: Vec<_> = site.routes.iter().map(elisx_config::Route::title).collect();
+    let only = ["/only/*.php", "/only/*.phtml"];
+    assert_eq!(titles[..3], ["/start.php (exact)", "/open/", "/files/"]);
+    assert_eq!(titles[3..], ["/", only[0], only[1]]);
+    for route in &site.routes {
+        let is_script = route.upstream.is_some();
+        assert_eq!(route.script_root.as_deref() == Some("/srv"), is_script);
+    }
+    // Only below "/only/" is there a route that runs it.
+    let index = |number: usize| site.routes[number].index.clone();
+    assert_eq!(index(3).unwrap(), ["index.php", "index.html"]);
+    assert_eq!(index(1), None);
+    assert!(notes(&import).contains("no route with"));
+}
+
+/// NGINX prefers regular expressions to paths without `^~`.
+#[test]
+fn endings_win_where_they_win_in_nginx() {
+    let app = "location ~ \\.php$ { proxy_pass http://php; }";
+    assert_eq!(
+        routes(&format!(
+            "location / {{ proxy_pass http://app; }} location /a/ {{ proxy_pass http://a; }}
+             location ^~ /b/ {{ proxy_pass http://b; }} location = /c.php {{ root /c; }} {app}
+             location ~ \\.php$ {{ deny all; }}"
+        )),
+        [
+            "/ upstream app",
+            "/*.php upstream php",
+            "/a/ upstream a",
+            "/a/*.php upstream php",
+            "/b/ upstream b",
+            "/c.php (exact) root /c",
+        ]
+    );
+}
+
+#[test]
+fn scripts_that_would_behave_differently_stay_commented_out() {
+    let active = |server: &str| {
+        let server = format!("server {{ server_name a.example; root /srv; {server} }}");
+        import(&server).0.active_sites
+    };
+    assert_eq!(active(&php("~ \\.php$", "")), 1);
+    assert_eq!(active(&php("~ \\.php$", "try_files $uri =404;")), 1);
+    for settings in [
+        "fastcgi_param PHP_ADMIN_VALUE open_basedir=/srv;",
+        "fastcgi_param APP_SECRET x;",
+        "fastcgi_param REMOTE_ADDR $http_x_client;",
+        "fastcgi_param SCRIPT_FILENAME /srv/index.php;",
+        "fastcgi_param SCRIPT_FILENAME /other$fastcgi_script_name;",
+        "try_files $uri /index.php;",
+        "try_files $uri;",
+        "try_files;",
+        "root /;",
+        "root $x;",
+        "alias /srv/;",
+        "fastcgi_pass_request_body off;",
+        "fastcgi_unknown on;",
+        "auth_basic x;",
+        "if ($x) { return 403; }",
+    ] {
+        assert_eq!(active(&php("~ \\.php$", settings)), 0, "{settings}");
+    }
+    for path in [
+        "~ \\.php(/|$)",
+        "~ \\.php",
+        "~ ^/index\\.php$",
+        "~ \\.php[57]?$",
+        "/app/",
+    ] {
+        assert_eq!(active(&php(path, "")), 0, "{path}");
+    }
+    assert_eq!(active(&php("= /start.php", "")), 1);
+    assert_eq!(active(&php("= /start.php", "alias /srv/start.php;")), 0);
+    let without_script = "location ~ \\.php$ { fastcgi_pass 127.0.0.1:9000; }";
+    let variable = format!("location ~ \\.php$ {{ {PARAMETERS} fastcgi_pass $php; }}");
+    let fallback = format!(
+        "location / {{ try_files $uri $uri/ /index.php?$args; }} {}",
+        php("~ \\.php$", "")
+    );
+    let nested = php("~ \\.php$", "location ~ ^/x { deny all; }");
+    for server in [without_script, &variable, &fallback, &nested] {
+        assert_eq!(active(server), 0, "{server}");
+    }
+    let http = "upstream app { server unix:/run/app; }
+        server { server_name a; location / { proxy_pass http://app; } }";
+    assert_eq!(import(http).0.active_sites, 0);
+}
+
+/// 3lisx finds an ending more often than NGINX: `/a.PHP`, `/a.php/b` and `/a.css/b.php`.
+#[test]
+fn endings_do_not_lead_around_a_login() {
+    let active = |locations: &str| with_login(AUTHELIA, locations).0.active_sites;
+    let protected = format!("location / {{ {ASK} proxy_pass http://app; }}");
+    let complete = "location ~* \\.php(/|$) { proxy_pass http://app; }";
+    assert_eq!(active(&format!("{protected} {complete}")), 1);
+    for pattern in ["~ \\.php(/|$)", "~* \\.php$", "~* [^/]\\.php(/|$)"] {
+        let open = format!("location {pattern} {{ proxy_pass http://app; }}");
+        assert_eq!(active(&format!("{protected} {open}")), 0, "{pattern}");
+        // A login more does not hurt.
+        let closed = format!("location {pattern} {{ {ASK} proxy_pass http://app; }}");
+        let around = "location / { proxy_pass http://app; }";
+        assert_eq!(active(&format!("{around} {closed}")), 1, "{pattern}");
+        // The later one protects what the first one does not fit.
+        let later = format!("{open} location ~* \\.php(/|$) {{ {ASK} proxy_pass http://app; }}");
+        assert_eq!(active(&later), 0, "{pattern}");
+    }
+    let mixed = format!(
+        "location ~* \\.css(/|$) {{ proxy_pass http://app; }}
+         location ~* \\.php(/|$) {{ {ASK} proxy_pass http://app; }}"
+    );
+    assert_eq!(active(&mixed), 0);
+    let text = format!(
+        "location / {{ proxy_pass http://app; }} location /a {{ proxy_pass http://app;
+         location ~ \\.php$ {{ {ASK} proxy_pass http://app; }} }}"
+    );
+    assert_eq!(active(&text), 0, "NGINX also protects /ax.php");
+    let text = format!(
+        "location ^~ /a {{ {ASK} proxy_pass http://app; }}
+         location ~ \\.php$ {{ proxy_pass http://app; }}"
+    );
+    assert_eq!(active(&text), 0, "NGINX also protects /ax.php");
+    assert_eq!(active(&text.replace("^~ /a ", "^~ /a/ ")), 1);
+    let nested = |around: &str| {
+        active(&format!(
+            "location /a/ {{ {ASK} proxy_pass http://app; location /a/b/c/ {{ auth_request off;
+                 proxy_set_header Host $host; proxy_pass http://app; }} }}
+             {around}"
+        ))
+    };
+    assert_eq!(nested(""), 1);
+    let first = format!("location /a/b/ {{ {ASK} proxy_pass http://app; }}");
+    assert_eq!(nested(&first), 0, "/a/b/ comes first");
+}
+
+#[test]
+fn inner_locations_come_before_those_around_them() {
+    assert_eq!(
+        routes(
+            "location /a/ { root /a; location /a/b/ { root /b; }
+                 location ~ \\.php$ { proxy_pass http://inner; } }
+             location ~ \\.php$ { proxy_pass http://outer; }"
+        ),
+        [
+            "/a/b/ root /b",
+            "/a/b/*.php upstream inner",
+            "/a/ root /a",
+            "/a/*.php upstream inner",
+            "/*.php upstream outer",
+        ]
+    );
+    // Both fit "/assets/a.php", and the first one counts.
+    let files = "location ~ ^/assets { }";
+    let php = "location ~ \\.php$ { proxy_pass http://app; }";
+    assert!(is_commented_out(&format!("root /srv; {files} {php}")));
+    assert_eq!(routes(&format!("root /srv; {php} {files}")).len(), 2);
+    // The files of "/a/b/" are in /other/a, not in /srv.
+    assert!(is_commented_out(
+        "root /srv; location /a/ { alias /other/a/; location /a/b/ { } }"
+    ));
 }

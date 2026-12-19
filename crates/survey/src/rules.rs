@@ -57,11 +57,12 @@ pub static CLIENT_CERTIFICATE: Rule = rule(
 );
 pub static PHP: Rule = rule(
     "php",
-    Obstacle,
+    Note,
     Likely,
     "PHP",
-    "PHP usually runs through FastCGI, which 3lisx does not speak. Keep a server that runs \
-     PHP and let 3lisx forward to it over HTTP.",
+    "3lisx runs scripts through FastCGI (docs/ARCHITECTURE.md#php). It does not support paths \
+     that go on after a script, nor a script that answers for all missing files, as WordPress \
+     needs it for readable addresses.",
 );
 pub static SERVER_LOGIN: Rule = rule(
     "server-login",

@@ -85,6 +85,11 @@ impl Notes {
         self.0.len()
     }
 
+    /// For something that 3lisx does anyway.
+    pub fn forget_since(&mut self, first: usize) {
+        self.0.truncate(first);
+    }
+
     /// For something that turned out to be left out. Other differences in it do not matter
     /// any more. `first` is the count before it was translated.
     pub fn only_left_out_since(&mut self, first: usize) {

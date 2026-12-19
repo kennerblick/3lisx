@@ -23,7 +23,9 @@ pub use model::*;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;
 pub use routing::{Scope, find_route, is_program};
-pub use validate::{check_host, check_login_page, check_path, check_server, validate};
+pub use validate::{
+    check_host, check_login_page, check_path, check_server, check_start_page, validate,
+};
 pub use write::{new_file, rename_file, replace_file, write_file};
 
 /// The configuration schema version this build understands.
