@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 elisx-config = { path = "../config" }
 elisx-tls = { path = "../tls" }
-brotli = "8"
+brotli = "9"
 cap-std = "4"
 flate2 = "1"
 http-body-util = "0.1"
