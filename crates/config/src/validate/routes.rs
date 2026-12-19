@@ -3,23 +3,24 @@ use std::collections::HashSet;
 use http::Uri;
 
 use super::{Names, check_absolute};
-use crate::{Route, problem::Report};
+use crate::{Route, Scope, find_route, is_php, problem::Report};
 
 pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Names) {
     if routes.is_empty() {
         report.error(format!("{at}.route"), "at least one route is required");
     }
-    let mut paths = HashSet::new();
+    let mut scopes = HashSet::new();
     for (j, route) in routes.iter().enumerate() {
         let at = format!("{at}.route[{j}]");
         if let Err(message) = check_path(&route.path) {
             report.error(format!("{at}.path"), message);
         }
+        check_scope(report, &at, route);
         // "/a" and "/a/" match the same requests.
-        if !paths.insert(route.path.trim_end_matches('/')) {
+        if !scopes.insert(Scope::of(route)) {
             report.error(
                 format!("{at}.path"),
-                format!("duplicate path {:?}", route.path),
+                format!("duplicate path {:?}", route.title()),
             );
         }
 
@@ -47,6 +48,11 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
             if root.trim_matches('/').is_empty() && !root.is_empty() {
                 report.warn(format!("{at}.root"), "publishes the whole file system");
             }
+            let last = route.path.rsplit('/').next().unwrap_or_default();
+            if is_php(last) || route.ending.as_deref().is_some_and(is_php) {
+                let message = "always gives status 404, 3lisx never delivers PHP files as text";
+                report.warn(format!("{at}.root"), message);
+            }
         }
         if let Some(target) = &route.redirect
             && !is_redirect_target(target)
@@ -55,6 +61,51 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
                 format!("{at}.redirect"),
                 format!("{target:?} is not an absolute http(s) URL in ASCII characters"),
             );
+        }
+    }
+    warn_about_hidden_endings(report, at, routes);
+}
+
+fn check_scope(report: &mut Report, at: &str, route: &Route) {
+    let Some(ending) = &route.ending else { return };
+    if route.exact {
+        let message = "\"exact\" and \"ending\" contradict each other";
+        report.error(format!("{at}.ending"), message);
+    }
+    let letters = ending.strip_prefix('.').unwrap_or_default();
+    let is_usual = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    if letters.is_empty() || !letters.bytes().all(is_usual) {
+        let message = format!("invalid ending {ending:?}: must be a dot and a-z or 0-9");
+        report.error(format!("{at}.ending"), message);
+    }
+}
+
+/// A route with a longer path also answers for the ending, which is easily overlooked.
+fn warn_about_hidden_endings(report: &mut Report, at: &str, routes: &[Route]) {
+    let scopes: Vec<Scope> = routes.iter().map(Scope::of).collect();
+    for (j, route) in routes.iter().enumerate() {
+        let Some(ending) = &route.ending else {
+            continue;
+        };
+        let start = format!("{}/", route.path.trim_end_matches('/'));
+        let hides = |other: &&Route| {
+            let path = other.path.trim_end_matches('/');
+            let is_below = format!("{path}/").starts_with(&start);
+            let program = format!("{path}/x{ending}");
+            let answers = find_route(&scopes, |scope| scope, program.as_bytes());
+            is_below && answers == Some(&Scope::of(other))
+        };
+        let others = routes.iter().filter(|other| other.ending.is_none());
+        let hiding: Vec<&str> = others
+            .filter(hides)
+            .map(|other| other.path.as_str())
+            .collect();
+        if !hiding.is_empty() {
+            let message = format!(
+                "not for paths below {}, because their routes are longer",
+                hiding.join(", ")
+            );
+            report.warn(format!("{at}.route[{j}].ending"), message);
         }
     }
 }

@@ -99,7 +99,7 @@ erDiagram
 | Login | A server that decides whether a request [may pass](#login) |
 | Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers), `log_query = false` keeps queries out of the [logs](#logs) |
 | Log | Where requests are [logged](#logs), and in which format |
-| Route | Path prefix with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
+| Route | Path prefix, optionally for [a single path or an ending](#single-paths-and-endings), with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
 
 Rules for requests:
 
@@ -111,7 +111,7 @@ Rules for requests:
 - The requested host must be a plain name or IP address with an optional port.
   Anything else, or two different hosts, is refused with status 400.
 - The longest path prefix wins, and only whole segments match: `/app` matches
-  `/app/x` but not `/apple`.
+  `/app/x` but not `/apple`. The order in the file does not matter.
 - Routes are compared with the decoded path without repeated slashes, the backend
   receives the original. Paths with `..` segments are refused with status 400.
 - Some backends take an encoded slash (`%2f`), a backslash (`\`, `%5c`) or a semicolon (`;`,
@@ -125,6 +125,36 @@ Rules for requests:
 - HTTPS backends need TLS 1.3 and a certificate that the system trusts.
 - IPv6 listeners are bound IPv6-only. `[::]:443` and `0.0.0.0:443` are two
   listeners.
+
+### Single paths and endings
+
+```toml
+[[site.route]]
+path = "/"
+root = "/var/www/example.com"
+
+[[site.route]]         # every PHP script
+path = "/"
+ending = ".php"
+upstream = "scripts"
+
+[[site.route]]         # except for this one
+path = "/old/index.php"
+exact = true
+redirect = "https://example.com/new/"
+```
+
+- `exact = true` means only this path. `/old/index.php/x` and `/old/index.php/` belong to
+  another route.
+- `ending = ".php"` means all paths at or below `path` in which a segment ends like this, in
+  upper or lower case. `/a.php/b` belongs to it, because PHP would run `/a.php`. If a path has
+  several endings with a route, the first one counts.
+- The longest `path` wins. With the same `path`, `exact` wins over `ending`, and `ending`
+  over a route without either. An ending for `/` therefore never leads around the login of
+  `/admin/`. The check warns about paths that an ending does not reach for this reason. If it
+  should, add a route with this path and the ending.
+
+The reasons are in [ADR-0038](DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes).
 
 ### Compressed answers of backends
 
@@ -280,7 +310,12 @@ root = "/var/www/example.com"
   or `a.css.gz` next to the file is sent instead, also for larger files, unless it is older
   than the file. Requests for a part of a file get it uncompressed.
 
-Everything else below `root` is public, including backups such as `config.php~`.
+- The source code of programs is never delivered. Files get status 404 if a part of their name
+  after a dot is `php` with or without a number, `phtml`, `pht`, `phar` or `phps`, for
+  example `config.php~` and `config.php.bak`. The same applies to every `ending` that has a
+  route without `root` in the site. With `ending = ".js"`, this includes `app.js.map`.
+
+Everything else below `root` is public, including backups such as `settings.ini~`.
 
 ### Failed backends
 

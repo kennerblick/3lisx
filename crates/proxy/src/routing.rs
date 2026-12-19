@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use elisx_config::{Scope, find_route};
 use hyper::{
     Request,
     header::{HOST, HeaderName},
@@ -18,24 +19,19 @@ pub enum Action {
 }
 
 pub struct Route {
-    prefix: Vec<u8>,
+    scope: Scope,
     /// Without it, the route is open to everybody.
     pub login: Option<Arc<Login>>,
     pub action: Action,
 }
 
 impl Route {
-    pub fn new(path: &str, login: Option<Arc<Login>>, action: Action) -> Self {
+    pub fn new(scope: Scope, login: Option<Arc<Login>>, action: Action) -> Self {
         Self {
-            prefix: path.trim_end_matches('/').into(),
+            scope,
             login,
             action,
         }
-    }
-
-    fn matches(&self, path: &[u8]) -> bool {
-        path.strip_prefix(self.prefix.as_slice())
-            .is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
     }
 }
 
@@ -55,17 +51,15 @@ pub struct Site {
     pub routes: Routes,
 }
 
-/// The longest prefix comes first.
 pub struct Routes(Vec<Route>);
 
 impl Routes {
-    pub fn new(mut routes: Vec<Route>) -> Self {
-        routes.sort_by_key(|route| std::cmp::Reverse(route.prefix.len()));
+    pub fn new(routes: Vec<Route>) -> Self {
         Self(routes)
     }
 
     pub fn find(&self, path: &RoutePath) -> Option<&Route> {
-        self.0.iter().find(|route| route.matches(&path.0))
+        find_route(&self.0, |route| &route.scope, &path.0)
     }
 }
 
@@ -188,12 +182,28 @@ mod tests {
     use super::*;
 
     fn matched(path: &str) -> Option<String> {
-        let routes = ["/", "/app", "/app/admin"]
-            .map(|prefix| Route::new(prefix, None, Action::Redirect(prefix.into())));
-        match &Routes::new(routes.into())
-            .find(&RoutePath::parse(path)?)?
-            .action
-        {
+        let config = elisx_config::parse(
+            r#"
+version = 1
+[[site]]
+hosts = []
+listeners = []
+route = [
+    { path = "/" },
+    { path = "/app" },
+    { path = "/app/admin" },
+    { path = "/", ending = ".php" },
+    { path = "/app/real.php", exact = true },
+]
+"#,
+        );
+        let config = config.unwrap();
+        let routes = config.sites[0].routes.iter().map(|route| {
+            let action = Action::Redirect(route.title());
+            Route::new(Scope::of(route), None, action)
+        });
+        let routes = Routes::new(routes.collect());
+        match &routes.find(&RoutePath::parse(path)?)?.action {
             Action::Redirect(prefix) => Some(prefix.clone()),
             _ => None,
         }
@@ -219,6 +229,17 @@ mod tests {
             assert_eq!(matched(path).as_deref(), Some("/app/admin"), "{path}");
         }
         assert_eq!(matched("/app%2Fadmin").as_deref(), Some("/"));
+        for path in ["/x.php", "/x.%70hp", "/x%2Ephp", "//x.PHP", "/x.php/%61"] {
+            assert_eq!(matched(path).as_deref(), Some("/*.php"), "{path}");
+        }
+        for path in ["/app/real.php", "/app//re%61l.php"] {
+            assert_eq!(
+                matched(path).as_deref(),
+                Some("/app/real.php (exact)"),
+                "{path}"
+            );
+        }
+        assert_eq!(matched("/app/real.php/x").as_deref(), Some("/app"));
     }
 
     #[test]

@@ -16,7 +16,7 @@ pub fn check(config: &Config, site: &Site) -> Vec<Finding> {
     };
     for listener in listeners_of(config, site) {
         let name = &listener.name;
-        let paths: Vec<&str> = unencrypted(site).map(|route| route.path.as_str()).collect();
+        let paths: Vec<String> = unencrypted(site).map(Route::title).collect();
         if listener.protocol == Protocol::Http && !paths.is_empty() {
             add(
                 &UNENCRYPTED,

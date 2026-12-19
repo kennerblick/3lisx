@@ -6,8 +6,10 @@ mod variant;
 use std::{
     fs::File,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
+use elisx_config::{has_ending, is_php};
 use http_body_util::{Either, Full};
 use hyper::{
     HeaderMap, Method, Request, Response, StatusCode, Uri,
@@ -37,11 +39,22 @@ const WELL_KNOWN: &str = ".well-known";
 /// A directory whose files everybody may read.
 pub struct Files {
     root: PathBuf,
+    /// Endings of files that are never delivered.
+    programs: Arc<[String]>,
 }
 
 impl Files {
-    pub fn new(root: &str) -> Self {
-        Self { root: root.into() }
+    pub fn new(root: &str, programs: Arc<[String]>) -> Self {
+        Self {
+            root: root.into(),
+            programs,
+        }
+    }
+
+    /// Whether visitors would see the source code of a program.
+    fn is_program(&self, name: &str) -> bool {
+        let file = name.rsplit('/').next().unwrap_or_default();
+        is_php(file) || self.programs.iter().any(|ending| has_ending(file, ending))
     }
 
     pub async fn respond<B>(
@@ -55,6 +68,9 @@ impl Files {
             return Ok(response);
         }
         let name = file_name(path).ok_or_else(|| not_found("not a public name"))?;
+        if self.is_program(&name) {
+            return Err(not_found("the source code of programs is not delivered"));
+        }
         let root = self.root.clone();
         let is_head = request.method() == Method::HEAD;
         let headers = request.headers().clone();

@@ -1,6 +1,6 @@
-use std::{collections::HashSet, ptr};
+use std::collections::{BTreeSet, HashSet};
 
-use crate::{Config, HostMap, Problem, Route, Severity, Site};
+use crate::{Config, HostMap, Problem, Route, Scope, Severity, Site, find_route};
 
 /// Warns about routes that are open to everybody in `new`, although a login protected the
 /// same paths or the same target in `old`.
@@ -12,9 +12,10 @@ pub fn lost_protection(old: &Config, new: &Config) -> Vec<Problem> {
     };
 
     let mut warnings = Vec::new();
-    for (i, site) in new.sites.iter().enumerate() {
-        for (j, route) in site.routes.iter().enumerate() {
-            if site.login_of(route).is_some() {
+    let old = &scoped(old);
+    for (i, site) in scoped(new).iter().enumerate() {
+        for (j, (_, route)) in site.routes.iter().enumerate() {
+            if site.needs_login(route) {
                 continue;
             }
             let message = if let Some(path) = opened_path(old, site, route) {
@@ -61,22 +62,48 @@ fn target<'a>(config: &'a Config, route: &'a Route) -> Option<Target<'a>> {
     Some(Target::Servers(servers))
 }
 
+/// A site whose routes are ready for `find_route`.
+struct ScopedSite<'a> {
+    site: &'a Site,
+    routes: Vec<(Scope, &'a Route)>,
+}
+
+impl ScopedSite<'_> {
+    fn needs_login(&self, route: &Route) -> bool {
+        self.site.login_of(route).is_some()
+    }
+
+    fn answering(&self, path: &str) -> Option<&(Scope, &Route)> {
+        find_route(&self.routes, |(scope, _)| scope, path.as_bytes())
+    }
+}
+
+fn scoped(config: &Config) -> Vec<ScopedSite<'_>> {
+    let sites = config.sites.iter().map(|site| ScopedSite {
+        site,
+        routes: site.routes.iter().map(|r| (Scope::of(r), r)).collect(),
+    });
+    sites.collect()
+}
+
 /// A path that the route of `site` answers and that needed a login for one of its hosts.
-fn opened_path<'a>(old: &'a Config, site: &Site, route: &'a Route) -> Option<&'a str> {
-    for listener in &site.listeners {
-        let sites = old.sites.iter().filter(|s| s.listeners.contains(listener));
-        let sites: HostMap<&Site> = sites
-            .flat_map(|site| site.hosts.iter().map(move |host| (host.clone(), site)))
+fn opened_path(old: &[ScopedSite<'_>], site: &ScopedSite<'_>, route: &Route) -> Option<String> {
+    for listener in &site.site.listeners {
+        let sites = old.iter().filter(|s| s.site.listeners.contains(listener));
+        let sites: HostMap<&ScopedSite<'_>> = sites
+            .flat_map(|site| site.site.hosts.iter().map(move |host| (host.clone(), site)))
             .collect();
-        for before in site.hosts.iter().filter_map(|host| sites.get(host)) {
-            // Who answers can only change at the paths of routes.
-            let inner = before.routes.iter().map(|r| r.path.as_str());
-            let is_answered =
-                |path: &&str| answering(site, path).is_some_and(|r| ptr::eq(r, route));
-            let needed_login =
-                |path: &&str| answering(before, path).is_some_and(|r| before.login_of(r).is_some());
-            let mut paths = inner.filter(is_answered).chain([route.path.as_str()]);
-            if let Some(path) = paths.find(needed_login) {
+        for before in site.site.hosts.iter().filter_map(|host| sites.get(host)) {
+            let is_answered = |path: &String| {
+                let found = site.answering(path);
+                found.is_some_and(|(scope, _)| *scope == Scope::of(route))
+            };
+            let needed_login = |path: &String| {
+                let found = before.answering(path);
+                found.is_some_and(|(_, route)| before.needs_login(route))
+            };
+            let mut paths = typical_paths(before, site).into_iter();
+            if let Some(path) = paths.find(|path| is_answered(path) && needed_login(path)) {
                 return Some(path);
             }
         }
@@ -84,18 +111,18 @@ fn opened_path<'a>(old: &'a Config, site: &Site, route: &'a Route) -> Option<&'a
     None
 }
 
-/// The route with the longest path that fits.
-fn answering<'a>(site: &'a Site, path: &str) -> Option<&'a Route> {
-    let fits = |route: &&Route| {
-        let rest = trimmed(path).strip_prefix(trimmed(&route.path));
-        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    };
-    let routes = site.routes.iter().filter(fits);
-    routes.max_by_key(|route| trimmed(&route.path).len())
-}
-
-fn trimmed(path: &str) -> &str {
-    path.trim_end_matches('/')
+/// Paths that stand for all others: who answers can only change at the paths of routes, below
+/// them, and with their endings.
+fn typical_paths(one: &ScopedSite<'_>, other: &ScopedSite<'_>) -> BTreeSet<String> {
+    let routes = || one.routes.iter().chain(&other.routes).map(|(_, r)| *r);
+    let endings: BTreeSet<&str> = routes().filter_map(|r| r.ending.as_deref()).collect();
+    let mut paths = BTreeSet::new();
+    for route in routes() {
+        let below = format!("{}/*", route.path.trim_end_matches('/'));
+        paths.extend(endings.iter().map(|ending| format!("{below}{ending}")));
+        paths.extend([route.path.clone(), below]);
+    }
+    paths
 }
 
 #[cfg(test)]
@@ -182,6 +209,29 @@ upstream = "open"
         let host = |path| with_site("x.a.example", path, "upstream = \"open\"");
         assert_eq!(warnings(&host("/")), ["site[2].route[0]"]);
         assert_eq!(warnings(&host("/other")), NONE);
+    }
+
+    #[test]
+    fn exact_paths_and_endings_can_open_something() {
+        let with = |route: &str| OLD.replace(VISITS, &format!("{VISITS}[[site.route]]\n{route}"));
+        let open = "upstream = \"open\"\n";
+        let program = format!("path = \"/besucher/\"\nending = \".php\"\n{open}");
+        assert_eq!(warnings(&with(&program)), ["site[0].route[3]"]);
+        let page = format!("path = \"/besucher/a\"\nexact = true\n{open}");
+        assert_eq!(warnings(&with(&page)), ["site[0].route[3]"]);
+        // The longer route with the login still answers for its part.
+        let everywhere = format!("path = \"/\"\nending = \".php\"\n{open}");
+        assert_eq!(warnings(&with(&everywhere)), NONE);
+
+        // Only a part of what the login protected keeps it.
+        for part in ["exact = true", "ending = \".php\""] {
+            let less = VISITS.replace("login", &format!("{part}\nlogin"));
+            assert_eq!(
+                warnings(&OLD.replace(VISITS, &less)),
+                ["site[0].route[0]"],
+                "{part}"
+            );
+        }
     }
 
     #[test]

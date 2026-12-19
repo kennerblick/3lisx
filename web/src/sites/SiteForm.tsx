@@ -184,8 +184,9 @@ export function SiteForm(properties: Properties) {
           logins={parts.logins}
           upstreams={parts.upstreams}
           pathProblems={messages(`${routePlace(index)}.path`)}
+          endingProblems={messages(`${routePlace(index)}.ending`)}
           valueProblems={at(routePlace(index))
-            .filter((one) => !one.at.endsWith(".path"))
+            .filter((one) => !/\.(path|ending)$/.test(one.at))
             .map(({ message }) => message)}
           onChange={setRoute}
           onRemove={draft.routes.length > 1 ? () => removeRoute(route.id) : undefined}

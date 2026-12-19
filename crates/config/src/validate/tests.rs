@@ -436,3 +436,76 @@ fn logs_are_complete_and_stay_out_of_other_places() {
         );
     }
 }
+
+/// What the check says about the routes of a site.
+fn check_routes(routes: &str) -> Vec<(Severity, String, String)> {
+    let text = format!(
+        "version = 1\n[[listener]]\nname = \"http\"\naddress = \"127.0.0.1:80\"\n\
+         protocol = \"http\"\n[[upstream]]\nname = \"app\"\nservers = [\"http://localhost:1\"]\n\
+         [[site]]\nhosts = [\"a.example\"]\nlisteners = [\"http\"]\nroute = [{routes}]\n"
+    );
+    let found = check(&text).into_iter();
+    let in_routes = found.filter(|problem| problem.at.contains("route"));
+    in_routes.map(|p| (p.severity, p.at, p.message)).collect()
+}
+
+#[test]
+fn kinds_of_routes_are_checked() {
+    let both = r#"{ path = "/", ending = ".php", exact = true, upstream = "app" }"#;
+    assert!(check_routes(both)[0].2.contains("contradict"));
+    for ending in ["php", ".", "", ".PHP", ".tar.gz", "*.php", ".p/p"] {
+        let route = format!("{{ path = \"/\", ending = {ending:?}, upstream = \"app\" }}");
+        let found = check_routes(&route);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, Severity::Error);
+        assert!(found[0].2.contains("invalid ending"), "{found:?}");
+    }
+}
+
+#[test]
+fn routes_may_share_a_path_if_their_kind_differs() {
+    const MIXED: &str = r#"
+        { path = "/", root = "/srv" },
+        { path = "/", ending = ".php", upstream = "app" },
+        { path = "/", ending = ".cgi", upstream = "app" },
+        { path = "/", exact = true, upstream = "app" },
+        { path = "/a.php", exact = true, upstream = "app" },
+    "#;
+    assert_eq!(check_routes(MIXED), []);
+    for (second, title) in [
+        (r#"path = "/", exact = true"#, "/ (exact)"),
+        (r#"path = "/", ending = ".php""#, "/*.php"),
+    ] {
+        let found = check_routes(&format!("{MIXED}{{ {second}, upstream = \"app\" }}"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].2.contains(&format!("{title:?}")), "{found:?}");
+    }
+}
+
+#[test]
+fn overlooked_results_of_routes_are_warnings() {
+    let hidden = r#"
+        { path = "/", root = "/srv" },
+        { path = "/", ending = ".php", upstream = "app" },
+        { path = "/docs/", root = "/srv" },
+        { path = "/api", upstream = "app" },
+        { path = "/real/", ending = ".php", upstream = "app" },
+        { path = "/real/", root = "/srv" },
+        { path = "/really/", root = "/srv" },
+    "#;
+    let found = check_routes(hidden);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, Severity::Warning);
+    assert!(found[0].1.ends_with(".route[1].ending"), "{found:?}");
+    assert!(
+        found[0].2.contains("below /docs/, /api, /really/,"),
+        "{found:?}"
+    );
+
+    for route in [r#"path = "/a.php""#, r#"path = "/", ending = ".php""#] {
+        let found = check_routes(&format!("{{ {route}, root = \"/srv\" }}"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, Severity::Warning);
+        assert!(found[0].2.contains("never delivers PHP"), "{found:?}");
+    }
+}
