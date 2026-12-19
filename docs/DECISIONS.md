@@ -2,7 +2,8 @@
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
-0035 on 2026-12-16, 0036 on 2026-12-18.
+0035 on 2026-12-16, 0036 on 2026-12-18, 0037 on
+2026-12-19.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -44,7 +45,9 @@ not rewritten; a new one replaces them.
 | [0034](#adr-0034-releases) | GitHub Releases and ghcr.io, signed without keys, published by a tag of the maintainer | Accepted |
 | [0035](#adr-0035-moving-to-3lisx) | Survey from outside, assistant with switch-over only after confirmation, undo, installer from the release | Accepted |
 | [0036](#adr-0036-login) | Ask a login server for every request, refuse ambiguous paths | Accepted |
-| [0037](#adr-0037-logs) | JSON or the formats of NGINX, queries without known secrets, no waiting for the disk | Proposed |
+| [0037](#adr-0037-logs) | JSON or the formats of NGINX, queries without known secrets, no waiting for the disk | Accepted |
+| [0038](#adr-0038-exact-paths-and-endings-in-routes) | `exact` and `ending`, the longest path wins, PHP is never delivered as text | Proposed |
+| [0039](#adr-0039-fastcgi) | Own code for FastCGI, only existing scripts, no `PATH_INFO` | Proposed |
 
 ## ADR-0001: Rust
 
@@ -888,3 +891,131 @@ close connections without using them, and blocking them for this would hit visit
 
 The NGINX importer translates `access_log` and `error_log` to files in `/var/log/3lisx`. Other
 formats, `syslog:` and compressed logs cannot be written, so the site stays commented out.
+
+## ADR-0038: Exact paths and endings in routes
+
+**Context.** Routes are prefixes of whole segments. 3lis.de needs more: every request for a PHP
+script goes to a honeypot, except for a few real scripts. Today the only way is a route for
+everything with `root`, and that delivers PHP files as text, including the passwords in them.
+
+| How to write it | Assessment |
+| --- | --- |
+| Regular expressions, as in NGINX | Can do everything, but nobody sees which one wins, and a small mistake opens something. Some patterns also take very long. |
+| Wildcards in `path`, such as `/*.php` | Short, but changes the meaning of a character that is allowed in paths today. |
+| Two new keys, `exact = true` and `ending = ".php"` | Old configurations keep their meaning. Covers what most patterns in real configurations are for. |
+
+| Which route wins | Assessment |
+| --- | --- |
+| The order in the file | A moved block changes who may see what. |
+| Any ending before any prefix, as in NGINX without `^~` | An ending for `/` would take requests away from a protected `/admin/`, and so lead around its login. |
+| The longest path, then exact before ending before prefix | One rule. A route for a part of the site is never overruled by one for the whole site. |
+
+| PHP files below `root` | Assessment |
+| --- | --- |
+| Deliver them, warn in the check | The check would have to search the directory, and files arrive after it. |
+| Refuse only endings that have a route | A site without such a route still shows its source code. |
+| Never deliver PHP, and no ending that has a route in the site | Closed without any setting. Nobody can offer PHP files for download under their own name. |
+
+**Decision.** A route may have one of two keys:
+
+- `exact = true`: only this path, not the ones below it.
+- `ending = ".php"`: paths at or below `path` in which a segment ends like this. Upper and
+  lower case do not matter. `/a.php/b` counts as well, because PHP reads it as `/a.php`.
+
+The route with the longest `path` wins. With the same path, `exact` wins over `ending`, and
+`ending` over a route without either.
+
+```toml
+[[site.route]]
+path = "/"
+root = "/var/www/html"
+
+[[site.route]]              # every other script
+path = "/"
+ending = ".php"
+upstream = "honeypot"
+
+[[site.route]]              # a real script
+path = "/lernen/index.php"
+exact = true
+upstream = "php"
+script_root = "/var/www/html"
+
+[[site.route]]              # real scripts of a directory
+path = "/portsentry/"
+ending = ".php"
+upstream = "php"
+script_root = "/var/www/html"
+```
+
+An ending is a dot followed by lower-case letters and digits, so no ending contains another one.
+If a path has segments with different endings, the first one counts. The check refuses two
+routes with the same path and the same kind, both keys in one route, and warns if a longer
+prefix hides a path from an ending.
+
+Routes with `root` answer 404 for every name in which a part after a dot is `php`, `php3` to
+`php8`, `phtml`, `pht`, `phar` or `phps`, for example `config.php.bak` and `config.php~`, and
+for every ending that has a route in the site.
+
+Routing, the check, the warning about lost logins and the importer use the same function to find
+the route for a path.
+
+**Consequence.** Scripts below a directory with a route of its own need their own route with an
+ending. Without it they get 404, never their source code. Files with PHP in their name can no
+longer be offered for download; this is an incompatible change and goes into the changelog.
+
+## ADR-0039: FastCGI
+
+**Context.** PHP runs in php-fpm, which only speaks FastCGI. Mistakes between web server and PHP
+are among the oldest attacks: `/upload.jpg/x.php` made PHP run an uploaded picture.
+
+| Who speaks FastCGI | Assessment |
+| --- | --- |
+| Another web server next to 3lisx | Works today, but then the old server stays. |
+| The library `fastcgi-client` 0.12 | The only maintained one with a suitable licence. Its source was read: an answer that breaks off looks complete, the body is sent before anything is read, so both sides can wait for each other, and nothing limits its buffer. It also brings `tracing` and `futures-io`. |
+| Own code for the records of FastCGI | A record is a header of 8 bytes and its content. The rest, the headers in the answer, is read by `httparse`, which hyper already uses. |
+
+| Which file runs | Assessment |
+| --- | --- |
+| Send the path and let PHP look | Depends on `cgi.fix_pathinfo` and `security.limit_extensions` of PHP. |
+| Support paths after the script (`PATH_INFO`) | Some applications use `/index.php/page`, but it is the source of the attack. |
+| Only a path that ends with the script, and 3lisx looks first whether this file exists | PHP never gets to guess. |
+
+**Decision.** An upstream may have servers such as `fastcgi://127.0.0.1:9000` or
+`fastcgi:///run/php/php8.4-fpm.sock`, but not mixed with others. A route to it needs `exact` or
+`ending`, and `script_root`, the directory of the scripts.
+
+**Request.**
+
+- The path must be unambiguous as for all backends (ADR-0036), and end with the script.
+  Otherwise the answer is 404.
+- The file must exist below `script_root`, as a regular file. The same code as for static files
+  makes sure that no link leads out of it. PHP is not asked otherwise.
+- `SCRIPT_FILENAME` is `script_root` and this path, `PATH_INFO` is missing, and
+  `REDIRECT_STATUS` is 200. Scripts see the address of the visitor in `REMOTE_ADDR`.
+- Headers become `HTTP_…` after the usual cleaning. Those with `_` are dropped, because they
+  could imitate others, and so is `Proxy` (httpoxy).
+- PHP needs the size of a body in advance. Without it, the answer is 411. `max_body_mib` applies.
+- One connection for each request, as NGINX does. Limits for connecting, silence and progress
+  are those of other backends. Body and answer are sent and read at the same time.
+
+**Answer.**
+
+- At most 64 KiB and 100 fields of headers, otherwise 502. Headers for a single connection and
+  `X-Accel-*` are removed, `Set-Cookie` stays. `Location` without `Status` means 302.
+- If it breaks off before the headers are complete: 502. After that: the connection to the
+  visitor ends, so that nobody takes the part for the whole, and the cache does not keep it.
+- Error messages of PHP go to the log, at most 1 KiB for each request, never to visitors.
+
+**Start page.** `index = ["index.html", "index.php"]` in a route with `root` is the order in which
+files are looked for in a directory. If the file found is not static, the request goes to the
+route for its path, and the logins of both routes must agree. The check refuses an entry for
+which no such route exists. Without `index`, it stays `index.html`.
+
+**Consequence.** 3lisx and PHP must see the scripts under the same path, also in containers. The
+service needs access to the socket, for example with `listen.acl_users = elisx` in PHP; being in
+the group `www-data` would give it more than that. Not possible for now: applications with
+`PATH_INFO`, a script that answers for all missing files as WordPress wants it
+(`try_files … /index.php`), checks of FastCGI servers, and own parameters (`fastcgi_param`).
+Whoever can write to `script_root` can run code, as with every server. The number of requests that
+wait for PHP is limited together with that of all backends, in work on limits that follows.
