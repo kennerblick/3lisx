@@ -78,7 +78,7 @@ const GROUPS: &[Group] = &[
     (
         "",
         Differs,
-        "3lisx has a fixed limit for the connections of each visitor, see \
+        "3lisx has limits for the connections and requests of each visitor, see \
          docs/ARCHITECTURE.md#limits",
         "maxconn rate-limit",
     ),
@@ -260,7 +260,8 @@ const GROUPS: &[Group] = &[
     (
         "server",
         Differs,
-        "3lisx has no limit for the connections to a server",
+        "3lisx limits the requests to all servers together, see max_requests in \
+         docs/ARCHITECTURE.md#limits",
         "maxconn",
     ),
     (

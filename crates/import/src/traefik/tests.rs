@@ -311,7 +311,7 @@ fn settings_count_for_whole_sites() {
     b: { rule: 'Host(`a.example`) && PathPrefix(`/b/`)', service: app, entryPoints: [web] }",
     );
     assert!(config.sites[0].headers.is_empty());
-    assert!(notes(&import).contains("only possible for a whole site"));
+    assert!(notes(&import).contains("only taken over for a whole site"));
 }
 
 #[test]

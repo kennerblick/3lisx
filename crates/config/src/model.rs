@@ -51,12 +51,21 @@ pub struct Limits {
     /// Open connections at a time. Addresses of the same IPv6 network (/64) count
     /// as one client.
     pub connections_per_client: usize,
+    /// New connections with TLS in a second, after a burst of five times as many.
+    pub handshakes_per_client: u32,
+    /// Requests at a time, all clients together. Further ones get status 503.
+    pub requests: usize,
+    /// Requests at a time. Further ones get status 429.
+    pub requests_per_client: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
             connections_per_client: 200,
+            handshakes_per_client: 20,
+            requests: 5000,
+            requests_per_client: 100,
         }
     }
 }
@@ -147,11 +156,25 @@ pub struct Upstream {
     /// `http://host:port`, `https://host:port`, `fastcgi://host:port` or
     /// `fastcgi:///path/of/socket`.
     pub servers: Vec<String>,
+    /// Requests that all servers together get at a time, 64 without an entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_requests: Option<usize>,
+    /// Further requests that wait for a moment, 128 without an entry. Others get status 503.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_waiting: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
 }
 
 impl Upstream {
+    pub fn most_requests(&self) -> usize {
+        self.max_requests.unwrap_or(64)
+    }
+
+    pub fn most_waiting(&self) -> usize {
+        self.max_waiting.unwrap_or(128)
+    }
+
     pub fn speaks_fastcgi(&self) -> bool {
         self.servers.iter().any(|s| s.starts_with("fastcgi://"))
     }
@@ -222,6 +245,10 @@ pub struct Site {
     pub login: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<RequestLimit>,
+    /// Bytes per second that a client has to send or accept on average, 500 without an
+    /// entry. 0 switches it off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_client_rate: Option<u32>,
     /// The largest body of a request that is forwarded, 100 without an entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_body_mib: Option<u32>,
@@ -256,6 +283,12 @@ impl Site {
 
     pub fn max_body_bytes(&self) -> u64 {
         u64::from(self.max_body_mib.unwrap_or(Self::DEFAULT_MAX_BODY_MIB)) << 20
+    }
+
+    /// The slowest client for a route, in bytes per second. 0 if any is allowed.
+    pub fn min_client_rate_of(&self, route: &Route) -> u32 {
+        let rate = route.min_client_rate.or(self.min_client_rate);
+        rate.unwrap_or(500)
     }
 
     /// The login that a request to this route needs. `None` if it is open to everybody.
@@ -293,6 +326,12 @@ pub struct Route {
     /// Open to everybody, although the site has a login.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub public: bool,
+    /// Counts in addition to the limit of the site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<RequestLimit>,
+    /// Instead of the one of the site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_client_rate: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
     /// Directory with static files. The whole requested path is appended to it.

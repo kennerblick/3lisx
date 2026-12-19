@@ -9,7 +9,7 @@ use hyper::{
 
 use crate::{
     backend::Upstream, cache::Cache, files::Files, headers::HeaderRules, login::Login,
-    scripts::Scripts, throttle::Throttle,
+    pace::MinRate, scripts::Scripts, throttle::Throttle,
 };
 
 pub enum Action {
@@ -20,20 +20,13 @@ pub enum Action {
 }
 
 pub struct Route {
-    scope: Scope,
+    pub scope: Scope,
+    /// In addition to the one of the site.
+    pub throttle: Option<Throttle>,
+    pub min_rate: MinRate,
     /// Without it, the route is open to everybody.
     pub login: Option<Arc<Login>>,
     pub action: Action,
-}
-
-impl Route {
-    pub fn new(scope: Scope, login: Option<Arc<Login>>, action: Action) -> Self {
-        Self {
-            scope,
-            login,
-            action,
-        }
-    }
 }
 
 pub struct Site {
@@ -206,7 +199,13 @@ route = [
         let config = config.unwrap();
         let routes = config.sites[0].routes.iter().map(|route| {
             let action = Action::Redirect(route.title());
-            Route::new(Scope::of(route), None, action)
+            Route {
+                scope: Scope::of(route),
+                throttle: None,
+                min_rate: MinRate::default(),
+                login: None,
+                action,
+            }
         });
         let routes = Routes::new(routes.collect());
         match &routes.find(&RoutePath::parse(path)?)?.action {

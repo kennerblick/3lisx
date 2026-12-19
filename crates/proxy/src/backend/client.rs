@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use elisx_tls::{client_config, system_roots};
-use http_body_util::{Empty, Limited};
-use hyper::body::{Body, Bytes, Incoming};
+use http_body_util::Empty;
+use hyper::body::{Body, Bytes};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
     client::legacy::{self, connect::HttpConnector},
@@ -10,13 +10,13 @@ use hyper_util::{
 };
 
 use super::body::SharedBody;
-use crate::{activity::ActiveBody, limits::Limits};
+use crate::{activity::ActiveBody, limits::Limits, upload::Upload};
 
 const IDLE_CONNECTION: Duration = Duration::from_secs(30);
 
 type Connector = HttpsConnector<HttpConnector>;
 pub type Client<B> = legacy::Client<Connector, B>;
-pub type RequestClient = Client<SharedBody<ActiveBody<Limited<Incoming>>>>;
+pub type RequestClient = Client<SharedBody<ActiveBody<Upload>>>;
 /// For requests of 3lisx itself.
 pub type CheckClient = Client<Empty<Bytes>>;
 

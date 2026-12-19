@@ -33,6 +33,7 @@ const en = {
   automaticCertificate: "New, obtained automatically",
   limit: "Limit",
   limitRequests: "Limit the requests of every client",
+  limitRoute: "Limit the requests of every client to this route in addition",
   requestsPerSecond: "Requests per second",
   requestsPerSecondHint:
     "If another proxy runs in front of 3lisx, all visitors count as one client.",
@@ -212,6 +213,7 @@ const de: typeof en = {
   automaticCertificate: "Neu, wird automatisch bezogen",
   limit: "Begrenzung",
   limitRequests: "Anfragen jedes Clients begrenzen",
+  limitRoute: "Anfragen jedes Clients an diese Route zusätzlich begrenzen",
   requestsPerSecond: "Anfragen pro Sekunde",
   requestsPerSecondHint: "Läuft ein anderer Proxy vor 3lisx, zählen alle Besucher als ein Client.",
   burst: "Auf einmal nach einer Pause",

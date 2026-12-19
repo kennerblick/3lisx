@@ -2,73 +2,57 @@ use std::{
     collections::HashMap,
     net::{IpAddr, Ipv6Addr},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
 };
 
-use prometheus_client::metrics::counter::Counter;
-use tokio::time::Instant;
-
-use crate::log::event;
-
-/// An attack must not fill the log.
-const PAUSE_BETWEEN_REPORTS: Duration = Duration::from_secs(60);
-
-/// Counts the connections of every client on all listeners together, so that a
-/// single one cannot use them all.
+/// Counts what every client has open, connections or requests, so that a single one cannot
+/// use up everything.
 #[derive(Clone, Default)]
 pub struct Clients(Arc<Mutex<State>>);
 
 #[derive(Default)]
 struct State {
-    limit: usize,
-    connections: HashMap<IpAddr, usize>,
-    last_report: Option<Instant>,
-    refused: Counter,
+    most: usize,
+    most_per_client: usize,
+    total: usize,
+    open: HashMap<IpAddr, usize>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TooMany {
+    /// The client already has this many.
+    OfClient(usize),
+    OfAll,
 }
 
 impl Clients {
-    /// Existing connections continue, even if there are more than that.
-    pub fn set_limit(&self, limit: usize) {
-        self.lock().limit = limit;
+    /// What is open already continues, even if it is more than that.
+    pub fn set_limits(&self, most: usize, most_per_client: usize) {
+        let mut state = self.lock();
+        state.most = most;
+        state.most_per_client = most_per_client;
     }
 
     pub fn open(&self) -> usize {
-        self.lock().connections.values().sum()
+        self.lock().total
     }
 
-    pub fn refused(&self) -> Counter {
-        self.lock().refused.clone()
-    }
-
-    /// Counts a new connection until the returned value is dropped. `None` if the
-    /// client has too many.
-    pub fn admit(&self, address: IpAddr) -> Option<Admission> {
+    /// Counts one more until the returned value is dropped.
+    pub fn admit(&self, address: IpAddr) -> Result<Admission, TooMany> {
         let client = client(address);
         let mut state = self.lock();
-        let count = state.connections.get(&client).copied().unwrap_or_default();
-        if count < state.limit {
-            state.connections.insert(client, count + 1);
-            return Some(Admission {
-                clients: self.clone(),
-                client,
-            });
+        let count = state.open.get(&client).copied().unwrap_or_default();
+        if count >= state.most_per_client {
+            return Err(TooMany::OfClient(count));
         }
-        state.refused.inc();
-        let now = Instant::now();
-        let report = state
-            .last_report
-            .is_none_or(|last| now >= last + PAUSE_BETWEEN_REPORTS);
-        if report {
-            state.last_report = Some(now);
+        if state.total >= state.most {
+            return Err(TooMany::OfAll);
         }
-        drop(state);
-        if report {
-            event(
-                "connections refused",
-                format!("{address} already has {count}, see connections_per_client"),
-            );
-        }
-        None
+        state.open.insert(client, count + 1);
+        state.total += 1;
+        Ok(Admission {
+            clients: self.clone(),
+            client,
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -84,10 +68,11 @@ pub struct Admission {
 impl Drop for Admission {
     fn drop(&mut self) {
         let mut state = self.clients.lock();
-        if let Some(count) = state.connections.get_mut(&self.client) {
+        state.total -= 1;
+        if let Some(count) = state.open.get_mut(&self.client) {
             *count -= 1;
             if *count == 0 {
-                state.connections.remove(&self.client);
+                state.open.remove(&self.client);
             }
         }
     }
@@ -108,13 +93,13 @@ pub fn client(address: IpAddr) -> IpAddr {
 mod tests {
     use super::*;
 
-    fn clients(limit: usize) -> Clients {
+    fn clients(most: usize, most_per_client: usize) -> Clients {
         let clients = Clients::default();
-        clients.set_limit(limit);
+        clients.set_limits(most, most_per_client);
         clients
     }
 
-    fn admit(clients: &Clients, address: &str) -> Option<Admission> {
+    fn admit(clients: &Clients, address: &str) -> Result<Admission, TooMany> {
         clients.admit(address.parse().unwrap())
     }
 
@@ -127,19 +112,24 @@ mod tests {
             ("2001:db8::1", "2001:db8::ffff:0:0:1", true),
             ("2001:db8::1", "2001:db8:0:1::1", false),
         ] {
-            let clients = clients(1);
-            let _first = admit(&clients, first).unwrap();
-            assert_eq!(admit(&clients, second).is_none(), same, "{second}");
+            let clients = clients(9, 1);
+            let _first = admit(&clients, first).ok().unwrap();
+            assert_eq!(admit(&clients, second).is_err(), same, "{second}");
         }
     }
 
     #[test]
     fn nothing_is_kept_about_clients_that_left() {
-        let clients = clients(2);
-        let connections = [(); 2].map(|()| admit(&clients, "192.0.2.1").unwrap());
-        assert!(admit(&clients, "192.0.2.1").is_none());
-        drop(connections);
-        assert!(clients.lock().connections.is_empty());
-        assert!(admit(&clients, "192.0.2.1").is_some());
+        let clients = clients(3, 2);
+        let open = [(); 2].map(|()| admit(&clients, "192.0.2.1").ok().unwrap());
+        let refused = admit(&clients, "192.0.2.1").err().unwrap();
+        assert_eq!(refused, TooMany::OfClient(2));
+        let _other = admit(&clients, "192.0.2.2").ok().unwrap();
+        let refused = admit(&clients, "192.0.2.3").err().unwrap();
+        assert_eq!(refused, TooMany::OfAll);
+        drop(open);
+        assert_eq!(clients.open(), 1);
+        assert_eq!(clients.lock().open.len(), 1);
+        assert!(admit(&clients, "192.0.2.1").is_ok());
     }
 }

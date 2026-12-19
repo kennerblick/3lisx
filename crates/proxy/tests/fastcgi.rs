@@ -630,3 +630,35 @@ async fn connection_ends_with_the_client() {
         sleep(Duration::from_millis(50)).await;
     }
 }
+
+#[tokio::test]
+async fn php_gets_few_requests_at_a_time() {
+    let mut site = Site::start("busy", Behaviour::Hang(Vec::new())).await;
+    let servers = format!(
+        "\"fastcgi://{}\"",
+        site.directory.join("php.sock").display()
+    );
+    let limit = "name = \"php\"\nmax_requests = 1\nmax_waiting = 0";
+    let config = config(&site.directory, &servers).replace("name = \"php\"", limit);
+    site.proxy.activate(&config).unwrap();
+
+    let mut held = site.proxy.connect().await;
+    held.write_all(get("/app/a.php").as_bytes()).await.unwrap();
+    while site.asked() == 0 {
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(status(&site.proxy.get("/app/a.php").await), "503");
+    assert_eq!(status(&site.proxy.get("/app/picture.jpg").await), "200");
+    assert_eq!(site.asked(), 1);
+}
+
+#[tokio::test]
+async fn slow_upload_to_a_script_is_ended() {
+    let limits = Limits {
+        client_patience: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let site = Site::with_limits("drip", Behaviour::Describe, limits).await;
+    let request = "POST /app/a.php HTTP/1.1\r\nHost: example.com\r\nContent-Length: 9\r\n\r\nx";
+    assert_eq!(status(&site.proxy.exchange(request).await), "408");
+}

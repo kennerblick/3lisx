@@ -15,6 +15,7 @@ use crate::{
     log::Logs,
     login::Login,
     metrics::{CertificateInUse, Configured, Metrics},
+    pace::MinRate,
     routing::{Action, Route, Routes, Site},
     scripts::Scripts,
     throttle::Throttle,
@@ -66,18 +67,13 @@ pub fn build(
     let logins = config
         .logins
         .iter()
-        .map(|login| {
-            Ok((
-                login.name.clone(),
-                Arc::new(new_login(login, &upstreams, limits)?),
-            ))
-        })
+        .map(|login| Ok((login.name.clone(), Arc::new(new_login(login, &upstreams)?))))
         .collect::<Result<Logins, String>>()?;
     let identity: Arc<[HeaderName]> = logins.values().flat_map(|l| l.headers()).cloned().collect();
     let sites = config
         .sites
         .iter()
-        .map(|s| site(s, &upstreams, &logins, &identity, cache).map(Arc::new))
+        .map(|s| site(s, &upstreams, &logins, &identity, cache, limits).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -137,6 +133,7 @@ fn site(
     logins: &Logins,
     identity: &Arc<[HeaderName]>,
     cache: &Arc<Cache>,
+    limits: &Limits,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let programs: Arc<[String]> = site.program_endings().into();
@@ -147,7 +144,16 @@ fn site(
             let login = logins.get(name).cloned();
             login.ok_or_else(|| in_site(format!("unknown login {name:?}")))
         });
-        Ok(Route::new(Scope::of(route), login.transpose()?, action))
+        Ok(Route {
+            scope: Scope::of(route),
+            throttle: route.limit.as_ref().map(Throttle::new),
+            min_rate: MinRate {
+                bytes_per_second: site.min_client_rate_of(route),
+                patience: limits.client_patience,
+            },
+            login: login.transpose()?,
+            action,
+        })
     });
     Ok(Site {
         name: site.hosts.first().cloned().unwrap_or_default(),
@@ -162,14 +168,10 @@ fn site(
     })
 }
 
-fn new_login(
-    login: &elisx_config::Login,
-    upstreams: &Upstreams,
-    limits: &Limits,
-) -> Result<Login, String> {
+fn new_login(login: &elisx_config::Login, upstreams: &Upstreams) -> Result<Login, String> {
     let upstream = find_upstream(&login.upstream, upstreams);
     upstream
-        .and_then(|upstream| Login::new(login, upstream, limits.login_questions))
+        .and_then(|upstream| Login::new(login, upstream))
         .map_err(|e| format!("login {:?}: {e}", login.name))
 }
 

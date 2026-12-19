@@ -1018,4 +1018,73 @@ the group `www-data` would give it more than that. Not possible for now: applica
 `PATH_INFO`, a script that answers for all missing files as WordPress wants it
 (`try_files … /index.php`), checks of FastCGI servers, and own parameters (`fastcgi_param`).
 Whoever can write to `script_root` can run code, as with every server. The number of requests that
-wait for PHP is limited together with that of all backends, in work on limits that follows.
+wait for PHP is limited together with that of all backends
+([ADR-0040](#adr-0040-limits-against-overload)).
+
+## ADR-0040: Limits against overload
+
+**Context.** One client could use 200 connections with 100 requests each, so 20,000 requests at a
+time, and 3lisx passed all of them on. A small Python program behind it stops long before. A client
+that sent one byte a minute kept its request open without end, TLS handshakes were unlimited, and
+the limit for requests per second only existed for whole sites and remembered every address.
+
+**Requests at a time**
+
+| Option | Assessment |
+| --- | --- |
+| Only for each client | Many clients still overload a small backend. |
+| Only for each upstream | One client can take all places. |
+| Both, and in total | Each stops something else. One client gets at most half of an upstream, so two addresses are needed to block it. |
+
+- `[limits]` gets `requests = 5000` and `requests_per_client = 100`. They protect 3lisx itself.
+- `[[upstream]]` gets `max_requests = 64` and `max_waiting = 128`. Requests wait at most 10
+  seconds, because visitors leave then, and their requests would be work for nobody.
+- 64 is for the small programs that are the reason for this limit: a Python program with threads
+  often has 4 to 40 of them, one with `async` usually 5 to 20 connections to its database. 64
+  requests that take 50 ms are still 1,280 per second. A larger backend needs a higher value. The
+  alternative, no limit without an entry, would protect nobody who does not know about it.
+- A request counts until its answer is delivered. Counting until the headers would not limit long
+  answers, which cost the backend most.
+- Login servers had a limit of their own (128 questions). They now use the one of their upstream.
+
+**Requests for each HTTP/2 connection.** 32 instead of 100. The standard recommends at least 100 so
+that the number does not slow down pages with many small files. But a browser keeps further requests
+until there is space, so nothing fails, and 32 is the share of a client in an upstream: a page with
+100 pictures from a backend waits in the browser and not in the limited queue.
+With 100, some of these pictures would get status 503.
+
+**Slow clients**
+
+| Option | Assessment |
+| --- | --- |
+| A deadline for the whole request | Simple, but ends large downloads of honest visitors, server-sent events and long polling. |
+| A minimum speed over the whole time | A fast beginning could be followed by a long silence. |
+| A minimum speed, counted only while the client has to act | Fits uploads, downloads and events. |
+
+- `min_client_rate = 500` (bytes per second) for sites and routes, the value that Apache uses by
+  default for bodies. A client may fall behind by 45 seconds. Being fast does not collect time for
+  later.
+- A client that accepts nothing at all is found by a clock for each connection. Its request ends and
+  the backend is free. Other requests on the same HTTP/2 connection go on.
+
+**Handshakes.** `handshakes_per_client = 20` per second, after a burst of five times as many. Reset
+by a changed value only, not by every activation. The connection is closed before the first
+cryptographic step.
+
+**Routes.** `limit` in a route counts in addition to the one of the site. Replacing it would let a
+forgotten value open a route.
+
+**What the limits remember.** Two tables of 50,000 clients for each limit, one is dropped as a whole
+when all supplies in it are full again. Under an attack from more addresses, the oldest are
+forgotten earlier. The alternative, refusing unknown clients when the table is full, would let the
+attacker lock out everybody else.
+
+**Consequence.** Old configurations stay valid, but the new limits apply to them:
+
+- A backend with many open requests, such as server-sent events, WebSocket connections or a busy
+  application, needs a higher `max_requests`.
+- If 3lisx is behind another proxy, everything comes from one address. The limits for a client must
+  be raised there, and only half of `max_requests` is available.
+- The metrics show which limit had an effect, without any label from a client.
+- After an activation, requests that are running still count for the old configuration, so for a
+  short time a backend can get more than `max_requests`.

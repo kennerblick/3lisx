@@ -29,7 +29,7 @@ pub use self::{
     hosts::check_host, login::check_login_page, routes::check_path, scripts::check_start_page,
     servers::check_server,
 };
-use crate::{Config, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
+use crate::{Config, Limits, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
 
 type Names<'a> = HashMap<&'a str, usize>;
 
@@ -77,9 +77,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
 
     check_listeners(&mut report, &config.listeners);
     check_internal_addresses(&mut report, config);
-    if config.limits.connections_per_client == 0 {
-        report.error("limits.connections_per_client", "must be at least 1");
-    }
+    check_limits(&mut report, &config.limits);
     check_logs(&mut report, config);
     check_certificates(&mut report, config);
     for (i, upstream) in config.upstreams.iter().enumerate() {
@@ -151,6 +149,20 @@ fn names<'a>(
         }
     }
     seen
+}
+
+fn check_limits(report: &mut Report, limits: &Limits) {
+    let handshakes = usize::try_from(limits.handshakes_per_client).unwrap_or(usize::MAX);
+    for (field, value) in [
+        ("connections_per_client", limits.connections_per_client),
+        ("handshakes_per_client", handshakes),
+        ("requests", limits.requests),
+        ("requests_per_client", limits.requests_per_client),
+    ] {
+        if value == 0 {
+            report.error(format!("limits.{field}"), "must be at least 1");
+        }
+    }
 }
 
 fn check_request_limit(report: &mut Report, at: &str, limit: &RequestLimit) {

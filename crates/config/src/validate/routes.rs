@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use http::Uri;
 
-use super::{Names, check_absolute};
+use super::{Names, check_absolute, check_request_limit};
 use crate::{Route, Scope, find_route, is_program, problem::Report};
 
 pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Names) {
@@ -16,6 +16,9 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
             report.error(format!("{at}.path"), message);
         }
         check_scope(report, &at, route);
+        if let Some(limit) = &route.limit {
+            check_request_limit(report, &at, limit);
+        }
         // "/a" and "/a/" match the same requests.
         if !scopes.insert(Scope::of(route)) {
             report.error(

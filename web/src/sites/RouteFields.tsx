@@ -2,6 +2,7 @@ import type { Login, Upstream } from "../api.ts";
 import { Choice } from "../Choice.tsx";
 import { Field } from "../Field.tsx";
 import { texts } from "../texts.ts";
+import { LimitFields } from "./LimitFields.tsx";
 import { type DraftRoute, type Kind, PUBLIC, speaksFastcgi, type Target } from "./draft.ts";
 
 interface Properties {
@@ -12,6 +13,7 @@ interface Properties {
   upstreams: Upstream[];
   pathProblems: string[];
   endingProblems: string[];
+  limitProblems: string[];
   valueProblems: string[];
   onChange: (route: DraftRoute) => void;
   onRemove?: () => void;
@@ -112,6 +114,12 @@ export function RouteFields(properties: Properties) {
           onValue={(scriptRoot) => onChange({ ...route, scriptRoot })}
         />
       )}
+      <LimitFields
+        label={texts.limitRoute}
+        limit={route.limit}
+        problems={properties.limitProblems}
+        onChange={(limit) => onChange({ ...route, limit })}
+      />
       {onRemove && (
         <button type="button" className="quiet" onClick={onRemove}>
           {texts.removeRoute}

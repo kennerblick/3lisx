@@ -57,7 +57,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Login for sites | A request passes without a yes, or with a forged name ([ADR-0036](DECISIONS.md#adr-0036-login)) | `proxy/src/login.rs`, `handler.rs`, `routing.rs`, `config/src/validate/login.rs` | `login.rs` in `proxy/tests`, fuzz `route_path`, `packaging/test/login.sh` against Authelia |
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
 | Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
-| Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `clients.rs`, `throttle.rs`, `connection.rs` | `limits.rs`, `http2_attacks.rs` |
+| Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `gate.rs`, `clients.rs`, `throttle.rs`, `backend/slots.rs`, `pace.rs`, `upload.rs`, `delivery.rs`, `connection.rs` | `limits.rs`, `overload.rs`, `http2_attacks.rs` |
 | Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |

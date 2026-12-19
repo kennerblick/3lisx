@@ -240,3 +240,17 @@ async fn websocket_counts_as_a_connection() {
     sleep(SHORT).await;
     assert_eq!(status(&proxy.get("/old").await), "307");
 }
+
+#[tokio::test]
+async fn websocket_occupies_the_backend_until_it_ends() {
+    let (address, _received) = backend(ACCEPT).await;
+    let limit = "name = \"app\"\nmax_requests = 1\nmax_waiting = 0";
+    let config = plain_config(address).replace("name = \"app\"", limit);
+    let proxy = Proxy::start(&config, Limits::default());
+    let stream = open(&proxy).await;
+    assert_eq!(status(&proxy.get("/").await), "503");
+
+    drop(stream);
+    sleep(SHORT).await;
+    open(&proxy).await;
+}

@@ -162,6 +162,8 @@ mod tests {
 
     fn servers() -> Servers {
         let config = elisx_config::Upstream {
+            max_requests: None,
+            max_waiting: None,
             name: "app".into(),
             servers: ["http://a:1", "http://b:1", "http://c:1"]
                 .map(String::from)

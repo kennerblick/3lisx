@@ -11,7 +11,7 @@ use crate::{
     route::{Action, Path, contains, difference, is_same},
 };
 
-/// What 3lisx can only do for a whole site.
+/// What is only taken over for a whole site.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
     pub headers: BTreeMap<String, String>,
@@ -204,8 +204,9 @@ fn common_settings<P: Place>(notes: &mut Notes, kept: &[Kept<P>]) -> Settings {
     } in proxies
     {
         if **settings != common {
-            let message = "headers and limits are only possible for a whole site, so those that \
-                           other parts of the host do not have are missing";
+            let message = "headers and limits are only taken over for a whole site, so those \
+                           that other parts of the host do not have are missing; a route can get \
+                           a limit by hand";
             notes.add(Differs, candidate.place, message);
         }
     }

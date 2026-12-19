@@ -11,9 +11,17 @@ test("a form that is not changed keeps all entries of its routes", () => {
     hosts: ["shop.example"],
     listeners: ["https"],
     login: "authelia",
+    limit: { requests_per_second: 20, burst: 100 },
+    min_client_rate: 0,
     route: [
       { path: "/", upstream: "app" },
-      { path: "/admin", login: "strict", upstream: "app" },
+      {
+        path: "/admin",
+        login: "strict",
+        limit: { requests_per_second: 1, burst: 5 },
+        min_client_rate: 100,
+        upstream: "app",
+      },
       { path: "/public", public: true, root: "/srv/public" },
       { path: "/public/a.php", exact: true, public: true, upstream: "app" },
       { path: "/", ending: ".php", upstream: "honeypot" },

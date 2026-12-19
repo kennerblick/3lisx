@@ -13,7 +13,7 @@ use hyper::{
 };
 
 use super::exchange::{Cause, Exchange, Failure};
-use crate::{answer::Refusal, headers::remove_hop_by_hop};
+use crate::{answer::Refusal, headers::remove_hop_by_hop, pace::TooSlow};
 
 const LARGEST_HEAD: usize = 64 * 1024;
 const MOST_HEADERS: usize = 100;
@@ -121,6 +121,7 @@ fn content_length(headers: &HeaderMap) -> Result<Option<u64>, Refusal> {
 fn refusal(failure: Failure) -> Refusal {
     match failure {
         Failure::Upload(cause) if cause.is::<LengthLimitError>() => Refusal::body_too_large(),
+        Failure::Upload(cause) if cause.is::<TooSlow>() => Refusal::slow_upload(),
         Failure::Upload(_) => Refusal::bad_request(failure.to_string()),
         Failure::Backend(_) => bad_answer(&failure.to_string()),
     }

@@ -73,6 +73,7 @@ fn site(certificates: &mut Vec<Certificate>, name: String, group: Group) -> Impo
         listeners: group.listeners,
         certificate,
         limit: settings.limit,
+        min_client_rate: None,
         max_body_mib: settings.max_body_mib,
         compress_backend: false,
         cache: false,

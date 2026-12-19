@@ -32,8 +32,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([Single paths and endings](docs/ARCHITECTURE.md#single-paths-and-endings),
   [ADR-0038](docs/DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes)).
 
+- Limits for single routes (`limit` in a route), for example for a page that checks passwords.
+- `elisx_limited_total` shows how often each limit had an effect.
+
 ### Changed
 
+- **New limits are active by default** ([Limits](docs/ARCHITECTURE.md#limits),
+  [ADR-0040](docs/DECISIONS.md#adr-0040-limits-against-overload)). An upstream gets at most 64
+  requests at a time, 128 wait for up to 10 seconds, and further ones get status 503. One client
+  gets at most half of them, 100 requests at a time and 20 TLS handshakes per second.
 - **The log now contains queries.** Values of parameters with names such as `token` are
   hidden. `log_query = false` in a site leaves out every query.
 - A site of NGINX whose log 3lisx cannot write is commented out by the import.
@@ -48,10 +55,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Routes with `root` no longer deliver PHP files, nor copies such as `config.php.bak`. Before,
   visitors could read their source code. **PHP files can no longer be offered for download** under
   their own name; pack them into an archive.
+- One client can no longer overload a small backend, keep requests open with a few bytes now and
+  then, or start TLS handshakes without end. Clients slower than 500 bytes per second are
+  disconnected (`min_client_rate`).
 - `X-Original-URL`, `X-Rewrite-URL` and similar headers from clients are removed.
 
 ### Update
 
+- **Raise `max_requests` of upstreams** with many open requests, such as server-sent events, long
+  polling or WebSocket connections, and of all upstreams if 3lisx is behind another proxy. Behind
+  a proxy, `requests_per_client` and `handshakes_per_client` need higher values as well.
 - The check refuses routes with an `upstream` and a semicolon in their path.
 
 ## 0.1.0 - 2026-12-17

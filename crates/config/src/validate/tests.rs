@@ -194,14 +194,24 @@ fn admin_address() {
 }
 
 #[test]
-fn connections_per_client() {
-    let check = |limit| {
-        check(&format!(
-            "{VALID}\n[limits]\nconnections_per_client = {limit}"
-        ))
-    };
-    assert_eq!(check(1), []);
-    assert_eq!(check(0).len(), 1);
+fn limits_allow_something() {
+    for name in [
+        "connections_per_client",
+        "handshakes_per_client",
+        "requests",
+        "requests_per_client",
+    ] {
+        let check = |limit| check(&format!("{VALID}\n[limits]\n{name} = {limit}"));
+        assert_eq!(check(1), [], "{name}");
+        assert_eq!(check(0)[0].at, format!("limits.{name}"));
+    }
+    let upstream =
+        |entry: &str| check(&VALID.replacen("[[upstream]]", &format!("[[upstream]]\n{entry}"), 1));
+    assert_eq!(upstream("max_requests = 1\nmax_waiting = 0"), []);
+    assert_eq!(
+        upstream("max_requests = 0")[0].at,
+        "upstream[0].max_requests"
+    );
 }
 
 #[test]
@@ -604,4 +614,26 @@ fn scripts_need_a_suitable_route() {
         assert!(found[0].contains(message), "{routes}: {found:?}");
     }
     assert!(found(APP, "php")[0].contains("speaks HTTP"));
+}
+
+#[test]
+fn limit_of_a_route() {
+    let limit = "[[site.route]]\nlimit = { requests_per_second = 0, burst = 1 }";
+    let problems = check(&VALID.replacen("[[site.route]]", limit, 1));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].at, "site[0].route[0].limit.requests_per_second");
+}
+
+#[test]
+fn route_replaces_the_rate_of_its_site() {
+    let rate = |site: &str, route: &str| {
+        let text = VALID
+            .replacen("[[site]]", &format!("[[site]]\n{site}"), 1)
+            .replacen("[[site.route]]", &format!("[[site.route]]\n{route}"), 1);
+        let config = crate::parse(&text).unwrap();
+        config.sites[0].min_client_rate_of(&config.sites[0].routes[0])
+    };
+    assert_eq!(rate("", ""), 500);
+    assert_eq!(rate("min_client_rate = 9", ""), 9);
+    assert_eq!(rate("min_client_rate = 9", "min_client_rate = 0"), 0);
 }

@@ -36,6 +36,11 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Endless header (HTTP/2) | CVE-2024-27316 | Connection ends | `http2_attacks.rs` |
 | Header that grows when unpacked (HTTP/2) | | Connection ends | `http2_attacks.rs` |
 | Client that never accepts data (HTTP/2) | CVE-2023-43622 | Connection ends after the idle limit | `http2_attacks.rs` |
+| Occupying a small backend with a few open requests | | **Was possible**, now one client gets at most half of it, and others wait for a limited time | `overload.rs`, `backend/slots.rs`, `fastcgi.rs`, `websocket.rs` |
+| Many requests at a time over many HTTP/2 connections | | **Was possible**, now limited for each client and in total | `overload.rs` |
+| Sending or reading a few bytes now and then (Slowloris, R.U.D.Y., slow read), also next to other requests on an HTTP/2 connection | CVE-2007-6750 | **Was possible for bodies**, now the client needs 500 bytes per second on average | `overload.rs`, `pace.rs` |
+| Starting TLS handshakes without end | | **Was possible**, now limited for each client before any cryptography | `overload.rs` |
+| Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit | `throttle.rs` |
 | Unusual orders of frames (HTTP/2) | CVE-2026-123007, CVE-2026-138782, CVE-2026-141404 | Other clients are not affected | `http2_attacks.rs` |
 | TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
 | Endless attempts to renew a certificate | CVE-2025-55753 | Pauses grow to 6 hours and stay there | `schedule.rs` |
@@ -62,7 +67,10 @@ lists belong in the tests.
 
 ## Known gaps
 
-- The number of connections per client is limited, the number of requests only if a site
-  has a limit ([Limits](ARCHITECTURE.md#limits)). An attack from many addresses can still
-  use all connections.
+- All limits count by address ([Limits](ARCHITECTURE.md#limits)). An attack from many addresses
+  can still use all connections, or all requests that an upstream gets at a time. Two addresses
+  are enough for the second one if they ask for slow answers. The number of requests per second
+  is only limited if a site or route has a limit.
+- A client that is just fast enough (500 bytes per second) can keep an upload open until
+  `max_body_mib` is reached.
 - Memory use under attack is not measured.

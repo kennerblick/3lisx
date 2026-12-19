@@ -3,12 +3,13 @@ import { texts } from "../texts.ts";
 import { type DraftLimit, SUGGESTED_LIMIT } from "./draft.ts";
 
 interface Properties {
+  label: string;
   limit: DraftLimit | null;
   problems: string[];
   onChange: (limit: DraftLimit | null) => void;
 }
 
-export function LimitFields({ limit, problems, onChange }: Properties) {
+export function LimitFields({ label, limit, problems, onChange }: Properties) {
   return (
     <fieldset>
       <legend>{texts.limit}</legend>
@@ -18,7 +19,7 @@ export function LimitFields({ limit, problems, onChange }: Properties) {
           checked={limit !== null}
           onChange={(event) => onChange(event.target.checked ? SUGGESTED_LIMIT : null)}
         />
-        {texts.limitRequests}
+        {label}
       </label>
       {limit && (
         <>

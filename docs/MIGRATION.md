@@ -111,7 +111,7 @@ application itself.
 | `root`, `alias`, `try_files $uri $uri/ =404` | Directory with files. With `alias`, it must end with the path of the location |
 | `return` and `rewrite` that redirect | Redirect with status 307 |
 | `client_max_body_size` | `max_body_mib`, also the 1 MiB that NGINX uses without an entry |
-| `limit_req` | `limit`, for a whole site |
+| `limit_req` | `limit`, for a whole site; add it by hand for a single route |
 | `add_header`, `proxy_hide_header` | `headers`, for a whole site |
 | `auth_request`, `auth_request_set`, `error_page 401` | [Login](ARCHITECTURE.md#login), see below |
 | `access_log`, `error_log` | [Logs](ARCHITECTURE.md#logs) in `/var/log/3lisx`, see below |
@@ -294,7 +294,7 @@ docker compose config > all.yml
 | `loadBalancer` with addresses or the port of a container, `healthCheck` | Upstream |
 | `redirectScheme`, and `redirectRegex` if the path stays the same | Redirect with status 307 |
 | `headers` | `headers`, for a whole site |
-| `rateLimit`, `buffering.maxRequestBodyBytes` | `limit` and `max_body_mib`, for a whole site |
+| `rateLimit`, `buffering.maxRequestBodyBytes` | `limit` and `max_body_mib`, for a whole site; add `limit` by hand for a single route |
 | `certResolver` with ACME | Automatic certificate |
 | `tls.certificates` with one certificate | Certificate from files |
 

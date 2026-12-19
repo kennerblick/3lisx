@@ -1,4 +1,13 @@
-import type { Certificate, Edit, Listener, Login, Route, Site, Upstream } from "../api.ts";
+import type {
+  Certificate,
+  Edit,
+  Listener,
+  Login,
+  RequestLimit,
+  Route,
+  Site,
+  Upstream,
+} from "../api.ts";
 
 /** What a site can refer to. */
 export interface Parts {
@@ -22,6 +31,10 @@ export interface DraftRoute {
   ending: string;
   /** Empty for the one of the site, `PUBLIC` for none although the site has one. */
   login: string;
+  /** In addition to the one of the site. */
+  limit: DraftLimit | null;
+  /** Not in the form, only kept. */
+  minClientRate?: number;
   target: Target;
   value: string;
   /** File names, only for `root`. Empty for the default. */
@@ -44,6 +57,8 @@ export interface Draft {
   /** For all routes without one of their own. */
   login: string;
   limit: DraftLimit | null;
+  /** Not in the form, only kept. */
+  minClientRate?: number;
   /** Empty for the default. */
   maxBody: string;
   compressBackend: boolean;
@@ -71,6 +86,7 @@ export function newRoute(): DraftRoute {
     kind: "below",
     ending: "",
     login: "",
+    limit: null,
     target: "server",
     value: "",
     index: "",
@@ -102,9 +118,8 @@ export function draftOf(site: Site): Draft {
     listeners: site.listeners,
     certificate: site.certificate ?? "",
     login: site.login ?? "",
-    limit: site.limit
-      ? { rate: String(site.limit.requests_per_second), burst: String(site.limit.burst) }
-      : null,
+    limit: draftLimitOf(site),
+    minClientRate: site.min_client_rate,
     maxBody: String(site.max_body_mib ?? ""),
     compressBackend: site.compress_backend ?? false,
     cache: site.cache ?? false,
@@ -115,10 +130,27 @@ export function draftOf(site: Site): Draft {
       path: route.path,
       ...kindOf(route),
       login: route.public ? PUBLIC : (route.login ?? ""),
+      limit: draftLimitOf(route),
+      minClientRate: route.min_client_rate,
       ...targetOf(route),
       index: route.index?.join(" ") ?? "",
       scriptRoot: route.script_root ?? "",
     })),
+  };
+}
+
+function draftLimitOf({ limit }: { limit?: RequestLimit }): DraftLimit | null {
+  return limit ? { rate: String(limit.requests_per_second), burst: String(limit.burst) } : null;
+}
+
+/** The entries of a site or route that limit its clients. */
+function limitsOf(draft: Draft | DraftRoute): Pick<Site, "limit" | "min_client_rate"> {
+  const { limit, minClientRate } = draft;
+  return {
+    ...(limit && {
+      limit: { requests_per_second: Number(limit.rate), burst: Number(limit.burst) },
+    }),
+    ...(minClientRate !== undefined && { min_client_rate: minClientRate }),
   };
 }
 
@@ -195,6 +227,7 @@ export function editOf(draft: Draft, parts: Parts): Edit {
     const start = {
       ...scopeOf(one),
       ...protectionOf(login, draft.login),
+      ...limitsOf(one),
       ...filesOf(one, parts.upstreams),
     };
     if (target !== "server") {
@@ -212,16 +245,11 @@ export function editOf(draft: Draft, parts: Parts): Edit {
   const site: Site = {
     hosts: wordsOf(draft.hosts),
     listeners: draft.listeners,
+    ...limitsOf(draft),
     route,
   };
   if (draft.login) {
     site.login = draft.login;
-  }
-  if (draft.limit) {
-    site.limit = {
-      requests_per_second: Number(draft.limit.rate),
-      burst: Number(draft.limit.burst),
-    };
   }
   if (Object.keys(draft.headers).length > 0) {
     site.headers = draft.headers;

@@ -106,7 +106,7 @@ fn harmless(kind: &str) -> Result<(crate::Level, &'static str), String> {
         "errors" => (Differs, "the error pages of the backend reach the visitor"),
         "inflightreq" => (
             Differs,
-            "there is a limit per client, see connections_per_client in \
+            "there is a limit for every client, see requests_per_client in \
              docs/ARCHITECTURE.md#limits",
         ),
         "basicauth" | "digestauth" | "forwardauth" | "ipallowlist" | "ipwhitelist" => {

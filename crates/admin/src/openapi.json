@@ -931,6 +931,18 @@
         "properties": {
           "name": { "type": "string" },
           "servers": { "type": "array", "items": { "type": "string" } },
+          "max_requests": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 64,
+            "description": "Requests that all servers together get at a time. One client gets at most half of them."
+          },
+          "max_waiting": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 128,
+            "description": "Further requests that wait, at most 10 seconds. All others get status 503."
+          },
           "check": { "$ref": "#/components/schemas/HealthCheck" }
         }
       },
@@ -970,6 +982,12 @@
             "description": "Name of a [[login]] for all routes that have none of their own and are not public."
           },
           "limit": { "$ref": "#/components/schemas/RequestLimit" },
+          "min_client_rate": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 500,
+            "description": "Bytes per second that a client has to send or accept on average. 0 allows any speed."
+          },
           "max_body_mib": {
             "type": "integer",
             "minimum": 1,
@@ -1062,6 +1080,15 @@
             "type": "boolean",
             "default": false,
             "description": "Open to everybody, although the site has a login."
+          },
+          "limit": {
+            "$ref": "#/components/schemas/RequestLimit",
+            "description": "Only for this route, in addition to the limit of the site."
+          },
+          "min_client_rate": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Instead of the one of the site."
           },
           "upstream": { "type": "string" },
           "root": { "type": "string", "description": "Directory with static files." },

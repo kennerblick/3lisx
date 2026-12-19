@@ -1,6 +1,6 @@
 use std::sync::{Arc, PoisonError};
 
-use http_body_util::{Either, Full, Limited};
+use http_body_util::{Either, Full};
 use hyper::{
     HeaderMap, Method, Request, Response, StatusCode,
     body::{Body as _, Incoming},
@@ -17,6 +17,7 @@ use crate::{
     headers::prepare_for_backend,
     log::Record,
     scripts::Script,
+    upload::{Upload, upload},
     websocket::{self, Tunnel},
 };
 
@@ -46,9 +47,12 @@ pub async fn forward(
     }
 
     let codings = wanted_codings(visit, &request);
+    let request = request.map(|body| upload(body, visit.site.max_body, record.min_rate));
+    record.slot = Some(upstream.slot(visit.origin.client).await?);
+    visit.activity.touch();
     let response = match script {
         Some(script) => run_script(visit, upstream, &script, request, identity).await?,
-        None => ask_server(visit, upstream, request, identity).await?,
+        None => ask_server(visit, upstream, request, identity, record).await?,
     };
     let response = compression::backend_answer(response, &codings);
     let response = match cached {
@@ -64,18 +68,18 @@ pub async fn forward(
 async fn ask_server(
     visit: &Visit<'_>,
     upstream: &Upstream,
-    mut request: Request<Incoming>,
+    mut request: Request<Upload>,
     identity: Option<&HeaderMap>,
+    record: &mut Record,
 ) -> Result<Response<AnswerBody>, Refusal> {
     let client = prepare(visit, &mut request)?;
     if client.is_some() {
         websocket::announce(request.headers_mut());
     }
     add_identity(&mut request, identity);
-    let request = request.map(|body| limited(visit, body));
     let mut response = upstream.forward(request, visit.activity).await?;
     if let Some(client) = client {
-        open_tunnel(visit, client, &mut response);
+        open_tunnel(visit, client, &mut response, record);
     }
     Ok(response.map(Either::Left))
 }
@@ -84,7 +88,7 @@ async fn run_script(
     visit: &Visit<'_>,
     upstream: &Upstream,
     script: &Script,
-    mut request: Request<Incoming>,
+    mut request: Request<Upload>,
     identity: Option<&HeaderMap>,
 ) -> Result<Response<AnswerBody>, Refusal> {
     prepare(visit, &mut request)?;
@@ -96,23 +100,17 @@ async fn run_script(
     })?;
     let head = request_head(visit, &request, script, length);
     let has_body = request.method() != Method::HEAD;
-    let body = ActiveBody::new(limited(visit, request.into_body()), visit.activity.clone());
+    let body = ActiveBody::new(request.into_body(), visit.activity.clone());
     let response = upstream.run(head, body, has_body, visit.activity).await?;
     Ok(response.map(Either::Right))
 }
 
 /// Not before the headers of the client are prepared: it can name headers in `Connection`
 /// that are removed then.
-fn add_identity(request: &mut Request<Incoming>, identity: Option<&HeaderMap>) {
+fn add_identity(request: &mut Request<Upload>, identity: Option<&HeaderMap>) {
     for (name, value) in identity.into_iter().flatten() {
         request.headers_mut().append(name, value.clone());
     }
-}
-
-/// Not every client announces the size.
-fn limited(visit: &Visit<'_>, body: Incoming) -> Limited<Incoming> {
-    let max_body = usize::try_from(visit.site.max_body).unwrap_or(usize::MAX);
-    Limited::new(body, max_body)
 }
 
 /// `None` if the site has no cache or the request must not use it.
@@ -131,10 +129,7 @@ fn wanted_codings(visit: &Visit<'_>, request: &Request<Incoming>) -> Vec<Coding>
 
 /// Sets the headers for the backend. Returns the side of the client if it wants to switch
 /// to WebSocket.
-fn prepare(
-    visit: &Visit<'_>,
-    request: &mut Request<Incoming>,
-) -> Result<Option<OnUpgrade>, Refusal> {
+fn prepare(visit: &Visit<'_>, request: &mut Request<Upload>) -> Result<Option<OnUpgrade>, Refusal> {
     let client = websocket::is_requested(request).then(|| upgrade::on(&mut *request));
     let host = header_value(visit.authority.as_str())?;
     prepare_for_backend(
@@ -147,7 +142,12 @@ fn prepare(
 }
 
 /// Does nothing if the backend has not agreed to the switch.
-fn open_tunnel(visit: &Visit<'_>, client: OnUpgrade, response: &mut Response<Incoming>) {
+fn open_tunnel(
+    visit: &Visit<'_>,
+    client: OnUpgrade,
+    response: &mut Response<Incoming>,
+    record: &mut Record,
+) {
     if response.status() == StatusCode::SWITCHING_PROTOCOLS {
         let backend = upgrade::on(response);
         let mut tunnel = visit
@@ -155,6 +155,10 @@ fn open_tunnel(visit: &Visit<'_>, client: OnUpgrade, response: &mut Response<Inc
             .tunnel
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        *tunnel = Some(Tunnel { client, backend });
+        *tunnel = Some(Tunnel {
+            client,
+            backend,
+            slot: record.slot.take(),
+        });
     }
 }

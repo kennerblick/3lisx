@@ -18,7 +18,9 @@ use tokio::{
 
 use crate::{
     activity::Activity,
+    delivery::Deliveries,
     endpoint::Current,
+    gate::Gate,
     handler::{Origin, handle},
     limits::Limits,
     log::{HandshakeFailure, Tls},
@@ -31,6 +33,7 @@ pub struct Connection {
     pub client: SocketAddr,
     pub current: Current,
     pub limits: Arc<Limits>,
+    pub gate: Arc<Gate>,
 }
 
 /// What the TLS handshake has agreed on. Empty without TLS.
@@ -88,7 +91,7 @@ impl Connection {
             .max_buf_size(2 * self.limits.header_bytes)
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades();
-        self.drive(connection, |c| c.graceful_shutdown(), &origin.activity)
+        self.drive(connection, |c| c.graceful_shutdown(), &origin)
             .await;
         if let Some(tunnel) = origin.take_tunnel() {
             self.serve_websocket(tunnel).await;
@@ -110,7 +113,7 @@ impl Connection {
             .max_header_list_size(header_bytes)
             .max_concurrent_streams(self.limits.streams_per_connection)
             .serve_connection(TokioIo::new(stream), service);
-        self.drive(connection, |c| c.graceful_shutdown(), &origin.activity)
+        self.drive(connection, |c| c.graceful_shutdown(), &origin)
             .await;
     }
 
@@ -128,10 +131,12 @@ impl Connection {
     fn origin(&self, session: Session) -> Arc<Origin> {
         Arc::new(Origin {
             current: self.current.clone(),
+            gate: self.gate.clone(),
             client: self.client.ip(),
             server_name: session.server_name,
             tls: session.tls,
             activity: Activity::new(None),
+            deliveries: Deliveries::default(),
             tunnel: Mutex::default(),
         })
     }
@@ -141,12 +146,13 @@ impl Connection {
         &mut self,
         connection: C,
         graceful_shutdown: impl FnOnce(Pin<&mut C>),
-        activity: &Activity,
+        origin: &Origin,
     ) {
         let mut connection = pin!(connection);
         let closing = tokio::select! {
             _ = connection.as_mut() => return,
-            () = activity.stalled(self.limits.idle) => false,
+            () = origin.activity.stalled(self.limits.idle) => false,
+            () = origin.deliveries.end_slow_ones(self.limits.client_patience / 2) => false,
             () = self.current.closed() => true,
         };
         graceful_shutdown(connection.as_mut());
