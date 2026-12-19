@@ -60,8 +60,9 @@ test("asks for a code after the second factor was set up", async ({ page, server
   await expect(page.getByText("Unused recovery codes: 9")).toBeVisible();
 
   await page.getByRole("link", { name: "Change password" }).click();
-  await page.getByLabel("Current password").fill(server.password);
+  // Only this page has the field, the previous one also asks for the current password.
   await page.getByLabel("New password", { exact: true }).fill(server.password);
+  await page.getByLabel("Current password").fill(server.password);
   await page.getByLabel("Repeat new password").fill(server.password);
   const change = page.getByRole("button", { name: "Change password" });
   await change.click();

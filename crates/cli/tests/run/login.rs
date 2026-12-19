@@ -1,6 +1,8 @@
 //! Users with passwords and their sessions.
 
 use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
     process::Output,
     time::{Duration, Instant},
 };
@@ -135,8 +137,13 @@ fn passwords_are_changed() {
     assert_eq!(management.status_with(session), 401);
     assert_eq!(management.log_in("kim", &third).status, 200);
 
-    let list = String::from_utf8(management.user(&["list"]).stdout).unwrap();
-    assert_eq!(list, "kim  read-only\n");
+    // Scripts read the list, so a warning must not be a part of it.
+    let readable = fs::Permissions::from_mode(0o644);
+    fs::set_permissions(management.state.join("management.db"), readable).unwrap();
+    let list = management.user(&["list"]);
+    let warning = String::from_utf8(list.stderr).unwrap();
+    assert!(warning.contains("other users had access"), "{warning}");
+    assert_eq!(String::from_utf8(list.stdout).unwrap(), "kim  read-only\n");
     for wrong in [
         ["create", "kim", "operator"].as_slice(),
         &["create", "lou", "king"],

@@ -1,5 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -101,16 +102,15 @@ function createCertificate(directory: string) {
   chmodSync(key, 0o600);
 }
 
-async function freePort(): Promise<number> {
-  const socket = createServer();
-  await new Promise<void>((ready) => {
-    socket.listen(0, "127.0.0.1", ready);
-  });
-  const { port } = socket.address() as AddressInfo;
-  await new Promise((closed) => {
-    socket.close(closed);
-  });
-  return port;
+/** All are taken before the first is given back, so they differ. */
+async function freePorts(count: number): Promise<number[]> {
+  const sockets = Array.from({ length: count }, () => createServer());
+  for (const socket of sockets) {
+    await once(socket.listen(0, "127.0.0.1"), "listening");
+  }
+  const ports = sockets.map((socket) => (socket.address() as AddressInfo).port);
+  await Promise.all(sockets.map((socket) => once(socket.close(), "close")));
+  return ports;
 }
 
 /** Resolves when the process listens. */
@@ -132,7 +132,7 @@ export const test = base.extend<{ server: Server }>({
   server: async ({ page }, provide) => {
     const directory = mkdtempSync(join(tmpdir(), "elisx-gui-"));
     const config = join(directory, "config.toml");
-    const [site, https, admin] = [await freePort(), await freePort(), await freePort()];
+    const [site = 0, https = 0, admin = 0] = await freePorts(3);
     writeFileSync(config, configuration(directory, site, https, admin));
     createCertificate(directory);
     const environment = (state: string) => ({

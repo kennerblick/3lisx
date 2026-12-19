@@ -7,7 +7,6 @@ use std::{
 
 use elisx_config::{check_directory, check_private, create_file};
 use elisx_control::COMMAND_LINE;
-use elisx_proxy::event;
 use rusqlite::{Connection, TransactionBehavior};
 use time::OffsetDateTime;
 
@@ -124,7 +123,11 @@ fn make_private(path: &Path) -> io::Result<()> {
         let meta = fs::symlink_metadata(path)?;
         if meta.is_file() && meta.permissions().mode() & 0o077 != 0 {
             fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-            event("rights corrected", path.display());
+            // Commands print their result to stdout.
+            eprintln!(
+                "warning: {}: other users had access to it, corrected",
+                path.display()
+            );
         }
     }
     check_private(path).map(|_| ())
