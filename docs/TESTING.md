@@ -34,7 +34,7 @@ have to run. The tests fail without them and are not skipped.
 
 ### Fuzzing
 
-Needs nightly Rust, a C++ compiler and `cargo install cargo-fuzz`. The targets are
+Needs nightly Rust (CI pins it in `.github/workflows/fuzz.yml`), a C++ compiler and `cargo install cargo-fuzz`. The targets are
 in `fuzz/fuzz_targets/`, each begins with the property it checks.
 
 ```console
@@ -75,10 +75,10 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
 | Migration assistant | Units, commands and listening programs are read correctly; a site of a real NGINX is taken over, nothing is written without a yes, an existing configuration stays; a trial next to NGINX that answers the same and leaves nothing behind; the switch to 3lisx and back, with the services exactly as before; answers before and after are compared | now |
-| Survey | Links, `robots.txt`, every finding, limits, a small site on the same machine | now |
-| Import | Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX, Apache and HAProxy give the same answers as 3lisx. For Traefik and Caddy, the expected answers come from their documentation, not from running servers | now |
+| Survey | Links, `robots.txt`, every finding, limits, other ports, pages without an answer, a small site on the same machine | now |
+| Import | Pipes, devices, huge files and files that include each other are refused, large real ones are not. Each translated setting, nothing becomes accessible, every other setting has a note, real NGINX, Apache and HAProxy give the same answers as 3lisx. For Traefik and Caddy, the expected answers come from their documentation, not from running servers | now |
 | Known attacks | Vulnerabilities of NGINX and Apache, see [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md) | now |
-| Fuzzing | Configuration, host, path and headers of requests, import | now |
+| Fuzzing | Configuration, host, path and headers of requests, import, also with files that include each other, certificates. What the weekly run finds interesting is kept for the next runs. Not WebSocket, whose contents 3lisx passes on unread, nor JSON from authorities and for the API, which only `serde_json` reads | now |
 | Activation | Failure at every step, change under load, rollback | M2 |
 | End to end | Installed service and container with as few rights as possible: start, mistake, reload, update, stop | now |
 | Upgrade and restore | The build before a change is filled with configuration, history, a user, a token and an audit entry, then updated; a backup is restored on a machine without 3lisx whose users have other numbers | now |
@@ -162,8 +162,8 @@ week.
 | Security checks | configured: no `unsafe`, strict lints, audit, CodeQL, fuzzing |
 | Documentation | configured: API documentation builds, links inside the repository work |
 | Container build and image scan | configured |
-| Software bill of materials | configured: CycloneDX of the image and the GUI, checked and kept as an artifact (ADR-0033) |
-| Releases | configured: on changes of the workflow, both architectures are built, tested and listed without publishing; a tag publishes with attestations (ADR-0034); the Debian package is installed, run, updated and removed on both architectures; `get.sh` installs it from a folder and refuses a changed package |
+| Software bill of materials | configured: CycloneDX of the image, the GUI and the build, checked and kept as an artifact (ADR-0033) |
+| Releases | configured: on changes of the workflow, both architectures are built, tested and listed without publishing; a tag publishes with attestations (ADR-0034); the Debian package is installed, run, updated and removed on both architectures; `get.sh` installs it from a folder, and refuses a changed package, one without an attestation and a machine without `gh` |
 
 Rules for workflows: read-only token, actions pinned to a commit, updates by
 Dependabot. `main` should be protected so that changes need a pull request with

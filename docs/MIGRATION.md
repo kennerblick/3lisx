@@ -6,8 +6,9 @@
 3lisx-migrate survey https://example.com/
 ```
 
-Reads the site like a visitor, and only its host: at most 200 pages, one request per second,
-without forms or logins, and nothing that `robots.txt` excludes. The report lists:
+Reads the site like a visitor: at most 200 pages, one request per second and 15 minutes, without
+forms or logins, and nothing that `robots.txt` excludes. It stays at the scheme and port of the
+address; only if the first page leads from HTTP to HTTPS, it goes on there. The report lists:
 
 | Section | Meaning |
 | --- | --- |
@@ -75,6 +76,10 @@ With a configuration of 3lisx already in place, combine the two by hand and see
 The command reads the file with everything that it includes, prints a configuration for
 3lisx and changes nothing. NGINX does not have to be installed or stopped. It needs read
 access to the configuration, but not to private keys.
+
+It reads regular files of up to 16 MiB, 64 MiB in total, and follows links as NGINX does. Pipes and
+devices are refused, and so are files that include each other without end and more than a million
+words. The same counts for all other servers below.
 
 The notes appear separately, each with file and line:
 

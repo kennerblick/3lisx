@@ -41,14 +41,39 @@ pub fn resolve(base: &Url, value: &str) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-/// Other schemes and ports of the same host count as the same site.
+/// Another port of the same host can be an internal service, so it is another site.
 pub fn same_site(a: &Url, b: &Url) -> bool {
-    a.host_str() == b.host_str()
+    a.origin() == b.origin()
+}
+
+/// The usual move from HTTP to HTTPS.
+pub fn is_encrypted(target: &Url, start: &Url) -> bool {
+    let is_usual = |url: &Url, scheme| url.scheme() == scheme && url.port().is_none();
+    target.host_str() == start.host_str() && is_usual(start, "http") && is_usual(target, "https")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_ports_are_other_sites() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let start = url("http://a.example/");
+        assert!(same_site(&url("http://a.example:80/x"), &start));
+        for other in [
+            "http://a.example:8080/",
+            "https://a.example/",
+            "http://b.example/",
+        ] {
+            assert!(!same_site(&url(other), &start), "{other}");
+        }
+        assert!(is_encrypted(&url("https://a.example/x"), &start));
+        for other in ["https://a.example:8443/", "https://b.example/"] {
+            assert!(!is_encrypted(&url(other), &start), "{other}");
+        }
+        assert!(!is_encrypted(&start, &url("https://a.example/")));
+    }
 
     #[test]
     fn links_are_found_and_resolved() {

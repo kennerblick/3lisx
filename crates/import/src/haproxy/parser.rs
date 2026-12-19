@@ -3,7 +3,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use super::words::{Variables, split};
-use crate::directive::Directive;
+use crate::{budget::Meter, directive::Directive};
 
 const SECTIONS: &str = "acme backend cache crt-store defaults fcgi-app frontend global \
                         healthcheck http-errors listen log-forward log-profile mailers peers \
@@ -14,6 +14,7 @@ pub struct Parser<'a> {
     /// Those from `setenv`.
     own_variables: HashMap<String, String>,
     pub sections: Vec<Directive>,
+    meter: Meter,
 }
 
 impl<'a> Parser<'a> {
@@ -22,6 +23,7 @@ impl<'a> Parser<'a> {
             variables,
             own_variables: HashMap::new(),
             sections: Vec::new(),
+            meter: Meter::default(),
         }
     }
 
@@ -38,7 +40,10 @@ impl<'a> Parser<'a> {
     fn add(&mut self, file: &Arc<str>, number: usize, line: &str) -> Result<(), String> {
         let own = &self.own_variables;
         let variables = |name: &str| own.get(name).cloned().or_else(|| (self.variables)(name));
-        let mut words = split(line, &variables)?.into_iter();
+        let words = split(line, &variables)?;
+        self.meter
+            .add(words.len(), words.iter().map(String::len).sum())?;
+        let mut words = words.into_iter();
         let Some(name) = words.next() else {
             return Ok(());
         };

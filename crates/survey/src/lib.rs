@@ -28,15 +28,21 @@ pub use rules::{Certainty, Kind, Rule};
 use crate::{
     fetch::Page,
     judge::{Findings, judge},
-    links::{links, resolve, same_site},
+    links::{is_encrypted, links, resolve, same_site},
     robots::Robots,
     rules::{CLIENT_CERTIFICATE, PHP},
 };
 
+/// More addresses than this are not remembered.
+const MOST_LINKS: usize = 10_000;
+
 pub struct Settings {
+    /// Also counts those without an answer.
     pub most_pages: usize,
     /// Between two requests, so that the site does not notice the survey.
     pub pause: Duration,
+    /// For the whole survey.
+    pub patience: Duration,
 }
 
 impl Default for Settings {
@@ -44,6 +50,7 @@ impl Default for Settings {
         Self {
             most_pages: 200,
             pause: Duration::from_secs(1),
+            patience: Duration::from_mins(15),
         }
     }
 }
@@ -56,7 +63,7 @@ pub struct Report {
     /// Not asked for because of `robots.txt`.
     pub left_out: usize,
     pub unreachable: usize,
-    /// More pages were found than the survey asks for.
+    /// More pages were found than the survey asks for, or it took too long.
     pub limit_reached: bool,
     /// The `Server` header of the first page.
     pub server: Option<String>,
@@ -65,18 +72,13 @@ pub struct Report {
 
 /// Fails only if the first page cannot be read at all.
 pub async fn survey(start: &str, settings: &Settings) -> Result<Report, String> {
-    let start = Url::parse(start).map_err(|e| format!("{start}: {e}"))?;
+    let mut start = Url::parse(start).map_err(|e| format!("{start}: {e}"))?;
     if !matches!(start.scheme(), "http" | "https") || start.host_str().is_none() {
         return Err(format!("{start}: only http:// and https:// addresses"));
     }
     let client = Client::new()?;
-    let robots = match resolve(&start, "/robots.txt") {
-        Some(address) => match client.get(&address).await {
-            Ok(page) if page.status.is_success() => Robots::parse(&page.text.unwrap_or_default()),
-            _ => Robots::default(),
-        },
-        None => Robots::default(),
-    };
+    let end = Instant::now() + settings.patience;
+    let mut robots = robots(&client, &start).await;
 
     let mut report = Report {
         start: start.to_string(),
@@ -92,7 +94,7 @@ pub async fn survey(start: &str, settings: &Settings) -> Result<Report, String> 
     let mut queue = VecDeque::from([start.clone()]);
     let mut next = Instant::now();
     while let Some(url) = queue.pop_front() {
-        if report.pages == settings.most_pages {
+        if report.pages + report.unreachable == settings.most_pages || Instant::now() > end {
             report.limit_reached = true;
             break;
         }
@@ -120,7 +122,18 @@ pub async fn survey(start: &str, settings: &Settings) -> Result<Report, String> 
             report.server = server.map(str::to_owned);
         }
         judge(&page, &mut findings);
+        if url == start
+            && let Some(target) = target(&page)
+            && is_encrypted(&target, &start)
+        {
+            robots = self::robots(&client, &target).await;
+            start = target;
+        }
         for link in next_pages(&page) {
+            if seen.len() == MOST_LINKS {
+                report.limit_reached = true;
+                break;
+            }
             if same_site(&link, &start) && seen.insert(link.clone()) {
                 if link.path().ends_with(".php") {
                     findings.add(&PHP, link.path());
@@ -138,7 +151,22 @@ fn next_pages(page: &Page) -> Vec<Url> {
         Some(text) => links(&page.url, text),
         None => Vec::new(),
     };
-    let target = page.headers.get(LOCATION).and_then(|v| v.to_str().ok());
-    found.extend(target.and_then(|target| resolve(&page.url, target)));
+    found.extend(target(page));
     found
+}
+
+/// Where the page redirects to.
+fn target(page: &Page) -> Option<Url> {
+    let target = page.headers.get(LOCATION)?.to_str().ok()?;
+    resolve(&page.url, target)
+}
+
+async fn robots(client: &Client, site: &Url) -> Robots {
+    let Some(address) = resolve(site, "/robots.txt") else {
+        return Robots::default();
+    };
+    match client.get(&address).await {
+        Ok(page) if page.status.is_success() => Robots::parse(&page.text.unwrap_or_default()),
+        _ => Robots::default(),
+    }
 }

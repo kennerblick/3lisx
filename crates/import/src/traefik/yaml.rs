@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use saphyr_parser::{Event, Parser, ScanError, Span, StrInput};
 
@@ -100,6 +103,7 @@ impl<'a> Reader<'a> {
 
     fn map(&mut self, depth: usize) -> Result<Vec<(String, Node)>, String> {
         let mut entries: Vec<(String, Node)> = Vec::new();
+        let mut known = HashSet::new();
         let mut merged = Vec::new();
         loop {
             let name = match self.next()? {
@@ -111,7 +115,7 @@ impl<'a> Reader<'a> {
             let node = self.node(event, depth + 1)?;
             if name == "<<" {
                 merged.push(node);
-            } else if entries.iter().any(|(known, _)| *known == name) {
+            } else if !known.insert(name.clone()) {
                 return Err(format!("{name:?} appears twice"));
             } else {
                 entries.push((name, node));
@@ -123,7 +127,7 @@ impl<'a> Reader<'a> {
                 _ => vec![node],
             };
             for (name, node) in maps.iter().flat_map(Node::entries) {
-                if !entries.iter().any(|(known, _)| known == name) {
+                if known.insert(name.clone()) {
                     entries.push((name.clone(), node.clone()));
                 }
             }
@@ -140,6 +144,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Also counts long texts, which an alias would copy.
 fn size(node: &Node) -> usize {
-    1 + node.elements().into_iter().map(size).sum::<usize>()
+    1 + node.text().map_or(0, str::len) / 32 + node.elements().into_iter().map(size).sum::<usize>()
 }

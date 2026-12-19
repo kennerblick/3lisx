@@ -33,8 +33,10 @@ use upstream::Upstreams;
 
 use crate::{
     Import, Level,
+    budget::Budget,
     certificate::certificate_for,
     directive::Directive,
+    disk::Disk,
     note::Notes,
     output::{ImportedSite, Parts},
 };
@@ -43,7 +45,20 @@ use crate::{
 pub fn import(path: &Path) -> Result<Import, String> {
     let path = path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let directory = path.parent().unwrap_or(&path);
-    let directives = include::read(&path, directory)?;
+    import_from(Disk::Real(&Budget::default()), &path, directory)
+}
+
+/// Translates the first of these files, which are given as name and content. It can include
+/// the others.
+pub fn import_files(files: &[(&str, &str)]) -> Result<Import, String> {
+    let (first, _) = files.first().ok_or("a file is missing")?;
+    let path = Path::new(first);
+    let directory = path.parent().unwrap_or(path);
+    import_from(Disk::Held(files, &Budget::default()), path, directory)
+}
+
+fn import_from(disk: Disk, path: &Path, directory: &Path) -> Result<Import, String> {
+    let directives = include::read(disk, path, directory)?;
     let directory = directory.display().to_string();
     convert(&directives, &path.display().to_string(), directory)
 }

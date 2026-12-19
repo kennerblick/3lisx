@@ -47,8 +47,10 @@ eventually answers / 404 8080
 expect "history" 2 "$(docker exec "$name" 3lisx history | wc -l)"
 
 start --name "$admin" --user 65533:65533 --volume "$config:/etc/3lisx" \
-    --volume /var/lib/3lisx-admin --publish 127.0.0.1:9443:9443 \
+    --publish 127.0.0.1:9443:9443 \
     "$image" admin /etc/3lisx/config.toml
+expect "volume for the state" 1 \
+    "$(docker inspect --format '{{json .Mounts}}' "$admin" | grep -c /var/lib/3lisx-admin)"
 token=$(docker exec "$admin" 3lisx token create test administrator 1)
 api=https://127.0.0.1:9443/api/v1
 ask() {

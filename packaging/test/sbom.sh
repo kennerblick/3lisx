@@ -23,5 +23,8 @@ for crate in hyper rustls aws-lc-rs http-cache-semantics; do
     contains 3lisx-image.cdx.json "$crate"
 done
 contains 3lisx-image.cdx.json libc6
+for part in cmake cc vite typescript; do
+    contains 3lisx-build.cdx.json "$part"
+done
 expect "version of the GUI" "$(jq --raw-output .dependencies.react ../../web/package.json)" \
     "$(version 3lisx-gui.cdx.json react)"

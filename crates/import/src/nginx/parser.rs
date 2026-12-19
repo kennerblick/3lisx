@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use crate::directive::Directive;
+use crate::{
+    budget::{MOST_WORDS, TOO_MANY},
+    directive::Directive,
+};
 
 const DEEPEST_BLOCK: usize = 32;
 
@@ -10,6 +13,7 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Directive>, String> {
         file: file.into(),
         rest: text,
         line: 1,
+        words: 0,
     };
     let directives = parser.block(0);
     directives.map_err(|message| format!("{file}:{}: {message}", parser.line))
@@ -19,6 +23,7 @@ struct Parser<'a> {
     file: Arc<str>,
     rest: &'a str,
     line: usize,
+    words: usize,
 }
 
 enum Token {
@@ -82,7 +87,16 @@ impl Parser<'_> {
         }
     }
 
+    fn count(&mut self) -> Result<(), String> {
+        self.words += 1;
+        match self.words > MOST_WORDS {
+            true => Err(TOO_MANY.into()),
+            false => Ok(()),
+        }
+    }
+
     fn quoted(&mut self, quote: char) -> Result<Token, String> {
+        self.count()?;
         let mut word = String::new();
         loop {
             match self.next() {
@@ -106,6 +120,7 @@ impl Parser<'_> {
 
     fn word(&mut self, first: char) -> Result<Token, String> {
         let mut word = String::new();
+        self.count()?;
         self.push(&mut word, first)?;
         while let Some(c) = self.rest.chars().next() {
             let is_variable = c == '{' && word.ends_with('$');

@@ -5,7 +5,12 @@ set -e
 if [ "$1" = configure ]; then
     systemd-sysusers 3lisx.conf
     systemd-tmpfiles --create 3lisx.conf
-    # The management replaces the configuration in it. An existing one stays as it is.
-    [ -d /etc/3lisx ] || install --directory --mode 775 --group elisx-admin /etc/3lisx
+    # The management replaces the configuration in it, the server reads it. An existing one stays
+    # as it is, unless it still has the rights that earlier versions gave it.
+    rights=$(stat --format '%U %G %a' /etc/3lisx 2> /dev/null || true)
+    case "$rights" in
+        "" | "root elisx-admin 775")
+            install --directory --mode 750 --owner elisx-admin --group elisx /etc/3lisx ;;
+    esac
     systemctl daemon-reload
 fi

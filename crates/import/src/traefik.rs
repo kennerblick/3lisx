@@ -21,13 +21,13 @@ mod toml;
 mod tree;
 mod yaml;
 
-use std::{fs, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use definitions::Definitions;
 use elisx_config::{Certificate, Upstream};
 use tree::Node;
 
-use crate::{Import, note::Notes, output::Parts};
+use crate::{Import, budget::Budget, note::Notes, output::Parts};
 
 /// A file or the labels of a container.
 struct Source {
@@ -70,11 +70,8 @@ struct Context<'a> {
 
 /// Reads files of Traefik and Compose. Neither Traefik nor Docker have to be installed.
 pub fn import(paths: &[&Path]) -> Result<Import, String> {
-    let read = |path: &&Path| {
-        let name = path.display().to_string();
-        let content = fs::read(path).map_err(|e| format!("cannot read {name}: {e}"))?;
-        Ok((name, String::from_utf8_lossy(&content).into_owned()))
-    };
+    let budget = Budget::default();
+    let read = |path: &&Path| Ok((path.display().to_string(), budget.read(path)?));
     let files = paths.iter().map(read).collect::<Result<Vec<_>, String>>()?;
     let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
     import_texts(&files)

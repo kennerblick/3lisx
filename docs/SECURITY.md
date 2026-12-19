@@ -50,7 +50,9 @@ access and the backends.
 | | Slowing down the management with large checks | Limits for their number, size and entries |
 | | Reaching internal systems with a [security check](#security-checks-for-users) | Only names of the active configuration and ports of own listeners; no contents in the result; one check at a time |
 | Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner, and one group if set up so |
-| Supply chain | Malicious or vulnerable dependency | `cargo-deny`, locked versions, CI actions pinned to commits, few dependencies |
+| Supply chain | Malicious or vulnerable dependency | `cargo-deny` for vulnerable, unmaintained, withdrawn and duplicate crates; locked versions, no scripts of npm packages, CI actions pinned to commits, few dependencies; a [list of everything](DECISIONS.md#adr-0033-software-bill-of-materials) in image and build, also of the C code of `aws-lc` and SQLite as versions of `aws-lc-sys` and `libsqlite3-sys` |
+| | Exchanged package or installer | [Attestations](DECISIONS.md#adr-0049-what-the-installer-promises) of the build, which `get.sh` insists on |
+| Files of other servers | Using up the memory or never ending, while the migration runs as root | Limits for size, number and settings, only regular files |
 
 Not covered: an attacker with root rights on the server, administrators of the management, who
 decide what the server delivers and so can publish every file that it can read, also private keys,

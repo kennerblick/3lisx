@@ -52,6 +52,13 @@ not rewritten; a new one replaces them.
 | [0041](#adr-0041-only-administrators-activate) | Only administrators activate configurations and learn about files | Accepted |
 | [0042](#adr-0042-certificates-in-force) | Certificates are used as they were checked, expired automatic ones not at all | Accepted |
 | [0043](#adr-0043-no-tls-alpn-01-for-now) | Automatic certificates only with HTTP-01, not with TLS-ALPN-01 | Accepted |
+| [0044](#adr-0044-memory-and-order-of-the-cache) | The cache is limited by the memory it really needs | Accepted |
+| [0045](#adr-0045-slower-instead-of-locked-out) | Wrong passwords make logins slower, they lock nobody out | Accepted |
+| [0046](#adr-0046-what-the-audit-log-guarantees) | No change without an entry in the audit log, which nobody can fill | Accepted |
+| [0047](#adr-0047-who-may-use-the-control-socket) | The control socket only listens to root, the server and the management | Accepted |
+| [0048](#adr-0048-security-checks-stay-on-the-machine) | Security checks connect to the own listeners, not to names | Accepted |
+| [0049](#adr-0049-what-the-installer-promises) | The installer of one line needs proof of who built the package | Accepted |
+| [0050](#adr-0050-rights-and-limits-of-the-services) | Directories only for the server and the management, limits for both services | Accepted |
 
 ## ADR-0001: Rust
 
@@ -291,6 +298,9 @@ over the management process can change the configuration, but still not read pri
 - The directory `/etc/3lisx` belongs to the group `elisx-admin`, so the management can
   replace the configuration file. It is not a member of `elisx` and cannot read keys.
 - Database and certificate are in `/var/lib/3lisx-admin`, which the core cannot read.
+
+**Change on 2026-12-19.** Other users can no longer read the directory
+([ADR-0050](#adr-0050-rights-and-limits-of-the-services)).
 
 **Consequence.** The configuration file is readable for all local users. That is acceptable
 because it contains no secrets, only paths to them. Whoever takes over the management can
@@ -687,6 +697,11 @@ writes `3lisx-image.cdx.json` from the image, and `npm sbom` writes `3lisx-gui.c
 for the GUI. A check makes sure both list what they should, and CI keeps them as an
 artifact of every run. With the first release they are attached to it.
 
+**Change on 2026-12-19.** A third file, `3lisx-build.cdx.json`, lists everything in `Cargo.lock` and
+`package-lock.json`, so also what only takes part in the build. The tools of CI are not in it:
+`cargo-auditable`, `cargo-fuzz`, `cargo-deny`, Syft and Grype are pinned to a version, the last two also
+to a checksum.
+
 **Consequence.** Grype now also checks the crates in the image. Executables that are built
 without `cargo auditable`, such as those of the systemd test, carry no list. The GUI got
 version 0.0.0 in `package.json`, which `npm sbom` needs.
@@ -748,6 +763,10 @@ changed without a decision of the administrator.
 4. A script `get.sh` in every release, started with one line, downloads the package of the
    same release, checks its checksum and, if `gh` is there, its attestation, installs it and
    starts nothing. It shows each step before it runs it.
+
+**Change on 2026-12-19.** The survey stays at the scheme and port of the first page, because another
+port of the same host can be an internal service. It ends after 15 minutes. The script no longer
+installs anything without the attestation ([ADR-0049](#adr-0049-what-the-installer-promises)).
 
 **Consequence.** The master prompt forbids stopping existing services automatically; here
 they are stopped only after a confirmation for exactly this switch, and they can always be
@@ -1351,3 +1370,62 @@ status and the headers of their answers in the report.
 **Decision.** The third one. A listener on all addresses is reached on `127.0.0.1` or `::1`.
 
 **Consequence.** The check no longer finds a wrong DNS entry. The GUI says so.
+
+## ADR-0049: What the installer promises
+
+**Context.** `get.sh` compared the package with `SHA256SUMS` from the same place, which only finds
+broken downloads. It checked the [attestation](#adr-0034-releases) if `gh` was there and logged in.
+Under `sudo` the login of root counts, so in practice it was never checked, and only a line of text
+said so. A variable could lead the script to another server.
+
+| Option | Assessment |
+| --- | --- |
+| As before | Comfortable. Promises a check that does not happen. |
+| Signature with a key in the script | Needs no other program than `openssl`. The key has to be kept secret for years, and whoever can replace the package can replace the script with it. |
+| Attestation from the API of GitHub | Nothing to keep secret. Every server would need a login at GitHub, for root. |
+| Attestation as a file of the release | The same proof without a login. Needs `gh`, which Debian and Ubuntu contain. |
+
+**Decision.** The last one. Every release contains `attestation.jsonl`. The script installs nothing
+unless `gh` confirms that the release workflow of this repository has built the package, from the
+tag of this version. Without `gh` it ends and names the command that installs it. There is no switch
+to leave the check out, and no variable for another source.
+
+**Consequence.** What this protects from: a package that was exchanged after it was built, also by
+somebody who can change the files of a release, and an older or other build under the name of this
+version. What it cannot protect from: whoever can change the files of a release can also change
+`get.sh` itself. A script that runs from the network cannot prove its own origin. Who does not want to
+rely on that downloads `get.sh` first and checks it with
+`gh attestation verify get.sh --repo kennerblick/3lisx`, or uses the package in the same way. The
+package carries no signature of its own, because `apt` only checks those of repositories.
+
+## ADR-0050: Rights and limits of the services
+
+**Context.** Every local user could read `/etc/3lisx`, and with it internal addresses and the structure
+of the sites. The services had no limit for memory and tasks, and started again for ever after a
+crash. The directory of the control socket came from another program than the service.
+
+| Option | Assessment |
+| --- | --- |
+| Only root and the server read the configuration, the management writes through the server | Fewest rights. The server, which faces the internet, would have to write its own configuration ([ADR-0015](#adr-0015-rights-of-the-management-process)). |
+| ACL for both users | Exact. Not on every file system, lost by many tools that copy. |
+| The directory belongs to the management, the group of the server reads | Usual rights of Unix. The management could already replace everything in it. |
+
+**Decision.**
+
+- `/etc/3lisx` belongs to `elisx-admin` and the group `elisx`, mode 750. The package changes an
+  existing directory only if it still has the rights of earlier versions.
+- systemd creates `/run/3lisx` with the server and removes it at its end. For this, the server runs
+  with the group `elisx-control`, which gives the management access to the socket, and is also a
+  member of `elisx`. Nothing that the server writes is readable for this group.
+- Limits: 2 GiB of memory for the server, 512 MiB for the management, 1024 tasks each. In the
+  [long test](TESTING.md#long-running-test) the server needed 20 MiB; its caches and waiting log lines may add
+  about 130 MiB, open connections the rest. The limits protect the other programs of the machine,
+  they are not tight.
+- No limit for the processor: a web server may use all of it if nobody else needs it, and a fixed
+  share would fit only one kind of machine.
+- After 30 starts within 5 minutes, systemd gives up. A crash now and then has no such consequence.
+
+**Consequence.** Other local users, for example those of a monitoring program, need `sudo` to read the
+configuration. Who serves thousands of slow connections at the same time may need a
+higher `MemoryMax` in `systemctl edit 3lisx`. With many crashes in a short time the sites stay down
+until somebody looks, where they would have been down for most of the time anyway.

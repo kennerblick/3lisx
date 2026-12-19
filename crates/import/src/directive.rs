@@ -38,6 +38,12 @@ impl Directive {
         }
     }
 
+    /// How many names and arguments it has, with those in its block.
+    pub fn words(&self) -> usize {
+        let inner = self.children().iter().map(Self::words);
+        1 + self.arguments.len() + inner.sum::<usize>()
+    }
+
     pub fn last_word(&self) -> &str {
         self.arguments.last().unwrap_or(&self.name)
     }

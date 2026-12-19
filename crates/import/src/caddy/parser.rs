@@ -2,13 +2,18 @@
 
 use std::{
     collections::HashMap,
-    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use super::lexer::{Token, split};
-use crate::{Level::Differs, directive::Directive, files::matching, note::Notes};
+use crate::{
+    Level::Differs,
+    budget::{LONGEST_LINE, TOO_LONG},
+    directive::Directive,
+    disk::Disk,
+    note::Notes,
+};
 
 const DEEPEST_BLOCK: usize = 32;
 const DEEPEST_IMPORT: usize = 16;
@@ -32,8 +37,7 @@ pub struct Caddyfile {
 pub struct Reader<'a> {
     pub notes: &'a mut Notes,
     pub variables: Variables<'a>,
-    /// Whether other files may be read.
-    pub with_files: bool,
+    pub disk: Disk<'a>,
     snippets: HashMap<String, Vec<Directive>>,
     settings: usize,
 }
@@ -46,11 +50,11 @@ struct Place {
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(notes: &'a mut Notes, variables: Variables<'a>, with_files: bool) -> Self {
+    pub fn new(notes: &'a mut Notes, variables: Variables<'a>, disk: Disk<'a>) -> Self {
         Self {
             notes,
             variables,
-            with_files,
+            disk,
             snippets: HashMap::new(),
             settings: 0,
         }
@@ -225,19 +229,16 @@ impl<'a> Reader<'a> {
                 depth,
             };
             contents.push((snippet.clone(), place));
-        } else if !self.with_files {
-            return Err(at("other files are not read".into()));
         } else {
             let path = place.directory.join(name);
             let paths = match name.contains(['*', '?', '[']) {
-                true => matching(&path).map_err(at)?,
+                true => self.disk.matching(&path).map_err(at)?,
                 false => vec![path],
             };
             for path in paths {
                 let name = path.display().to_string();
-                let content = fs::read(&path);
-                let content = content.map_err(|e| at(format!("cannot read {name}: {e}")))?;
-                let lines = self.lines(&name, &String::from_utf8_lossy(&content))?;
+                let content = self.disk.read(&path).map_err(at)?;
+                let lines = self.lines(&name, &content)?;
                 let directory = path.parent().unwrap_or(Path::new("")).to_owned();
                 contents.push((lines, Place { directory, depth }));
             }
@@ -245,7 +246,7 @@ impl<'a> Reader<'a> {
         let arguments = import.arguments.get(1..).unwrap_or_default();
         let mut result = Vec::new();
         for (lines, place) in contents {
-            let lines = insert_arguments(lines, arguments, import.children());
+            let lines = insert_arguments(lines, arguments, import.children()).map_err(at)?;
             self.count(lines.iter().map(size).sum(), name)?;
             result.push((lines, place));
         }
@@ -267,13 +268,19 @@ fn insert_arguments(
     lines: Vec<Directive>,
     arguments: &[String],
     block: &[Directive],
-) -> Vec<Directive> {
+) -> Result<Vec<Directive>, String> {
     let insert = |word: &str| {
-        let numbered = arguments.iter().enumerate();
-        numbered.fold(word.to_owned(), |word, (number, argument)| {
-            word.replace(&format!("{{args[{number}]}}"), argument)
-                .replace(&format!("{{args.{number}}}"), argument)
-        })
+        let mut word = word.to_owned();
+        for (number, argument) in arguments.iter().enumerate() {
+            for place in [format!("{{args[{number}]}}"), format!("{{args.{number}}}")] {
+                let length = word.len() + word.matches(&place).count() * argument.len();
+                if length > LONGEST_LINE {
+                    return Err(TOO_LONG.to_owned());
+                }
+                word = word.replace(&place, argument);
+            }
+        }
+        Ok(word)
     };
     let mut result = Vec::new();
     for mut line in lines {
@@ -281,17 +288,21 @@ fn insert_arguments(
             result.extend_from_slice(block);
             continue;
         }
-        line.name = insert(&line.name);
-        let words = line.arguments.iter().flat_map(|word| match word.as_str() {
-            "{args[:]}" => arguments.to_vec(),
-            word => vec![insert(word)],
-        });
-        line.arguments = words.collect();
-        let inner = line.block.take();
-        line.block = inner.map(|inner| insert_arguments(inner, arguments, block));
+        line.name = insert(&line.name)?;
+        let mut words = Vec::new();
+        for word in &line.arguments {
+            match word.as_str() {
+                "{args[:]}" => words.extend_from_slice(arguments),
+                word => words.push(insert(word)?),
+            }
+        }
+        line.arguments = words;
+        if let Some(inner) = line.block {
+            line.block = Some(insert_arguments(inner, arguments, block)?);
+        }
         result.push(line);
     }
-    result
+    Ok(result)
 }
 
 struct Parser {

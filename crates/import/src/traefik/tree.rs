@@ -3,6 +3,8 @@ use std::{cell::Cell, collections::HashSet, sync::Arc};
 use crate::note::Place;
 
 pub const DEEPEST: usize = 64;
+/// Every setting contains the names of those around it.
+const LONGEST_PATH: usize = 4096;
 
 /// A setting of Traefik, whether it comes from YAML, TOML, a label or an argument.
 #[derive(Debug, Clone)]
@@ -85,6 +87,9 @@ impl Node {
     fn name_at(&mut self, path: String, depth: usize) -> Result<(), String> {
         if depth > DEEPEST {
             return Err(self.problem("too many settings inside each other"));
+        }
+        if path.len() > LONGEST_PATH {
+            return Err(self.problem("the name of this setting is too long"));
         }
         self.path = path;
         let inside = |name: &str| match self.path.as_str() {

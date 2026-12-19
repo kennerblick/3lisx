@@ -6,9 +6,15 @@ use toml::{
 };
 
 use super::tree::{Node, Value};
+use crate::budget::{MOST_WORDS, TOO_MANY};
 
 pub fn parse(file: &Arc<str>, text: &str) -> Result<Node, String> {
-    let line_at = |position: usize| 1 + text[..position].matches('\n').count();
+    // Every setting needs one of these.
+    if text.matches(['=', ',', '[']).count() > MOST_WORDS {
+        return Err(format!("{file}: {TOO_MANY}"));
+    }
+    let ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+    let line_at = |position: usize| 1 + ends.partition_point(|end| *end < position);
     let at = |e: Error| {
         let line = line_at(e.span().map_or(0, |span| span.start));
         format!("{file}:{line}: {}", e.message())

@@ -1,0 +1,7 @@
+Listen 80
+Include sites/*.conf
+=== sites/a.conf
+<VirtualHost *:80>
+ServerName a.example
+Redirect permanent / https://b.example/
+</VirtualHost>

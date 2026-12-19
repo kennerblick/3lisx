@@ -5,13 +5,16 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-use super::parser::{Line, parse, words};
-use crate::{Level::NotNeeded, directive::Directive, disk::Disk, note::Notes};
+use super::parser::{Line, MOST_LINES, parse, words};
+use crate::{
+    Level::NotNeeded,
+    budget::{LONGEST_LINE, Meter, TOO_LONG, TOO_MANY},
+    directive::Directive,
+    disk::Disk,
+    note::Notes,
+};
 
 const DEEPEST_INCLUDE: usize = 16;
-
-/// Files that include each other several times could become endless.
-const MOST_LINES: usize = 200_000;
 
 /// Part of every usual build, so nobody loads them.
 const BUILT_IN: &str = "core http_core mod_log_config mod_logio mod_so mod_systemd mod_unixd \
@@ -36,6 +39,7 @@ pub struct Reader<'a> {
     mentioned: BTreeSet<String>,
     modules: BTreeSet<String>,
     lines: usize,
+    meter: Meter,
 }
 
 impl<'a> Reader<'a> {
@@ -55,6 +59,7 @@ impl<'a> Reader<'a> {
             mentioned: BTreeSet::new(),
             modules: BTreeSet::new(),
             lines: 0,
+            meter: Meter::default(),
         }
     }
 
@@ -85,11 +90,13 @@ impl<'a> Reader<'a> {
             self.lines += 1;
             let at = |message: String| format!("{}:{}: {message}", line.file, line.number);
             if self.lines > MOST_LINES {
-                return Err(at("there are too many settings".into()));
+                return Err(at(TOO_MANY.into()));
             }
-            let text = self.insert_variables(&line.text);
+            let text = self.insert_variables(&line.text).map_err(at)?;
             let mut directive = Directive::new(line.file.clone(), line.number, line.name.clone());
             directive.arguments = words(&text);
+            let counted = self.meter.add(directive.arguments.len(), text.len());
+            counted.map_err(at)?;
             let value = directive.argument(0).to_owned();
             match directive.name.as_str() {
                 "<ifmodule>" | "<ifdefine>" | "<ifversion>" | "<iffile>" => {
@@ -139,7 +146,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Replaces `${NAME}`. As in Apache, unknown names stay as they are.
-    fn insert_variables(&self, text: &str) -> String {
+    fn insert_variables(&self, text: &str) -> Result<String, String> {
         let mut result = String::new();
         let mut rest = text;
         while let Some((before, after)) = rest.split_once("${") {
@@ -154,8 +161,11 @@ impl<'a> Reader<'a> {
                 None => result += &format!("${{{name}}}"),
             }
             rest = after;
+            if result.len() > LONGEST_LINE {
+                return Err(TOO_LONG.into());
+            }
         }
-        result + rest
+        Ok(result + rest)
     }
 
     fn load(&mut self, name: &str, file: &str) {

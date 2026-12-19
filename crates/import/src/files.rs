@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use glob::{MatchOptions, glob_with};
+use glob::{MatchOptions, Pattern, glob_with};
 
 /// As in a shell, `*` does not mean hidden files.
 const PATTERNS: MatchOptions = MatchOptions {
@@ -15,4 +15,17 @@ pub fn matching(pattern: &Path) -> Result<Vec<PathBuf>, String> {
     let files = glob_with(&pattern, PATTERNS).map_err(|e| format!("{pattern}: {e}"))?;
     let files = files.map(|file| file.map_err(|e| format!("cannot read {e}")));
     files.collect()
+}
+
+/// Those of the files that fit a pattern.
+pub fn fits<'a>(
+    pattern: &Path,
+    files: impl Iterator<Item = &'a str>,
+) -> Result<Vec<PathBuf>, String> {
+    let name = pattern.to_string_lossy();
+    let pattern = Pattern::new(&name).map_err(|e| format!("{name}: {e}"))?;
+    let files = files.filter(|file| pattern.matches_with(file, PATTERNS));
+    let mut files: Vec<PathBuf> = files.map(PathBuf::from).collect();
+    files.sort();
+    Ok(files)
 }

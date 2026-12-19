@@ -4,6 +4,7 @@
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
 WORKDIR /web
 COPY web ./
+# Without scripts of packages, see .npmrc.
 RUN npm ci && npm run build
 
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
@@ -34,7 +35,7 @@ COPY --from=build --chown=65532:65532 /empty/server /var/lib
 COPY --from=build --chown=65533:65533 /empty/admin /var/lib
 COPY --from=build --chown=65532:65533 /empty/run /run
 USER 65532:65532
-VOLUME /var/lib/3lisx
+VOLUME /var/lib/3lisx /var/lib/3lisx-admin
 EXPOSE 80 443
 ENTRYPOINT ["/usr/local/bin/3lisx"]
 CMD ["run", "/etc/3lisx/config.toml"]

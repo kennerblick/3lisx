@@ -1,3 +1,5 @@
+use crate::budget::{MOST_WORDS, TOO_MANY};
+
 /// A word of a Caddyfile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
@@ -25,6 +27,9 @@ pub fn split(text: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     while let Some(token) = lexer.next().map_err(|e| format!("{}: {e}", lexer.line))? {
         tokens.push(token);
+        if tokens.len() > MOST_WORDS {
+            return Err(format!("{}: {TOO_MANY}", lexer.line));
+        }
     }
     Ok(tokens)
 }

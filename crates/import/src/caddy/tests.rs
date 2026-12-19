@@ -2,6 +2,7 @@ use elisx_config::{Config, Severity, parse, validate};
 
 use super::{convert, import_text};
 use crate::Import;
+use crate::disk::Disk;
 
 /// The import and its active part, which must be valid after agreeing to the terms.
 fn check(import: Import) -> (Import, Config) {
@@ -418,7 +419,7 @@ http://b.example {
     assert!(config.upstreams[0].check.is_some());
     assert!(notes(&import).contains("{$HOST}: this variable is not set here"));
     let variables = |name: &str| (name == "HOST").then(|| "c.example".to_owned());
-    let (_, config) = check(convert("Caddyfile", text, &variables, false).unwrap());
+    let (_, config) = check(convert("Caddyfile", text, &variables, Disk::Listed(&[])).unwrap());
     assert_eq!(sites(&config), ["b.example http", "c.example http"]);
 }
 

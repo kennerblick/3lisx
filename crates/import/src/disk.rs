@@ -1,6 +1,12 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use crate::files::matching;
+use crate::{
+    budget::Budget,
+    files::{fits, matching},
+};
 
 /// More files than this in a website are not looked at.
 const MOST_ENTRIES: usize = 1_000_000;
@@ -8,39 +14,54 @@ const MOST_ENTRIES: usize = 1_000_000;
 /// Where files are looked for.
 #[derive(Clone, Copy)]
 pub enum Disk<'a> {
-    Real,
-    /// Only these exist. Directories end with a slash.
+    Real(&'a Budget),
+    /// Only these exist, without content. Directories end with a slash.
     Listed(&'a [&'a str]),
+    /// Names and contents of the only files.
+    Held(&'a [(&'a str, &'a str)], &'a Budget),
 }
 
 impl Disk<'_> {
     pub fn has(self, path: &str) -> bool {
         match self {
             // Whoever may not look at a file must not assume that it is missing.
-            Self::Real => Path::new(path).try_exists().unwrap_or(true),
+            Self::Real(_) => Path::new(path).try_exists().unwrap_or(true),
+            Self::Held(files, _) => files
+                .iter()
+                .any(|(file, _)| Path::new(file).starts_with(path)),
             Self::Listed(files) => files.iter().any(|file| file.trim_end_matches('/') == path),
         }
     }
 
     pub fn read(self, path: &Path) -> Result<String, String> {
         match self {
-            Self::Real => match fs::read(path) {
-                Ok(content) => Ok(String::from_utf8_lossy(&content).into_owned()),
-                Err(e) => Err(format!("cannot read {}: {e}", path.display())),
-            },
+            Self::Real(budget) => budget.read(path),
             Self::Listed(_) => Err("other files are not read".into()),
+            Self::Held(files, budget) => {
+                let name = path.display().to_string();
+                let found = files.iter().find(|(file, _)| *file == name);
+                let (_, content) = found.ok_or_else(|| format!("cannot read {name}"))?;
+                budget.spend(&name, content.len())?;
+                Ok((*content).to_owned())
+            }
         }
     }
 
-    /// The files that `Include` means. A directory stands for everything in it.
+    /// All files that fit a pattern such as `sites/*.conf`, sorted by name.
+    pub fn matching(self, pattern: &Path) -> Result<Vec<PathBuf>, String> {
+        match self {
+            Self::Real(_) => matching(pattern),
+            Self::Listed(_) => Ok(Vec::new()),
+            Self::Held(files, _) => fits(pattern, files.iter().map(|(file, _)| *file)),
+        }
+    }
+
+    /// The files that `Include` of Apache means. A directory stands for everything in it.
     pub fn included(self, pattern: &Path) -> Result<Vec<String>, String> {
-        let Self::Real = self else {
-            return Ok(Vec::new());
-        };
         let mut result = Vec::new();
-        for path in matching(pattern)? {
+        for path in self.matching(pattern)? {
             let name = path.display().to_string();
-            if path.is_dir() {
+            if matches!(self, Self::Real(_)) && path.is_dir() {
                 let inner = self.below(&name)?.into_iter();
                 let files = inner.filter(|inner| !inner.ends_with('/'));
                 result.extend(files.map(|file| format!("{name}/{file}")));
@@ -68,9 +89,19 @@ impl Disk<'_> {
                     return Err(format!("cannot read {directory}"));
                 }
             }
+            Self::Held(files, _) => {
+                let inner = files
+                    .iter()
+                    .filter_map(|(file, _)| file.strip_prefix(directory));
+                let inner = inner.filter(|rest| rest.is_empty() || rest.starts_with('/'));
+                result.extend(inner.map(|rest| rest.trim_start_matches('/').to_owned()));
+                if result.is_empty() {
+                    return Err(format!("cannot read {directory}"));
+                }
+            }
             // A single file has nothing below it, but can be the target of `Alias`.
-            Self::Real if Path::new(directory).is_file() => result.push(String::new()),
-            Self::Real => {
+            Self::Real(_) if Path::new(directory).is_file() => result.push(String::new()),
+            Self::Real(_) => {
                 let mut open = vec![String::new()];
                 while let Some(inner) = open.pop() {
                     let path = format!("{directory}/{inner}");
@@ -111,7 +142,7 @@ fn leads_on(link: &Path) -> bool {
 mod tests {
     use std::{fs, os::unix::fs::symlink};
 
-    use super::Disk;
+    use super::{Budget, Disk};
 
     #[test]
     fn links_are_followed_once() {
@@ -121,7 +152,7 @@ mod tests {
         symlink(directory.join("a"), directory.join("link")).unwrap();
         symlink(&directory, directory.join("a/up")).unwrap();
         symlink("missing", directory.join("broken")).unwrap();
-        let found = Disk::Real.below(&directory.display().to_string());
+        let found = Disk::Real(&Budget::default()).below(&directory.display().to_string());
         fs::remove_dir_all(&directory).unwrap();
         let expected = "a/ a/b/ a/b/c a/up broken link/ link/b/ link/b/c link/up";
         assert_eq!(found.unwrap().join(" "), expected);

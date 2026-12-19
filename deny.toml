@@ -4,12 +4,26 @@
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 all-features = true
 
+[advisories]
+# Also crates that only other crates use. Exceptions go into `ignore`, with a reason.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+
 [licenses]
 # Permissive licences that fit Apache-2.0 (ADR-0002).
 allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "deny"
+skip = [
+    # Each is the older one of two versions, until the crate named here moves on.
+    { crate = "base64@0.22", reason = "instant-acme" },
+    { crate = "io-lifetimes@2", reason = "fs-set-times, for cap-std" },
+    { crate = "syn@2", reason = "macros that only run in the build" },
+    { crate = "synstructure@0.13", reason = "asn1-rs-derive, only runs in the build" },
+    { crate = "untrusted@0.7", reason = "aws-lc-rs" },
+]
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [

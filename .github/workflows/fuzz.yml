@@ -15,6 +15,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Pinned, so that a new compiler does not break pull requests. Move it on from time to time.
+  NIGHTLY: nightly-2026-12-15
   SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && 60 || 3600 }}
 
 jobs:
@@ -25,14 +27,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [authority, config, headers, import_apache, import_caddy, import_haproxy, import_nginx, import_traefik, route_path]
+        target: [authority, certificate, config, headers, import_apache, import_caddy, import_files, import_haproxy, import_nginx, import_traefik, route_path]
         include:
+          - target: certificate
+            seeds: fuzz/seeds/certificate
           - target: config
             seeds: examples
           - target: import_apache
             seeds: fuzz/seeds/import_apache
           - target: import_caddy
             seeds: fuzz/seeds/import_caddy
+          - target: import_files
+            seeds: fuzz/seeds/import_files
           - target: import_haproxy
             seeds: fuzz/seeds/import_haproxy
           - target: import_nginx
@@ -43,13 +49,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install nightly --profile minimal
+      - run: rustup toolchain install $NIGHTLY --profile minimal
       - run: cargo install cargo-fuzz --locked --version 0.13.2
+      # What earlier runs have found. Only the weekly run adds to it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: corpus-${{ matrix.target }}-
       - run: mkdir -p fuzz/corpus/${{ matrix.target }}
       - run: >
-          cargo +nightly fuzz run ${{ matrix.target }}
+          cargo +$NIGHTLY fuzz run ${{ matrix.target }}
           fuzz/corpus/${{ matrix.target }} ${{ matrix.seeds }}
           -- -max_total_time=$SECONDS_PER_TARGET
+      # Without what adds nothing, so that it does not grow without end.
+      - if: github.event_name != 'pull_request'
+        run: cargo +$NIGHTLY fuzz cmin ${{ matrix.target }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
