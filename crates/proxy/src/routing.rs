@@ -42,6 +42,7 @@ impl Route {
 pub struct Site {
     /// The first host.
     pub name: String,
+    pub log_query: bool,
     pub throttle: Option<Throttle>,
     /// The headers of all logins. A backend may be reachable through several sites, so no
     /// site accepts them from clients.

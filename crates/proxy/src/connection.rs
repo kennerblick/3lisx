@@ -21,6 +21,7 @@ use crate::{
     endpoint::Current,
     handler::{Origin, handle},
     limits::Limits,
+    log::{HandshakeFailure, Tls},
     websocket::Tunnel,
 };
 
@@ -32,29 +33,50 @@ pub struct Connection {
     pub limits: Arc<Limits>,
 }
 
+/// What the TLS handshake has agreed on. Empty without TLS.
+#[derive(Default)]
+struct Session {
+    server_name: Option<String>,
+    tls: Option<Tls>,
+}
+
 impl Connection {
     pub async fn serve(self, stream: TcpStream) {
         let Some(acceptor) = self.current.get().tls.clone() else {
-            return self.serve_http1(stream, None).await;
+            return self.serve_http1(stream, Session::default()).await;
         };
         let handshake = timeout(self.limits.tls_handshake, acceptor.accept(stream));
-        let Ok(Ok(stream)) = handshake.await else {
-            return;
+        let stream = match handshake.await {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(error)) => return self.log_failure(&HandshakeFailure::from(&error)),
+            Err(_) => return self.log_failure(&HandshakeFailure::Incomplete("too slow".into())),
         };
         let session = stream.get_ref().1;
-        let server_name = session.server_name().map(str::to_ascii_lowercase);
-        if session.alpn_protocol() == Some(b"h2") {
-            self.serve_http2(stream, server_name).await;
+        let is_http2 = session.alpn_protocol() == Some(b"h2");
+        let session = Session {
+            server_name: session.server_name().map(str::to_ascii_lowercase),
+            tls: Some(Tls::of(session)),
+        };
+        if is_http2 {
+            self.serve_http2(stream, session).await;
         } else {
-            self.serve_http1(stream, server_name).await;
+            self.serve_http1(stream, session).await;
         }
     }
 
-    async fn serve_http1<S>(mut self, stream: S, server_name: Option<String>)
+    fn log_failure(&self, failure: &HandshakeFailure) {
+        let listener = self.current.get();
+        let client = self.client.ip();
+        listener
+            .logs
+            .handshake_failed(&listener.name, client, failure);
+    }
+
+    async fn serve_http1<S>(mut self, stream: S, session: Session)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let origin = self.origin(server_name);
+        let origin = self.origin(session);
         let service = service_fn({
             let origin = origin.clone();
             move |request| handle(origin.clone(), request)
@@ -73,11 +95,11 @@ impl Connection {
         }
     }
 
-    async fn serve_http2<S>(mut self, stream: S, server_name: Option<String>)
+    async fn serve_http2<S>(mut self, stream: S, session: Session)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let origin = self.origin(server_name);
+        let origin = self.origin(session);
         let service = service_fn({
             let origin = origin.clone();
             move |request| handle(origin.clone(), request)
@@ -103,11 +125,12 @@ impl Connection {
         }
     }
 
-    fn origin(&self, server_name: Option<String>) -> Arc<Origin> {
+    fn origin(&self, session: Session) -> Arc<Origin> {
         Arc::new(Origin {
             current: self.current.clone(),
             client: self.client.ip(),
-            server_name,
+            server_name: session.server_name,
+            tls: session.tls,
             activity: Activity::new(None),
             tunnel: Mutex::default(),
         })

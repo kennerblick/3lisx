@@ -19,8 +19,9 @@ use crate::{
     forward::forward,
     headers::remove_forged,
     listener::Listener,
-    log::{LoggedBody, Record},
+    log::{LoggedBody, Record, Tls},
     routing::{Action, RoutePath, Site, requested_authority},
+    throttle::TOO_MANY_REQUESTS,
     websocket::Tunnel,
 };
 
@@ -30,6 +31,7 @@ pub struct Origin {
     pub client: IpAddr,
     /// The name the client asked for in the TLS handshake.
     pub server_name: Option<String>,
+    pub tls: Option<Tls>,
     pub activity: Arc<Activity>,
     /// Set when the connection switches to WebSocket.
     pub tunnel: Mutex<Option<Tunnel>>,
@@ -57,7 +59,7 @@ pub async fn handle(
 ) -> Result<Response<LoggedBody<Body>>, Infallible> {
     let activity = Activity::new(Some(origin.activity.clone()));
     let listener = origin.current.get();
-    let mut record = Record::new(&request, origin.client, &listener);
+    let mut record = Record::new(&request, &origin, &listener);
     let is_head = request.method() == Method::HEAD;
     let is_chunked = request.headers().contains_key(TRANSFER_ENCODING);
 
@@ -127,6 +129,7 @@ fn find_target<'a>(
         .get(&host)
         .ok_or_else(|| Refusal::misdirected("unknown host"))?;
     record.site.clone_from(&site.name);
+    record.log_query = site.log_query;
     Ok(Target::Site(site, authority))
 }
 
@@ -141,7 +144,7 @@ async fn respond(
     {
         return Err(Refusal::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "too many requests from this client",
+            TOO_MANY_REQUESTS,
         ));
     }
     let path = RoutePath::parse(request.uri().path())

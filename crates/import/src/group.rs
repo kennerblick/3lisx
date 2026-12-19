@@ -76,8 +76,13 @@ fn site(certificates: &mut Vec<Certificate>, name: String, group: Group) -> Impo
         max_body_mib: settings.max_body_mib,
         compress_backend: false,
         cache: false,
+        log_query: true,
         headers: settings.headers,
         routes: routes.map(|(path, action)| action.route(path)).collect(),
     };
-    ImportedSite { site, doubts }
+    ImportedSite {
+        site,
+        doubts,
+        logs: Vec::new(),
+    }
 }

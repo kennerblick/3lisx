@@ -39,6 +39,7 @@ export interface Draft {
   maxBody: string;
   compressBackend: boolean;
   cache: boolean;
+  logQuery: boolean;
   headers: Record<string, string>;
   routes: DraftRoute[];
 }
@@ -69,6 +70,7 @@ export function newDraft(): Draft {
     maxBody: "",
     compressBackend: false,
     cache: false,
+    logQuery: true,
     headers: {},
     routes: [newRoute()],
   };
@@ -87,6 +89,7 @@ export function draftOf(site: Site): Draft {
     maxBody: String(site.max_body_mib ?? ""),
     compressBackend: site.compress_backend ?? false,
     cache: site.cache ?? false,
+    logQuery: site.log_query ?? true,
     headers: site.headers ?? {},
     routes: site.route.map((route) => ({
       ...newRoute(),
@@ -163,6 +166,9 @@ export function editOf(draft: Draft, parts: Parts): Edit {
   }
   if (draft.cache) {
     site.cache = true;
+  }
+  if (!draft.logQuery) {
+    site.log_query = false;
   }
   const edit: Edit = { site: { [draft.name]: site } };
   if (upstreams.size > 0) {

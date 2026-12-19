@@ -129,6 +129,10 @@ impl Proxy {
         self.server.clear_cache();
     }
 
+    pub fn reopen_logs(&self) {
+        self.server.reopen_logs();
+    }
+
     pub fn challenges(&self) -> &elisx_proxy::Challenges {
         self.server.challenges()
     }

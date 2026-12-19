@@ -1,0 +1,16 @@
+# For log files of 3lisx, see docs/ARCHITECTURE.md#logs. USR1 only opens the files again, HUP would
+# also activate a changed configuration.
+/var/log/3lisx/*.log {
+    su elisx adm
+    daily
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 640 elisx adm
+    sharedscripts
+    postrotate
+        systemctl kill --signal=USR1 3lisx.service 2> /dev/null || true
+    endscript
+}

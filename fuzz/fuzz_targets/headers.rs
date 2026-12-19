@@ -6,11 +6,12 @@ use elisx_proxy::fuzzing::prepare_for_backend;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use libfuzzer_sys::fuzz_target;
 
-const SET_BY_PROXY: [(&str, &str); 4] = [
+const SET_BY_PROXY: [(&str, &str); 5] = [
     ("host", "example.com"),
     ("x-forwarded-for", "192.0.2.1"),
     ("x-forwarded-host", "example.com"),
     ("x-forwarded-proto", "https"),
+    ("x-real-ip", "192.0.2.1"),
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -38,6 +39,7 @@ fuzz_target!(|data: &[u8]| {
     for name in headers.keys().map(HeaderName::as_str) {
         assert!(!nominated.iter().any(|n| n == name), "{name}");
         assert_ne!(name.replace('_', "-"), "x-forwarded-for");
+        assert_ne!(name.replace('_', "-"), "x-real-ip");
         assert!(
             ![
                 "connection",

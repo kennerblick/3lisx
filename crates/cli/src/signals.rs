@@ -1,6 +1,8 @@
 #[derive(Debug, PartialEq, Eq)]
 pub enum Signal {
     Reload,
+    /// A log file was renamed.
+    ReopenLogs,
     Stop,
 }
 
@@ -19,6 +21,7 @@ mod unix {
         hangup: Stream,
         interrupt: Stream,
         terminate: Stream,
+        user: Stream,
     }
 
     impl Signals {
@@ -27,6 +30,7 @@ mod unix {
                 hangup: signal(SignalKind::hangup())?,
                 interrupt: signal(SignalKind::interrupt())?,
                 terminate: signal(SignalKind::terminate())?,
+                user: signal(SignalKind::user_defined1())?,
             })
         }
 
@@ -35,6 +39,7 @@ mod unix {
                 _ = self.hangup.recv() => Signal::Reload,
                 _ = self.interrupt.recv() => Signal::Stop,
                 _ = self.terminate.recv() => Signal::Stop,
+                _ = self.user.recv() => Signal::ReopenLogs,
             }
         }
     }

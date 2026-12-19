@@ -12,6 +12,7 @@ use crate::{
     files::Files,
     headers::HeaderRules,
     limits::Limits,
+    log::Logs,
     login::Login,
     metrics::{CertificateInUse, Configured, Metrics},
     routing::{Action, Route, Routes, Site},
@@ -25,6 +26,7 @@ pub struct Listener {
     pub sites: HostMap<Arc<Site>>,
     pub challenges: Challenges,
     pub metrics: Metrics,
+    pub logs: Arc<Logs>,
 }
 
 impl Listener {
@@ -52,6 +54,7 @@ pub fn build(
     challenges: &Challenges,
     metrics: &Metrics,
     cache: &Arc<Cache>,
+    logs: &Arc<Logs>,
 ) -> Result<(Vec<Listener>, Configured), String> {
     let clients = Clients::new(limits)?;
     let upstreams = config
@@ -92,6 +95,7 @@ pub fn build(
                     .collect(),
                 challenges: challenges.clone(),
                 metrics: metrics.clone(),
+                logs: logs.clone(),
             })
         })
         .collect::<Result<_, String>>()?;
@@ -145,6 +149,7 @@ fn site(
     });
     Ok(Site {
         name: site.hosts.first().cloned().unwrap_or_default(),
+        log_query: site.log_query,
         throttle: site.limit.as_ref().map(Throttle::new),
         identity: identity.clone(),
         max_body: site.max_body_bytes(),

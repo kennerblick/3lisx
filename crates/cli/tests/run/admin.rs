@@ -157,7 +157,7 @@ fn configuration_is_activated_and_written() {
         .mode();
     assert_eq!(mode & 0o777, 0o644);
     let response = request(&management.server, management.front);
-    assert_eq!(response, "307 https://example.org/secret?token=1");
+    assert_eq!(response, "307 https://example.org/secret?token=geheim");
 
     assert_eq!(put(&original).status, 412);
     assert_eq!(fs::read_to_string(management.file()).unwrap(), changed);

@@ -6,7 +6,7 @@ use std::{
 };
 
 use elisx_admin::{Database, serve};
-use elisx_proxy::event;
+use elisx_proxy::{event, flush};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Runtime;
 
@@ -37,6 +37,7 @@ pub fn run(path: &str) -> ExitCode {
             serve(admin.address, Path::new(path), &state, stop(signals)).await
         })?;
         event("stopped", "management");
+        flush();
         Ok(())
     };
     finish(serve())

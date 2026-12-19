@@ -158,6 +158,7 @@ fn is_sent(name: &str, value: &str) -> bool {
         "x-forwarded-proto" => value == "$scheme",
         "x-forwarded-host" => ["$host", "$http_host"].contains(&value),
         "x-forwarded-for" => ["$remote_addr", "$proxy_add_x_forwarded_for"].contains(&value),
+        "x-real-ip" => value == "$remote_addr",
         "connection" => true,
         "content-length" | "transfer-encoding" | "upgrade" => value.is_empty(),
         _ => false,

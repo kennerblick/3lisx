@@ -110,6 +110,7 @@ application itself.
 | `limit_req` | `limit`, for a whole site |
 | `add_header`, `proxy_hide_header` | `headers`, for a whole site |
 | `auth_request`, `auth_request_set`, `error_page 401` | [Login](ARCHITECTURE.md#login), see below |
+| `access_log`, `error_log` | [Logs](ARCHITECTURE.md#logs) in `/var/log/3lisx`, see below |
 
 ### Logins
 
@@ -134,6 +135,79 @@ Only Authelia knows this address, but 3lisx needs it in the configuration. The s
 translated completely and stays commented out. Add
 `redirect = "https://auth.example.com/?rd={url}"` with your address to the `[[login]]` and
 remove the `#`. With a fixed address in `error_page`, nothing is missing.
+
+### Logging
+
+fail2ban, statistics and other programs read the logs of NGINX. They do not fail after the move,
+they just see nothing any more, so check each of them.
+
+| NGINX | 3lisx |
+| --- | --- |
+| `access_log /var/log/nginx/access.log` with the format `combined` or none | `format = "combined"` and `/var/log/3lisx/access.log` |
+| A `log_format` that begins like `combined` | The same, but the lines end after the user agent |
+| Another `log_format`, `syslog:`, `gzip` or a variable in the name | Not possible, so the site is commented out |
+| `access_log off` | These sites are in no log if others have one |
+| `access_log` in a location | Only `off`, and then the requests are logged anyway |
+| `error_log` | `format = "errors"`, only for limits and TLS handshakes |
+
+3lisx cannot write to `/var/log/nginx`. Give the programs the new names and the right to read
+them: files belong to the group `adm`. The lines look like this, always in one line:
+
+```text
+192.0.2.1 - - [18/Dec/2026:09:05:00 +0100] "GET /?id=1'%20union%20select&token=*** HTTP/2.0" 404 10 "-" "Mozilla/5.0"
+2026/12/18 09:05:00 [error] limiting requests, excess: 1.000 by zone "example.com", client: 192.0.2.1
+2026/12/18 09:05:00 [info] SSL_do_handshake() failed (SSL: error:SSL routines::peer is incompatible: ...) while SSL handshaking, client: 192.0.2.1
+```
+
+- `excess` is always 1.000: the request was one more than the limit allows.
+- The zone is the first host of the site.
+- The user name, the second `-`, is always empty.
+- Quotes, control characters and everything outside of ASCII become `\x22` and similar, as in
+  NGINX. [Values of secrets](ARCHITECTURE.md#logs) become `***`.
+- The query is there unless a site has `log_query = false`.
+
+Filters for fail2ban, each a file in `/etc/fail2ban/filter.d/`. Filters that were made for
+`combined` and `limit_req` work without a change:
+
+```ini
+# 3lisx-probes.conf, for access.log
+[Definition]
+failregex = ^<HOST> \S+ \S+ \[[^\]]*\] "\S+ \S*(?:/\.env|/\.git|/wp-login|/phpmyadmin|union\S*select|/etc/passwd)
+
+# 3lisx-limit.conf, for error.log
+[Definition]
+failregex = limiting requests, excess: \S+ by zone "\S*", client: <HOST>$
+
+# 3lisx-tls.conf, for error.log
+[Definition]
+failregex = SSL_do_handshake\(\) failed .*, client: <HOST>$
+```
+
+```ini
+# /etc/fail2ban/jail.d/3lisx.local
+[3lisx-probes]
+enabled = true
+port = http,https
+logpath = /var/log/3lisx/access.log
+maxretry = 3
+
+[3lisx-limit]
+enabled = true
+port = http,https
+logpath = /var/log/3lisx/error.log
+maxretry = 5
+findtime = 60
+
+[3lisx-tls]
+enabled = true
+port = http,https
+logpath = /var/log/3lisx/error.log
+maxretry = 20
+```
+
+Keep the number for TLS high: old devices without TLS 1.3 fail as well, and several people can
+share an address. Test a filter with
+`fail2ban-regex /var/log/3lisx/access.log /etc/fail2ban/filter.d/3lisx-probes.conf`.
 
 ### Differences without a note
 
@@ -207,7 +281,6 @@ certificates over port 80, even if Traefik used DNS.
 
 - Containers without a router are not mentioned, even if Traefik would make one up for them.
 - `/app/` also stands for `/app`.
-- The header `X-Real-Ip` does not reach the backend.
 - The addresses are those inside the container of Traefik. If Docker forwards other ports to
   them, the listeners need these ports when 3lisx runs without a container.
 

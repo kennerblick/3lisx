@@ -75,6 +75,8 @@ export interface Site {
   max_body_mib?: number;
   compress_backend?: boolean;
   cache?: boolean;
+  /** True when absent. */
+  log_query?: boolean;
   /** An empty value removes the header. */
   headers?: Record<string, string>;
   route: Route[];

@@ -105,7 +105,7 @@ sudo journalctl --unit 3lisx --follow
 | --- | --- |
 | Activate a changed configuration without interruption | `sudo systemctl reload 3lisx` |
 | Show whether it runs, and with which configuration | `sudo 3lisx status` |
-| Read the log | `sudo journalctl --unit 3lisx` |
+| Read the log | `sudo journalctl --unit 3lisx`, or the [files](ARCHITECTURE.md#logs) in `/var/log/3lisx` |
 | Stop | `sudo systemctl stop 3lisx` |
 | Change settings of the service | `sudo systemctl edit 3lisx` |
 
@@ -233,13 +233,14 @@ sudo systemctl start 3lisx 3lisx-admin
 ```console
 sudo systemctl disable --now 3lisx 3lisx-admin
 sudo rm /etc/systemd/system/3lisx.service /etc/systemd/system/3lisx-admin.service \
-  /etc/sysusers.d/3lisx.conf /etc/tmpfiles.d/3lisx.conf \
+  /etc/sysusers.d/3lisx.conf /etc/tmpfiles.d/3lisx.conf /etc/logrotate.d/3lisx \
   /usr/local/bin/3lisx /usr/local/bin/3lisx-migrate
 sudo systemctl daemon-reload
 ```
 
 `/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin` contain your configuration,
-certificates and private keys. Delete them only if you no longer need them.
+certificates and private keys, `/var/log/3lisx` your log files. Delete them only if you no
+longer need them.
 
 ## Container
 

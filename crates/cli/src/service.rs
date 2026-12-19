@@ -57,6 +57,7 @@ impl Service {
 
     /// Activates the file that was given at the start.
     pub fn reload(&mut self) -> Result<Vec<Problem>, Failure> {
+        self.reopen_logs();
         let text =
             fs::read_to_string(&self.path).map_err(|e| format!("cannot read {}: {e}", self.path));
         let result = match text {
@@ -83,6 +84,10 @@ impl Service {
                 self.certificates.remind();
             }
         }
+    }
+
+    pub fn reopen_logs(&self) {
+        self.server.reopen_logs();
     }
 
     pub fn clear_cache(&self) {

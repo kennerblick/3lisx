@@ -397,3 +397,42 @@ fn forwarded_paths_contain_no_semicolon() {
         "{found:#?}"
     );
 }
+
+#[test]
+fn logs_are_complete_and_stay_out_of_other_places() {
+    let host = crate::parse(VALID).unwrap().sites[0].hosts[0].clone();
+    let root = "[[site]]\nhosts = [\"*.files.example\"]\nlisteners = [\"http\"]\n\
+                [[site.route]]\npath = \"/\"\nroot = \"/srv/www\"\n";
+    let found = |logs: &str| {
+        let found = check(&format!("{VALID}\n{root}\n{logs}"));
+        let others = |p: &Problem| !p.message.contains("unencrypted HTTP");
+        let found = found
+            .into_iter()
+            .filter(others)
+            .map(|p| format!("{}: {}", p.at, p.message));
+        found.collect::<Vec<_>>()
+    };
+    let all = format!(
+        "[[log]]\n[[log]]\nformat = \"combined\"\nfile = \"/var/log/a.log\"\n\
+         hosts = [{host:?}, \"*.files.example\", \"a.files.example\"]\n\
+         [[log]]\nformat = \"errors\"\nfile = \"/var/log/b.log\""
+    );
+    assert_eq!(found(&all), [""; 0]);
+    for (log, message) in [
+        ("file = \"a.log\"", "absolute path"),
+        ("file = \"/var/log/../a.log\"", "without \"..\""),
+        ("file = \"/var/lib/3lisx/acme/key.pem\"", "end with .log"),
+        ("file = \"/var/log/log\"", "end with .log"),
+        ("file = \"/srv/www/a/b.log\"", "visitors could read it"),
+        ("[[log]]", "same place"),
+        ("hosts = [\"other.example\"]", "nothing would be logged"),
+        ("hosts = [\"a.b.files.example\"]", "nothing would be logged"),
+        ("format = \"errors\"", "requests are not logged"),
+    ] {
+        let found = found(&format!("[[log]]\n{log}"));
+        assert!(
+            found.len() == 1 && found[0].contains(message),
+            "{log}: {found:?}"
+        );
+    }
+}

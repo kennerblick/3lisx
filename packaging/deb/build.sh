@@ -22,9 +22,11 @@ for unit in 3lisx.service 3lisx-admin.service; do
 done
 install -D --mode 644 "$packaging/3lisx.sysusers" "$root/usr/lib/sysusers.d/3lisx.conf"
 install -D --mode 644 "$packaging/3lisx.tmpfiles" "$root/usr/lib/tmpfiles.d/3lisx.conf"
+install -D --mode 644 "$packaging/3lisx.logrotate" "$root/etc/logrotate.d/3lisx"
 install -D --mode 644 "$packaging/../LICENSE" "$root/usr/share/doc/3lisx/copyright"
 
 mkdir "$root/DEBIAN"
+echo /etc/logrotate.d/3lisx > "$root/DEBIAN/conffiles"
 install --mode 755 "$here/postinst" "$here/prerm" "$here/postrm" "$root/DEBIAN/"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: 3lisx

@@ -46,6 +46,9 @@ const en = {
   cache: "Keep answers of backends",
   cacheHint:
     "Only answers that the backend marks with max-age and not as private. A personal page marked like that would reach other visitors.",
+  logQuery: "Log queries",
+  logQueryHint:
+    "What follows the ? of an address. Shows attacks and what visitors searched for. Values of known secrets such as token are hidden, others are not.",
   headers: "Headers",
   headersHint: "Sent with every response. An empty value removes the header of the backend.",
   headerHints: {
@@ -212,6 +215,9 @@ const de: typeof en = {
   cache: "Antworten von Backends aufbewahren",
   cacheHint:
     "Nur Antworten, die das Backend mit max-age und nicht als private kennzeichnet. Eine persönliche Seite mit diesen Angaben erreichte andere Besucher.",
+  logQuery: "Abfrageteil der Adressen protokollieren",
+  logQueryHint:
+    "Zeigt Angriffe und wonach Besucher gesucht haben. Werte bekannter Geheimnisse wie token werden verborgen, andere nicht.",
   headers: "Header",
   headersHint: "Gehen mit jeder Antwort mit. Ein leerer Wert entfernt den Header des Backends.",
   headerHints: {

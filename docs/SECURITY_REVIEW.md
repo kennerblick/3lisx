@@ -80,6 +80,10 @@ Ordered by what an attacker on the internet reaches without any account.
 
 - **Backends decide what is cached.** A personal page sent with `max-age` and without
   `private` reaches other visitors of a site with `cache = true`.
+- **Secrets in queries** are hidden in the log by the name of their parameter. Others are
+  logged, unless a site has `log_query = false`.
+- **Log lines get lost** when more than 16 MiB wait for an output. An attack can cause that to
+  hide other lines; `elisx_log_lines_lost_total` shows it.
 - **BREACH** for sites with `compress_backend = true`.
 - **The management database** holds the secrets of authenticator apps in readable form;
   its backups need the same care as keys.
