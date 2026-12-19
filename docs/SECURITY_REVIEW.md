@@ -13,14 +13,14 @@ been checked by outsiders yet.
 
   | Stage | Crates | Lines |
   | --- | --- | --- |
-  | 1. Server, reachable from the internet | `proxy`, `tls`, `config`, `certs`, `control`, `cli` | 6,700 |
-  | 2. Management, meant for `127.0.0.1` | `admin`, `scan`, and the GUI in `web/` | 2,400, and TypeScript |
+  | 1. Server, reachable from the internet | `proxy`, `tls`, `config`, `certs`, `control`, `cli` | 10,400 |
+  | 2. Management, meant for `127.0.0.1` | `admin`, `scan`, and the GUI in `web/` | 3,100, and TypeScript |
   | 3. Migration assistant, runs as root when an administrator starts it | `migrate` | 800 |
-  | Not needed for a first review | `import`, `survey` | 12,700 |
+  | Not needed for a first review | `import`, `survey` | 13,900 |
 
   The last two rows belong only to the separate program `3lisx-migrate`. The server contains
   none of their code, and what they write has to pass the same check as every configuration.
-- 262 crates in `Cargo.lock`, 171 of them in the server with its management, a few npm packages for the GUI; the
+- 263 crates in `Cargo.lock`, 172 of them in the server with its management, two npm packages in the GUI (React); the
   [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) lists them.
 - **Most of the code, tests and documents were written by an AI system** (Claude), with a
   person deciding the architecture and accepting each change. Reviewers should not assume
@@ -53,7 +53,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `forward.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
 | Scripts through FastCGI | Running other files, forged parameters, hostile answers | `proxy/src/scripts.rs`, `proxy/src/backend/fastcgi/` | `fastcgi.rs`, `packaging/test/php.sh` |
 | Paths and static files | Leaving the web root through encodings, links, hidden files | `proxy/src/routing.rs`, `files/` (opened with `cap-std`) | `files.rs`, fuzz `route_path` |
-| Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL |
+| Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL, fuzz `certificate` |
 | Login for sites | A request passes without a yes, or with a forged name ([ADR-0036](DECISIONS.md#adr-0036-login)) | `proxy/src/login.rs`, `handler.rs`, `routing.rs`, `config/src/validate/login.rs` | `login.rs` in `proxy/tests`, fuzz `route_path`, `packaging/test/login.sh` against Authelia |
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
 | Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
@@ -62,7 +62,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
 | Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` | `crates/migrate` | `migrate.sh` |
-| Importers | Parse foreign configuration files given by an operator, not part of the server | `crates/import` | `crates/migrate/tests/import`, five fuzz targets |
+| Importers | Parse foreign configuration files given by an operator, not part of the server | `crates/import` | `crates/migrate/tests/import`, `crates/import/tests`, six fuzz targets |
 | Packaging | Rights in systemd, the container and the Debian package | `packaging/` | `service.sh`, `container.sh`, `deb.sh`, `upgrade.sh` |
 
 ## What already exists
@@ -73,7 +73,7 @@ Ordered by what an attacker on the internet reaches without any account.
 - [Decisions](DECISIONS.md) with the options that were not taken.
 - In CI for every change: Clippy with `unwrap`, `expect` and `panic` forbidden, `unsafe`
   forbidden by a lint, all tests, CodeQL for Rust, TypeScript and the workflows,
-  `cargo-deny` and `npm audit`, an image scan with Grype, nine fuzz targets for a short time.
+  `cargo-deny` and `npm audit`, an image scan with Grype, eleven fuzz targets for a short time.
 - A four-hour run under load with changes of configuration and certificate
   ([TESTING.md](TESTING.md#long-running-test)).
 

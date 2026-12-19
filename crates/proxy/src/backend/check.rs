@@ -1,6 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
-use hyper::http::uri::PathAndQuery;
+use http_body_util::{BodyExt, Empty, Limited};
+use hyper::{
+    Request,
+    header::{CONNECTION, HeaderValue},
+    http::uri::PathAndQuery,
+};
 use tokio::time::{sleep, timeout};
 
 use super::{
@@ -9,6 +14,9 @@ use super::{
     servers::{Address, Server},
 };
 use crate::log::with_causes;
+
+/// Of the body of an answer, whose content does not matter.
+const MOST_READ: usize = 64 * 1024;
 
 /// Asks a server regularly whether it is able to work.
 #[derive(Clone)]
@@ -41,11 +49,19 @@ impl Check {
             return Err("check: only possible over HTTP".into());
         };
         let uri = address(uri, Some(&self.path)).map_err(|e| e.to_string())?;
-        let response = timeout(self.timeout, client.get(uri))
+        let mut request = Request::new(Empty::new());
+        *request.uri_mut() = uri;
+        // Shows that the server still accepts connections, and none is closed by it just now.
+        let close = HeaderValue::from_static("close");
+        request.headers_mut().insert(CONNECTION, close);
+        let response = timeout(self.timeout, client.request(request))
             .await
             .map_err(|_| "check: no answer in time".to_owned())?
             .map_err(|e| format!("check: {}", with_causes(&e)))?;
         let status = response.status().as_u16();
+        // Closing without reading would look like a failure to the server.
+        let body = Limited::new(response.into_body(), MOST_READ).collect();
+        let _ = timeout(self.timeout, body).await;
         if status == self.status {
             Ok(())
         } else {

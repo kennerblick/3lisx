@@ -9,7 +9,7 @@ mod redact;
 pub mod tests;
 mod writer;
 
-use std::{error::Error, net::IpAddr, sync::Arc};
+use std::{error::Error, net::IpAddr, sync::Arc, time::Duration};
 
 use hyper::{
     Request,
@@ -106,6 +106,9 @@ pub struct Record {
     /// How fast the client has to be.
     #[serde(skip)]
     pub min_rate: MinRate,
+    /// How long the backend may be silent within the answer, if longer than usual.
+    #[serde(skip)]
+    pub idle: Duration,
     /// What the request takes up until it ends.
     #[serde(skip)]
     pub admission: Option<Admission>,
@@ -149,6 +152,7 @@ impl Record {
             user_agent: header(USER_AGENT),
             log_query: true,
             min_rate: MinRate::default(),
+            idle: Duration::ZERO,
             admission: None,
             slot: None,
             started: Instant::now(),

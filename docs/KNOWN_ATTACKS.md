@@ -63,6 +63,9 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Getting another address blocked through text in the log | | Lines for limits and handshakes contain nothing from the client | `log/tests.rs`, `logs.rs` |
 | Filling the disk with long addresses and headers | | Texts are cut off in the log | `log/tests.rs` |
 | Stopping the server through a log that nobody reads | | **Was possible**, now lines are lost and counted | `log/writer.rs` |
+| Another port in `Host`, which backends use in links, for example in mails for a new password | | **Was possible**, now only the port of the listener or the usual one | `forwarding.rs` |
+| Keeping connections open by announcing a body after a request that is refused or redirected | | Connection ends with the answer | `limits.rs` |
+| A server whose answer to a check never ends | | At most 64 KiB and 5 seconds | `backends.rs` |
 | Forged `X-Real-IP` | | Replaced by the address of the connection | `headers.rs`, `forwarding.rs` |
 | Using an account with limited rights to publish private keys, reach internal systems or open the management, through a directory, a link, `..`, a listener, an upstream or an earlier version | | **Was possible for operators**, now status 403 for everybody but administrators | `cli/tests/run/roles.rs` |
 | Finding out which files exist by checking configurations | | **Was possible for every account**, now only for administrators | `cli/tests/run/roles.rs` |

@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Backend, Proxy, get, plain_config, read_all, status};
 use elisx_proxy::Limits;
@@ -255,4 +255,28 @@ async fn large_bodies_are_refused() {
     let response = upload(&proxy, &content_length(100 * MIB + 1), "").await;
     assert_eq!(status(&response), "413");
     assert_eq!(backend.requests(), before);
+}
+
+/// The answer is complete, so nobody has to wait for a body that will not be used.
+#[tokio::test]
+async fn connection_ends_if_the_body_of_an_answered_request_is_missing() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+    for (start, expected) in [
+        ("POST / HTTP/1.1\r\nHost: other.com", "421"),
+        ("POST /../ HTTP/1.1\r\nHost: example.com", "400"),
+        ("POST /old HTTP/1.1\r\nHost: example.com", "307"),
+        ("TRACE / HTTP/1.1\r\nHost: example.com", "501"),
+    ] {
+        for length in ["Content-Length: 1000000", "Transfer-Encoding: chunked"] {
+            for expect in ["", "\r\nExpect: 100-continue"] {
+                let request = format!("{start}\r\n{length}{expect}\r\n\r\n");
+                let asked = Instant::now();
+                let response = proxy.exchange(&request).await;
+                assert_eq!(status(&response), expected, "{request}");
+                assert!(asked.elapsed() < Duration::from_secs(2), "{request}");
+            }
+        }
+    }
+    assert_eq!(backend.requests(), 0);
 }

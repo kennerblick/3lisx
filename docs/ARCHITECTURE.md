@@ -110,6 +110,9 @@ Rules for requests:
   server name.
 - The requested host must be a plain name or IP address with an optional port.
   Anything else, or two different hosts, is refused with status 400.
+- A port in the host must be the one of the listener or the usual one, 443 for HTTPS and 80 for
+  HTTP, otherwise the request gets status 421. Backends get the usual one without its number
+  ([ADR-0051](DECISIONS.md#adr-0051-port-in-the-host)).
 - The longest path prefix wins, and only whole segments match: `/app` matches
   `/app/x` but not `/apple`. The order in the file does not matter.
 - Routes are compared with the decoded path without repeated slashes, the backend
@@ -298,7 +301,7 @@ before an open route leads to a target that always needed one.
 
 ### Headers for backends
 
-The backend receives the original `Host`. `X-Forwarded-For`, `-Host` and `-Proto` are
+The backend receives the original `Host`, without the number of the usual port. `X-Forwarded-For`, `-Host` and `-Proto` are
 set by 3lisx, and so is `X-Real-IP` with the same address as `X-Forwarded-For`. Values sent by
 the client are dropped, as are `Forwarded` and headers in which some backends look for another path, such as
 `X-Original-URL` and `X-Rewrite-URL`. If 3lisx runs behind another proxy, backends
@@ -386,7 +389,8 @@ interval_seconds = 10  # default
 
 A check is a `GET` request to every server with the address of the server as `Host`.
 A server that does not answer with this status within 5 seconds is skipped until a check
-succeeds. Changes are logged as `backend failed` and `backend works again`, with
+succeeds. Every check uses a connection of its own and reads at most 64 KiB of the answer.
+Changes are logged as `backend failed` and `backend works again`, with
 the server and the reason. A reload starts with all servers in use.
 
 ### WebSocket
@@ -580,7 +584,7 @@ Requests that are not HTTP at all end the connection without a line.
 | Silence of a backend before its response | 60 seconds, including attempts with other servers |
 | Answer to a backend check | 5 seconds |
 | Answer of a login server | 5 seconds, configurable; then status 503 |
-| Connection without any progress | 75 seconds |
+| Connection without any progress | 75 seconds; within the answer of a backend up to a day, configurable for each route |
 | WebSocket connection without any message | 10 minutes |
 | Running requests after a stop signal | 30 seconds |
 
@@ -666,6 +670,21 @@ path = "/upload-from-sensors"
 upstream = "app"
 min_client_rate = 0
 ```
+
+**Silent backends.** A connection ends after 75 seconds without any progress, also if the client sends
+pings, because otherwise it could keep a connection open for ever. This also ends server-sent events with longer
+pauses. Let the backend send a comment (`:`) every 30 seconds, or allow the pause for the route
+([ADR-0052](DECISIONS.md#adr-0052-pauses-within-an-answer)):
+
+```toml
+[[site.route]]
+path = "/events"
+upstream = "app"
+idle_seconds = 3600   # from 75 to 86400
+```
+
+This holds from the beginning of the answer to its end. Before its beginning, a backend still has 60
+seconds. WebSocket connections have a limit of their own.
 
 **Metrics.** `elisx_limited_total` counts how often a limit had an effect. Its label `limit`:
 
@@ -795,8 +814,7 @@ the implementation, and every answer in the tests of the management process with
 address = "127.0.0.1:9443"
 ```
 
-Status, configuration, versions, parts, the audit log and access with sessions and tokens
-exist, the rest of this section is planned.
+Everything in this section exists, except for what is marked as planned.
 
 - The address only speaks HTTPS, with the algorithms of the `modern` profile. A change of
   the address needs a restart of the management process.
@@ -860,14 +878,15 @@ exist, the rest of this section is planned.
 | `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | administrator |
 | `POST /config/edit` | Show the configuration after a change of several parts, activate nothing | read-only |
 | `GET /listeners`, `GET /upstreams`, `GET /logins`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
-| `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | administrator |
-| `GET /stats` | Figures by site, upstream and period | read-only |
+| `POST /certificates`, `POST /certificates/{name}/renew` | Planned: import, renew | administrator |
+| `GET /stats` | Planned: figures by site, upstream and period | read-only |
 | `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site | operator |
-| `/users`, `/tokens`, `/audit` | Accounts and audit log | administrator |
+| `GET /audit` | Audit log | administrator |
+| `/users`, `/tokens` | Planned: accounts, until then on the command line | administrator |
 
 - Errors follow RFC 9457 (Problem Details) and include the list of problems with
   their position in the configuration.
-- Private keys can be uploaded but never read back.
+- Private keys can never be read. Uploading them is planned.
 - Browsers use a session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`). Requests that
   change something also need an `Origin` that fits `Host`. Automation uses tokens, which are stored only as hashes and
   carry a role and an expiry date.

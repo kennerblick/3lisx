@@ -203,3 +203,38 @@ async fn server_with_a_failed_check_is_skipped_until_it_passes() {
     check_status.store(503, Ordering::SeqCst);
     eventually("exclusion", async || !is_used().await).await;
 }
+
+/// A server whose answers nobody reads to the end sees a failure for each check, and one that
+/// never ends must not keep 3lisx busy.
+#[tokio::test]
+async fn answers_to_checks_are_read_to_a_limit() {
+    for (parts, is_read) in [(4, true), (300, false)] {
+        let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = balanced_config(&[socket.local_addr().unwrap()])
+            .replace("[[site]]", "[upstream.check]\npath = \"/health\"\n[[site]]");
+        let _proxy = Proxy::start(&config, Limits::default());
+        let (mut stream, _) = socket.accept().await.unwrap();
+        let mut request = [0; 1024];
+        let length = stream.read(&mut request).await.unwrap();
+        let request = String::from_utf8_lossy(&request[..length]).into_owned();
+        assert!(request.contains("connection: close\r\n"), "{request}");
+
+        let length = parts * 1000;
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let mut sent = Ok(());
+        for _ in 0..parts {
+            // So that the parts do not arrive together with the head.
+            sleep(Duration::from_millis(1)).await;
+            sent = stream.write_all(&[b'x'; 1000]).await;
+            if sent.is_err() {
+                break;
+            }
+        }
+        let end = match sent {
+            Ok(()) => stream.read(&mut [0; 1]).await,
+            Err(e) => Err(e),
+        };
+        assert_eq!(end.is_ok(), is_read, "{parts} parts: {end:?}");
+    }
+}

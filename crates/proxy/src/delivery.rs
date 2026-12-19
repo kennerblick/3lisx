@@ -110,6 +110,18 @@ impl<B: Body> Deliveries<B> {
         }
     }
 
+    /// How long the route of an open answer allows its backend to be silent.
+    pub fn patient_until(&self) -> Option<Instant> {
+        let open = lock(&self.0);
+        let until = open.iter().filter_map(|shared| {
+            let shared = shared.upgrade()?;
+            let delivery = lock(&shared);
+            let delivery = delivery.as_ref()?;
+            Some(delivery.activity.last() + delivery.record.idle)
+        });
+        until.max()
+    }
+
     /// Returns when the next one expires.
     fn end_expired(&self) -> Option<Instant> {
         let open: Vec<Arc<Shared<B>>> = lock(&self.0).iter().filter_map(Weak::upgrade).collect();

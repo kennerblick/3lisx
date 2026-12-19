@@ -31,6 +31,8 @@ const GOODBYE: Duration = Duration::from_secs(5);
 
 pub struct Connection {
     pub client: SocketAddr,
+    /// Of the listener.
+    pub port: u16,
     pub current: Current,
     pub limits: Arc<Limits>,
     pub gate: Arc<Gate>,
@@ -135,6 +137,7 @@ impl Connection {
             current: self.current.clone(),
             gate: self.gate.clone(),
             client: self.client.ip(),
+            port: self.port,
             server_name: session.server_name,
             tls: session.tls,
             activity: Activity::new(None),
@@ -154,7 +157,7 @@ impl Connection {
         let mut connection = pin!(connection);
         let closing = tokio::select! {
             _ = connection.as_mut() => return,
-            () = origin.activity.stalled(self.limits.idle) => false,
+            () = origin.idle(self.limits.idle) => false,
             () = origin.deliveries.end_slow_ones(self.limits.client_patience / 2) => false,
             () = self.current.closed() => true,
         };

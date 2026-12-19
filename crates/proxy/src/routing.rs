@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use elisx_config::{Scope, find_route};
 use hyper::{
@@ -54,6 +54,8 @@ pub struct Route {
     /// In addition to the one of the site.
     pub throttle: Option<Throttle>,
     pub min_rate: MinRate,
+    /// How long the backend may be silent within an answer, if longer than usual.
+    pub idle: Duration,
     /// Without it, the route is open to everybody.
     pub login: Option<Arc<Login>>,
     pub action: Action,
@@ -103,6 +105,18 @@ pub fn requested_authority<B>(request: &Request<B>) -> Option<Authority> {
     }
     let authority = target.cloned().or(header)?;
     is_plain(&authority).then_some(authority)
+}
+
+/// Backends use the port in links, so a client may only name the one that it has really reached
+/// (ADR-0051). The usual one is left out.
+pub fn with_real_port(authority: Authority, scheme: &str, listener: u16) -> Option<Authority> {
+    let usual = if scheme == "https" { 443 } else { 80 };
+    match authority.port_u16() {
+        None => Some(authority),
+        Some(port) if port == usual => authority.host().parse().ok(),
+        Some(port) if port == listener => format!("{}:{port}", authority.host()).parse().ok(),
+        Some(_) => None,
+    }
 }
 
 /// Only a name or IP address with an optional port. Everything else would reach
@@ -234,6 +248,7 @@ route = [
                 scope: Scope::of(route),
                 throttle: None,
                 min_rate: MinRate::default(),
+                idle: Duration::ZERO,
                 login: None,
                 action,
             }

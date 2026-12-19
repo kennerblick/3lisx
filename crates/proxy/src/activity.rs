@@ -41,11 +41,14 @@ impl Activity {
         }
     }
 
+    pub fn last(&self) -> Instant {
+        self.started + Duration::from_millis(self.last_millis.load(Ordering::Relaxed))
+    }
+
     /// Completes once there has been no progress for `limit`.
     pub async fn stalled(&self, limit: Duration) {
         loop {
-            let last = Duration::from_millis(self.last_millis.load(Ordering::Relaxed));
-            let deadline = self.started + last + limit;
+            let deadline = self.last() + limit;
             if Instant::now() >= deadline {
                 return;
             }

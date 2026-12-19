@@ -32,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([Single paths and endings](docs/ARCHITECTURE.md#single-paths-and-endings),
   [ADR-0038](docs/DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes)).
 
+- Server-sent events may pause for longer than 75 seconds: `idle_seconds` in a route
+  ([ADR-0052](docs/DECISIONS.md#adr-0052-pauses-within-an-answer)).
 - Limits for single routes (`limit` in a route), for example for a page that checks passwords.
 - `elisx_limited_total` shows how often each limit had an effect.
 - The GUI and the API list the own [sessions](docs/API.md#log-in-with-a-password) and end them one by one.
@@ -102,6 +104,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One client could occupy all connections of the management.
 - The security check could be led to internal services with a DNS entry.
 - Answers of the management no longer contain paths and errors of the system.
+- Requests that name another port in `Host` than the one of the listener or the usual one get status
+  421. Backends could have used it in links
+  ([ADR-0051](docs/DECISIONS.md#adr-0051-port-in-the-host)).
+- Health checks read the answer up to 64 KiB, so that servers no longer see failures, and security checks
+  ask at most 10 listeners at a time.
 - **Only the server and the management read `/etc/3lisx`**, no longer every local user. An update of the
   package changes the rights, unless you have set your own
   ([ADR-0050](docs/DECISIONS.md#adr-0050-rights-and-limits-of-the-services)).
@@ -157,6 +164,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Use `sudo` for `3lisx status` and to read the configuration, also in scripts and for monitoring.
 - `sudo -u elisx-admin` for the commands for users and tokens.
 - The check refuses routes with an `upstream` and a semicolon in their path.
+- **Containers with another port outside than inside**, such as `--publish 10443:443`, get status 421. Use
+  the same number on both sides, or publish the usual port.
 
 ## 0.1.0 - 2026-12-17
 
