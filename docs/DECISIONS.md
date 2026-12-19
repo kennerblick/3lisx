@@ -2,8 +2,8 @@
 
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
-0035 on 2026-12-16, 0036 on 2026-12-18, 0037 on
-2026-12-19.
+0035 on 2026-12-16, 0036 on 2026-12-18, 0037 to
+0039 on 2026-12-19.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -46,8 +46,8 @@ not rewritten; a new one replaces them.
 | [0035](#adr-0035-moving-to-3lisx) | Survey from outside, assistant with switch-over only after confirmation, undo, installer from the release | Accepted |
 | [0036](#adr-0036-login) | Ask a login server for every request, refuse ambiguous paths | Accepted |
 | [0037](#adr-0037-logs) | JSON or the formats of NGINX, queries without known secrets, no waiting for the disk | Accepted |
-| [0038](#adr-0038-exact-paths-and-endings-in-routes) | `exact` and `ending`, the longest path wins, PHP is never delivered as text | Proposed |
-| [0039](#adr-0039-fastcgi) | Own code for FastCGI, only existing scripts, no `PATH_INFO` | Proposed |
+| [0038](#adr-0038-exact-paths-and-endings-in-routes) | `exact` and `ending`, the longest path wins, PHP is never delivered as text | Accepted |
+| [0039](#adr-0039-fastcgi) | Own code for FastCGI, only existing scripts, no `PATH_INFO` | Accepted |
 
 ## ADR-0001: Rust
 
