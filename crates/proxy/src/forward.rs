@@ -8,22 +8,25 @@ use hyper::{
 };
 
 use crate::{
+    activity::ActiveBody,
     answer::{Body, Refusal, header_value},
-    backend::Upstream,
+    backend::{Upstream, remove_ambiguous, request_head},
     cache::{Cache, Lookup, Recorded},
-    compression::{self, Coding},
+    compression::{self, AnswerBody, Coding},
     handler::Visit,
     headers::prepare_for_backend,
     log::Record,
+    scripts::Script,
     websocket::{self, Tunnel},
 };
 
 /// Answers a request from the cache or with the answer of a backend. `identity` says who is
-/// logged in, and such an answer is only for this client.
+/// logged in, and such an answer is only for this client. With a `script`, the backend runs it.
 pub async fn forward(
     visit: &Visit<'_>,
     upstream: &Upstream,
-    mut request: Request<Incoming>,
+    script: Option<Script>,
+    request: Request<Incoming>,
     identity: Option<&HeaderMap>,
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
@@ -43,19 +46,10 @@ pub async fn forward(
     }
 
     let codings = wanted_codings(visit, &request);
-    let client = prepare(visit, &mut request)?;
-    // Not before: a client can name headers in `Connection` that are removed then.
-    for (name, value) in identity.into_iter().flatten() {
-        request.headers_mut().append(name, value.clone());
-    }
-    // Not every client announces the size.
-    let max_body = usize::try_from(visit.site.max_body).unwrap_or(usize::MAX);
-    let request = request.map(|body| Limited::new(body, max_body));
-    let mut response = upstream.forward(request, visit.activity).await?;
-    if let Some(client) = client {
-        open_tunnel(visit, client, &mut response);
-    }
-
+    let response = match script {
+        Some(script) => run_script(visit, upstream, &script, request, identity).await?,
+        None => ask_server(visit, upstream, request, identity).await?,
+    };
     let response = compression::backend_answer(response, &codings);
     let response = match cached {
         Some((cache, lookup)) => {
@@ -65,6 +59,60 @@ pub async fn forward(
         None => response.map(Recorded::new),
     };
     Ok(response.map(|body| Either::Right(Either::Left(body))))
+}
+
+async fn ask_server(
+    visit: &Visit<'_>,
+    upstream: &Upstream,
+    mut request: Request<Incoming>,
+    identity: Option<&HeaderMap>,
+) -> Result<Response<AnswerBody>, Refusal> {
+    let client = prepare(visit, &mut request)?;
+    if client.is_some() {
+        websocket::announce(request.headers_mut());
+    }
+    add_identity(&mut request, identity);
+    let request = request.map(|body| limited(visit, body));
+    let mut response = upstream.forward(request, visit.activity).await?;
+    if let Some(client) = client {
+        open_tunnel(visit, client, &mut response);
+    }
+    Ok(response.map(Either::Left))
+}
+
+async fn run_script(
+    visit: &Visit<'_>,
+    upstream: &Upstream,
+    script: &Script,
+    mut request: Request<Incoming>,
+    identity: Option<&HeaderMap>,
+) -> Result<Response<AnswerBody>, Refusal> {
+    prepare(visit, &mut request)?;
+    remove_ambiguous(request.headers_mut());
+    add_identity(&mut request, identity);
+    let length = request.body().size_hint().exact().ok_or_else(|| {
+        let reason = "scripts need to know the length of the body in advance";
+        Refusal::new(StatusCode::LENGTH_REQUIRED, reason)
+    })?;
+    let head = request_head(visit, &request, script, length);
+    let has_body = request.method() != Method::HEAD;
+    let body = ActiveBody::new(limited(visit, request.into_body()), visit.activity.clone());
+    let response = upstream.run(head, body, has_body, visit.activity).await?;
+    Ok(response.map(Either::Right))
+}
+
+/// Not before the headers of the client are prepared: it can name headers in `Connection`
+/// that are removed then.
+fn add_identity(request: &mut Request<Incoming>, identity: Option<&HeaderMap>) {
+    for (name, value) in identity.into_iter().flatten() {
+        request.headers_mut().append(name, value.clone());
+    }
+}
+
+/// Not every client announces the size.
+fn limited(visit: &Visit<'_>, body: Incoming) -> Limited<Incoming> {
+    let max_body = usize::try_from(visit.site.max_body).unwrap_or(usize::MAX);
+    Limited::new(body, max_body)
 }
 
 /// `None` if the site has no cache or the request must not use it.
@@ -95,9 +143,6 @@ fn prepare(
         visit.origin.client,
         visit.scheme,
     );
-    if client.is_some() {
-        websocket::announce(request.headers_mut());
-    }
     Ok(client)
 }
 

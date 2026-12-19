@@ -2,7 +2,7 @@ import type { Login, Upstream } from "../api.ts";
 import { Choice } from "../Choice.tsx";
 import { Field } from "../Field.tsx";
 import { texts } from "../texts.ts";
-import { type DraftRoute, type Kind, PUBLIC, type Target } from "./draft.ts";
+import { type DraftRoute, type Kind, PUBLIC, speaksFastcgi, type Target } from "./draft.ts";
 
 interface Properties {
   route: DraftRoute;
@@ -93,6 +93,23 @@ export function RouteFields(properties: Properties) {
           problems={valueProblems}
           value={value}
           onValue={setValue}
+        />
+      )}
+      {target === "root" && (
+        <Field
+          label={texts.index}
+          placeholder="index.html"
+          required={false}
+          value={route.index}
+          onValue={(index) => onChange({ ...route, index })}
+        />
+      )}
+      {speaksFastcgi(route, upstreams) && (
+        <Field
+          label={texts.scriptRoot}
+          placeholder="/var/www/html"
+          value={route.scriptRoot}
+          onValue={(scriptRoot) => onChange({ ...route, scriptRoot })}
         />
       )}
       {onRemove && (

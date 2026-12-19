@@ -22,7 +22,7 @@ pub use log::{Log, LogFormat};
 pub use model::*;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;
-pub use routing::{Scope, find_route, has_ending, is_php};
+pub use routing::{Scope, find_route, is_program};
 pub use validate::{check_host, check_login_page, check_path, check_server, validate};
 pub use write::{new_file, rename_file, replace_file, write_file};
 

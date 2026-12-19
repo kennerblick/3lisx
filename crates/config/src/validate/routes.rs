@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use http::Uri;
 
 use super::{Names, check_absolute};
-use crate::{Route, Scope, find_route, is_php, problem::Report};
+use crate::{Route, Scope, find_route, is_program, problem::Report};
 
 pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Names) {
     if routes.is_empty() {
@@ -49,7 +49,8 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
                 report.warn(format!("{at}.root"), "publishes the whole file system");
             }
             let last = route.path.rsplit('/').next().unwrap_or_default();
-            if is_php(last) || route.ending.as_deref().is_some_and(is_php) {
+            if is_program(last, &[]) || route.ending.as_deref().is_some_and(|e| is_program(e, &[]))
+            {
                 let message = "always gives status 404, 3lisx never delivers PHP files as text";
                 report.warn(format!("{at}.root"), message);
             }

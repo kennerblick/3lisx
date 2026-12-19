@@ -144,10 +144,17 @@ impl Config {
 #[serde(deny_unknown_fields)]
 pub struct Upstream {
     pub name: String,
-    /// `http://host:port` or `https://host:port`.
+    /// `http://host:port`, `https://host:port`, `fastcgi://host:port` or
+    /// `fastcgi:///path/of/socket`.
     pub servers: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+}
+
+impl Upstream {
+    pub fn speaks_fastcgi(&self) -> bool {
+        self.servers.iter().any(|s| s.starts_with("fastcgi://"))
+    }
 }
 
 /// Servers that fail this check get no requests while others work.
@@ -235,6 +242,12 @@ pub struct Site {
 }
 
 impl Site {
+    /// Files with these endings are meant for a backend, so nobody may see their content.
+    pub fn program_endings(&self) -> Vec<String> {
+        let routes = self.routes.iter().filter(|route| route.root.is_none());
+        routes.filter_map(|route| route.ending.clone()).collect()
+    }
+
     const DEFAULT_MAX_BODY_MIB: u32 = 100;
 
     fn logs_query() -> bool {
@@ -285,6 +298,13 @@ pub struct Route {
     /// Directory with static files. The whole requested path is appended to it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    /// Files in `root` that stand for a directory, the preferred first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<Vec<String>>,
+    /// Directory of the scripts that a FastCGI `upstream` runs. The whole requested path is
+    /// appended to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_root: Option<String>,
     /// Absolute `http(s)://` URL. `{host}` and `{uri}` stand for the requested
     /// host and the requested path with query.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -292,6 +312,11 @@ pub struct Route {
 }
 
 impl Route {
+    pub fn index_files(&self) -> Vec<String> {
+        let default = || vec!["index.html".into()];
+        self.index.clone().unwrap_or_else(default)
+    }
+
     /// For people, such as `/app`, `/app/*.php` or `/app/a.php (exact)`.
     pub fn title(&self) -> String {
         match &self.ending {

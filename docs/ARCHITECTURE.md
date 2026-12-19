@@ -99,7 +99,7 @@ erDiagram
 | Login | A server that decides whether a request [may pass](#login) |
 | Site | Host names on one or more listeners. An optional unique `name` lets the [API](#api) address it, an optional `limit` slows down [greedy clients](#limits), `max_body_mib` is the size of the largest upload, `compress_backend` [compresses answers of backends](#compressed-answers-of-backends), `cache` [keeps them](#cache), `headers` change its [responses](#headers-for-browsers), `log_query = false` keeps queries out of the [logs](#logs) |
 | Log | Where requests are [logged](#logs), and in which format |
-| Route | Path prefix, optionally for [a single path or an ending](#single-paths-and-endings), with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
+| Route | Path prefix, optionally for [a single path or an ending](#single-paths-and-endings), also for [scripts](#php), with exactly one action: `upstream`, `root` or `redirect`. An optional `login` [protects](#login) it |
 
 Rules for requests:
 
@@ -155,6 +155,46 @@ redirect = "https://example.com/new/"
   should, add a route with this path and the ending.
 
 The reasons are in [ADR-0038](DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes).
+
+### PHP
+
+```toml
+[[upstream]]
+name = "php"
+servers = ["fastcgi:///run/php/php8.4-fpm.sock"]   # or "fastcgi://127.0.0.1:9000"
+
+[[site.route]]
+path = "/"
+root = "/var/www/html"
+index = ["index.html", "index.php"]                # default: ["index.html"]
+
+[[site.route]]
+path = "/"
+ending = ".php"
+upstream = "php"
+script_root = "/var/www/html"
+```
+
+- 3lisx and PHP must see the scripts under the same path, also in containers.
+- The service needs the right to use the socket. In the pool of php-fpm, set
+  `listen.acl_users = www-data,elisx`. Keep `listen.owner` and `listen.group`, which are
+  ignored then, for the case that you remove it. Do not add the user `elisx` to the group
+  `www-data`, that would give it more than the socket.
+- With `fastcgi://host:port`, everybody who reaches the port can run code in PHP, and nothing is
+  encrypted. Only use it for addresses of this machine or a network of containers.
+- Only a regular file below `script_root` runs, and only if the path ends with it. For
+  `/a.php/b` (`PATH_INFO`) and `/picture.jpg/x.php`, the answer is 404 without asking PHP. Links
+  work as for [static files](#static-files).
+- `index` lists the files that stand for a directory. A program in this list needs a route that
+  runs it, with the same login. If a directory has no such route, the answer is 404.
+- Uploads need a `Content-Length`, otherwise the answer is 411. Browsers always send it.
+- Error messages of PHP appear in the log as `script message`, at most 1 KiB for each request.
+- Broken answers give status 502, also if PHP stops a script. Each request uses a connection of
+  its own. The limits for time are those of other [backends](#limits).
+- Not possible are `PATH_INFO`, own parameters (`fastcgi_param`), checks of the servers, and a
+  script that answers for all missing files, as WordPress needs it for readable addresses.
+
+The reasons are in [ADR-0039](DECISIONS.md#adr-0039-fastcgi).
 
 ### Compressed answers of backends
 
@@ -292,8 +332,8 @@ root = "/var/www/example.com"
 
 - The whole requested path is appended to `root`, as in NGINX and Caddy. Here,
   `/static/a.css` is the file `/var/www/example.com/static/a.css`.
-- A path that ends with `/` returns the `index.html` of the directory. There is no
-  listing. A directory without the slash is redirected.
+- A path that ends with `/` returns the `index.html` of the directory, or what `index` names.
+  There is no listing. A directory without the slash is redirected.
 - Only `GET` and `HEAD` are allowed, also for a single part of a file. Browsers can ask
   whether their copy is still current (`ETag`, `Last-Modified`).
 - Names that begin with a dot are not served, for example `.git` or `.env`. The only

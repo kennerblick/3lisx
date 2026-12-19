@@ -43,6 +43,8 @@ jobs:
           echo "$SHA256  authelia.tar.gz" | sha256sum --check
           tar --extract --gzip --file authelia.tar.gz authelia
       - run: packaging/test/login.sh target/release/3lisx authelia
+      - run: sudo apt-get install --yes --no-install-recommends php8.5-fpm
+      - run: packaging/test/php.sh target/release/3lisx /usr/sbin/php-fpm8.5
 
   upgrade:
     name: Upgrade and restore

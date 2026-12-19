@@ -86,6 +86,12 @@ fn ends_with(segment: &[u8], ending: &str) -> bool {
     start.is_some_and(|start| segment[start..].eq_ignore_ascii_case(ending.as_bytes()))
 }
 
+/// Whether a file may contain the source code of a program: PHP, or one of the endings that
+/// `Site::program_endings` returns.
+pub fn is_program(name: &str, endings: &[String]) -> bool {
+    is_php(name) || endings.iter().any(|ending| has_ending(name, ending))
+}
+
 /// Whether a file could show the source code of a PHP program, such as `a.php` or a copy like
 /// `a.php.bak` and `a.PHP~`.
 pub fn is_php(name: &str) -> bool {
@@ -98,7 +104,7 @@ pub fn is_php(name: &str) -> bool {
 }
 
 /// Whether a file has this ending or is a copy of one that has it.
-pub fn has_ending(name: &str, ending: &str) -> bool {
+fn has_ending(name: &str, ending: &str) -> bool {
     let wanted = ending.trim_start_matches('.');
     parts_after_dots(name).any(|part| part.eq_ignore_ascii_case(wanted))
 }

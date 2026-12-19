@@ -16,6 +16,7 @@ use crate::{
     login::Login,
     metrics::{CertificateInUse, Configured, Metrics},
     routing::{Action, Route, Routes, Site},
+    scripts::Scripts,
     throttle::Throttle,
 };
 
@@ -138,7 +139,7 @@ fn site(
     cache: &Arc<Cache>,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
-    let programs = endings_of_programs(site);
+    let programs: Arc<[String]> = site.program_endings().into();
     let routes = site.routes.iter().map(|route| {
         let action = action(route, upstreams, &programs)
             .map_err(|e| in_site(format!("route {:?}: {e}", route.title())))?;
@@ -172,25 +173,27 @@ fn new_login(
         .map_err(|e| format!("login {:?}: {e}", login.name))
 }
 
-/// Files with these endings are meant for a backend, so nobody may see their content.
-fn endings_of_programs(site: &elisx_config::Site) -> Arc<[String]> {
-    let routes = site.routes.iter().filter(|route| route.root.is_none());
-    routes.filter_map(|route| route.ending.clone()).collect()
-}
-
 fn action(
     route: &elisx_config::Route,
     upstreams: &Upstreams,
     programs: &Arc<[String]>,
 ) -> Result<Action, String> {
     if let Some(root) = &route.root {
-        return Ok(Action::Serve(Files::new(root, programs.clone())));
+        return Ok(Action::Serve(Files::new(
+            root,
+            &route.index_files(),
+            programs.clone(),
+        )));
     }
     if let Some(target) = &route.redirect {
         return Ok(Action::Redirect(target.clone()));
     }
     let name = route.upstream.as_deref().unwrap_or_default();
-    Ok(Action::Forward(find_upstream(name, upstreams)?))
+    let upstream = find_upstream(name, upstreams)?;
+    Ok(match &route.script_root {
+        Some(root) => Action::Run(Scripts::new(upstream, root, route.ending.clone())),
+        None => Action::Forward(upstream),
+    })
 }
 
 fn find_upstream(name: &str, upstreams: &Upstreams) -> Result<Arc<Upstream>, String> {

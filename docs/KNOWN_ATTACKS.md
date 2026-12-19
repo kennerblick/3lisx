@@ -16,6 +16,9 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs`, `files.rs` |
 | Leaving the directory through links | | Status 404 | `files.rs` |
 | Reading the source code of programs, also through copies (`.php~`, `.php.bak`), upper case or encoded letters | CVE-2024-38475, CVE-2024-40725 | **Was possible**, now status 404 | `files.rs`, `config/src/routing.rs` |
+| Running an uploaded file as a script with `/picture.jpg/x.php` (`cgi.fix_pathinfo`), or a file outside of the directory | CVE-2019-11043 (needs the same paths) | Status 404, PHP is not asked | `fastcgi.rs`, `packaging/test/php.sh` |
+| Changing settings of scripts with headers such as `Proxy` (httpoxy) or `Remote_Addr` | CVE-2016-5385 | Headers are removed | `fastcgi.rs` |
+| Malformed, endless or cut off answers of a FastCGI server | | Status 502 or 504, later the connection ends | `fastcgi.rs` |
 | Getting around the route for an ending with upper case, `/a.php/x` or encoded letters | | Reaches the same route | `files.rs`, `config/src/routing.rs` |
 | WebSocket connection without the agreement of the backend | CVE-2019-17567 | Nothing is passed on | `websocket.rs` |
 | Reaching a protected path through a spelling that only the backend understands (`%2f`, `%5c`, `;`, `%252f`) | CVE-2025-0108 | **Was possible for routes**, now status 400 on all routes that forward | `routing.rs`, `login.rs` |
@@ -52,7 +55,7 @@ review by a person, and 3lisx has never been examined by outsiders.
 ## Not applicable
 
 3lisx has no HTTP/3, client certificates, early data, regular expressions in routes,
-scripts, WebDAV, mail proxy, MP4 processing, FastCGI, uWSGI, AJP, FTP, password logins or
+scripts, WebDAV, mail proxy, MP4 processing, uWSGI, AJP, FTP, password logins or
 `.htaccess`, and is not made for Windows. If one of these is added, its entries in the
 lists belong in the tests.
 

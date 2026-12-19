@@ -14,6 +14,13 @@ pub enum Found {
     Directory,
 }
 
+/// Whether a regular file exists below `root`. Needs no right to read it.
+pub fn is_file(root: &Path, name: &str) -> bool {
+    let directory = Dir::open_ambient_dir(root, ambient_authority());
+    let metadata = directory.and_then(|directory| directory.metadata(name));
+    metadata.is_ok_and(|metadata| metadata.is_file())
+}
+
 /// Opens a file below `root`. The operating system makes sure that no link leads
 /// out of it. `root` is opened every time, because deployments may replace it.
 pub fn open(root: &Path, name: &str) -> Result<Found, Refusal> {

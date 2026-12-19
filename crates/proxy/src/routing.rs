@@ -9,13 +9,14 @@ use hyper::{
 
 use crate::{
     backend::Upstream, cache::Cache, files::Files, headers::HeaderRules, login::Login,
-    throttle::Throttle,
+    scripts::Scripts, throttle::Throttle,
 };
 
 pub enum Action {
     Forward(Arc<Upstream>),
     Redirect(String),
     Serve(Files),
+    Run(Scripts),
 }
 
 pub struct Route {
@@ -121,6 +122,11 @@ impl RoutePath {
         }
         path.dedup_by(|a, b| *a == b'/' && *b == b'/');
         Some(Self(path))
+    }
+
+    /// The path of a file in this directory.
+    pub fn with_file(&self, name: &str) -> Self {
+        Self([&self.0, name.as_bytes()].concat())
     }
 
     /// Whether every backend reads the same path as 3lisx. Some take an encoded slash, a

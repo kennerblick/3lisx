@@ -65,6 +65,10 @@ export interface Route {
   public?: boolean;
   upstream?: string;
   root?: string;
+  /** Files that stand for a directory, the preferred first. */
+  index?: string[];
+  /** Directory of the scripts that a FastCGI upstream runs. */
+  script_root?: string;
   redirect?: string;
 }
 

@@ -34,6 +34,10 @@ impl Refusal {
         }
     }
 
+    pub fn is_not_found(&self) -> bool {
+        self.status == StatusCode::NOT_FOUND
+    }
+
     /// Names the step that failed.
     pub fn during(mut self, step: &str) -> Self {
         self.reason = format!("{step}: {}", self.reason);

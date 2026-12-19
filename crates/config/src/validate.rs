@@ -6,6 +6,7 @@ mod listeners;
 mod log;
 mod login;
 mod routes;
+mod scripts;
 mod servers;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use self::{
     log::check_logs,
     login::{check_login, check_site_login},
     routes::check_routes,
+    scripts::check_scripts,
     servers::check_upstream,
 };
 pub use self::{
@@ -83,7 +85,13 @@ pub fn validate(config: &Config) -> Vec<Problem> {
         check_upstream(&mut report, &format!("upstream[{i}]"), upstream);
     }
     for (i, login) in config.logins.iter().enumerate() {
-        check_login(&mut report, &format!("login[{i}]"), login, &upstreams);
+        check_login(
+            &mut report,
+            &format!("login[{i}]"),
+            login,
+            config,
+            &upstreams,
+        );
     }
 
     // (listener index, lower-case host) -> where it was first used
@@ -109,6 +117,7 @@ pub fn validate(config: &Config) -> Vec<Problem> {
         }
         check_headers(&mut report, &at, &site.headers);
         check_routes(&mut report, &at, &site.routes, &upstreams);
+        check_scripts(&mut report, &at, site, config);
     }
     report.0
 }

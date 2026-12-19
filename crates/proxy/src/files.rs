@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use elisx_config::{has_ending, is_php};
+use elisx_config::is_program;
 use http_body_util::{Either, Full};
 use hyper::{
     HeaderMap, Method, Request, Response, StatusCode, Uri,
@@ -20,7 +20,7 @@ use hyper::{
 };
 use tokio::task::spawn_blocking;
 
-pub use self::body::FileBody;
+pub use self::{body::FileBody, open::is_file};
 use self::{
     conditions::{Selection, Version, is_unmodified, select},
     open::{Found, open},
@@ -32,29 +32,55 @@ use crate::{
     routing::RoutePath,
 };
 
-const INDEX: &str = "index.html";
 /// The only hidden name that is meant for the public (RFC 8615).
 const WELL_KNOWN: &str = ".well-known";
 
 /// A directory whose files everybody may read.
 pub struct Files {
     root: PathBuf,
+    /// The files that stand for a directory, the preferred first.
+    index: Vec<String>,
     /// Endings of files that are never delivered.
     programs: Arc<[String]>,
 }
 
 impl Files {
-    pub fn new(root: &str, programs: Arc<[String]>) -> Self {
+    pub fn new(root: &str, index: &[String], programs: Arc<[String]>) -> Self {
         Self {
             root: root.into(),
+            index: index.into(),
             programs,
         }
     }
 
-    /// Whether visitors would see the source code of a program.
-    fn is_program(&self, name: &str) -> bool {
-        let file = name.rsplit('/').next().unwrap_or_default();
-        is_php(file) || self.programs.iter().any(|ending| has_ending(file, ending))
+    /// The program that stands for a directory, if there is no page before it.
+    pub async fn program_for(&self, path: &RoutePath) -> Result<Option<String>, Refusal> {
+        let is_program = |name: &String| is_program(name, &self.programs);
+        if !self.index.iter().any(is_program) {
+            return Ok(None);
+        }
+        let Some(directory) = file_name(path).filter(|name| is_directory(name)) else {
+            return Ok(None);
+        };
+        let (root, index) = (self.root.clone(), self.index.clone());
+        let found = spawn_blocking(move || {
+            let exists = |name: &String| is_file(&root, &format!("{directory}{name}"));
+            index.into_iter().find(exists)
+        });
+        let found = found.await.map_err(|e| failure(e.to_string()))?;
+        Ok(found.filter(is_program))
+    }
+
+    /// The files that can be meant, the preferred first.
+    fn candidates(&self, name: String) -> Vec<String> {
+        match is_directory(&name) {
+            true => self
+                .index
+                .iter()
+                .map(|index| format!("{name}{index}"))
+                .collect(),
+            false => vec![name],
+        }
     }
 
     pub async fn respond<B>(
@@ -68,17 +94,18 @@ impl Files {
             return Ok(response);
         }
         let name = file_name(path).ok_or_else(|| not_found("not a public name"))?;
-        if self.is_program(&name) {
-            return Err(not_found("the source code of programs is not delivered"));
-        }
+        let (names, programs) = (self.candidates(name), self.programs.clone());
         let root = self.root.clone();
         let is_head = request.method() == Method::HEAD;
         let headers = request.headers().clone();
         // One task for everything, because each change of the thread costs more than
         // reading a small file.
-        let response = spawn_blocking(move || match open(&root, &name)? {
-            Found::File(file) => answer(&root, is_head, &headers, &name, file).map(Some),
-            Found::Directory => Ok(None),
+        let response = spawn_blocking(move || {
+            let (name, found) = open_first(&root, names, &programs)?;
+            match found {
+                Found::File(file) => answer(&root, is_head, &headers, &name, file).map(Some),
+                Found::Directory => Ok(None),
+            }
         });
         match response.await.map_err(|e| failure(e.to_string()))?? {
             Some(response) => Ok(response),
@@ -90,18 +117,41 @@ impl Files {
     }
 }
 
+/// The first file that exists. The source code of programs is never opened.
+fn open_first(
+    root: &Path,
+    names: Vec<String>,
+    programs: &[String],
+) -> Result<(String, Found), Refusal> {
+    let mut missing = not_found("no index");
+    for name in names {
+        let file = name.rsplit('/').next().unwrap_or_default();
+        if is_program(file, programs) {
+            missing = not_found("the source code of programs is not delivered");
+            continue;
+        }
+        match open(root, &name) {
+            Ok(found) => return Ok((name, found)),
+            Err(refusal) if refusal.is_not_found() => missing = refusal,
+            Err(refusal) => return Err(refusal),
+        }
+    }
+    Err(missing)
+}
+
+fn is_directory(name: &str) -> bool {
+    name.is_empty() || name.ends_with('/')
+}
+
 /// The path below the root. `None` for names that are never served.
 fn file_name(path: &RoutePath) -> Option<String> {
     let path = path.as_text()?.trim_start_matches('/');
-    let hidden = path
-        .split('/')
-        .enumerate()
-        .any(|(i, name)| name.starts_with('.') && !(i == 0 && name == WELL_KNOWN));
-    if hidden {
-        return None;
-    }
-    let is_directory = path.is_empty() || path.ends_with('/');
-    Some(format!("{path}{}", if is_directory { INDEX } else { "" }))
+    (!is_hidden(path)).then(|| path.to_owned())
+}
+
+pub fn is_hidden(path: &str) -> bool {
+    let mut names = path.trim_start_matches('/').split('/').enumerate();
+    names.any(|(i, name)| name.starts_with('.') && !(i == 0 && name == WELL_KNOWN))
 }
 
 fn answer(
@@ -247,8 +297,8 @@ mod tests {
     fn names_of_files() {
         let name = |path| file_name(&RoutePath::parse(path).unwrap());
         for (path, expected) in [
-            ("/", "index.html"),
-            ("/a/", "a/index.html"),
+            ("/", ""),
+            ("/a/", "a/"),
             ("//a//b.txt", "a/b.txt"),
             ("/a%20b", "a b"),
             ("/.well-known/security.txt", ".well-known/security.txt"),
