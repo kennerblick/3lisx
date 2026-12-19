@@ -1450,7 +1450,8 @@ backend gets only the name. The port of the listener is passed on. Any other por
 the log names the reason. Answers to certificate authorities do not depend on it.
 
 **Consequence.** Who publishes a container with `--publish 10443:443` gets status 421 and has to
-listen on 10443 in the container as well. A setting can be added later without changing the meaning of
+listen on 10443 in the container as well. A proxy in front of 3lisx that listens on an unusual port has to
+pass on the name without its port. A setting can be added later without changing the meaning of
 existing configurations.
 
 ## ADR-0052: Pauses within an answer

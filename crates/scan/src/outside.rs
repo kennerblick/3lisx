@@ -153,6 +153,7 @@ mod tests {
 
     use super::*;
 
+    const PAGE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     const REDIRECT: &str = "HTTP/1.1 301 Moved\r\nLocation: https://a.example/\r\n\r\n";
 
     fn site(protocol: &str, port: u16) -> Config {
@@ -202,10 +203,9 @@ mod tests {
     #[tokio::test]
     async fn every_step_can_fail() {
         assert_eq!(found("http", REDIRECT).await, Vec::<&str>::new());
-        let page = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(found("http", page).await, ["no-redirect"]);
+        assert_eq!(found("http", PAGE).await, ["no-redirect"]);
         assert_eq!(found("http", "").await, ["failing"]);
-        assert_eq!(found("https", page).await, ["tls-failed"]);
+        assert_eq!(found("https", PAGE).await, ["tls-failed"]);
 
         let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = site("http", unused.local_addr().unwrap().port());
@@ -254,12 +254,11 @@ mod tests {
                     let _ = stream.read(&mut [0; 1024]).await.unwrap();
                     sleep(Duration::from_millis(50)).await;
                     asked.fetch_sub(1, SeqCst);
-                    stream.write_all(REDIRECT.as_bytes()).await.unwrap();
+                    stream.write_all(PAGE.as_bytes()).await.unwrap();
                 });
             }
         });
-        // Each one was asked, otherwise it would be reported.
-        assert_eq!(ids(&config).await, Vec::<&str>::new());
+        assert_eq!(ids(&config).await, ["no-redirect"; LISTENERS as usize]);
         let most = most.load(SeqCst);
         assert!((2..=MOST_AT_A_TIME).contains(&most), "{most}");
     }

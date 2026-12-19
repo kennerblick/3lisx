@@ -165,7 +165,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sudo -u elisx-admin` for the commands for users and tokens.
 - The check refuses routes with an `upstream` and a semicolon in their path.
 - **Containers with another port outside than inside**, such as `--publish 10443:443`, get status 421. Use
-  the same number on both sides, or publish the usual port.
+  the same number on both sides, or publish the usual port. The same holds for another proxy on an unusual
+  port in front of 3lisx: let it pass on the name without the port (NGINX: `proxy_set_header Host $host;`).
 
 ## 0.1.0 - 2026-12-17
 

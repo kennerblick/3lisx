@@ -326,7 +326,12 @@ fn weaknesses_of_a_site_are_found() {
     let administrator = &management.access("administrator");
     let access = &management.access("operator");
     let (base, text) = management.active(access);
-    let named = text.replacen("[[site]]", "[[site]]\nname = \"shop\"", 1);
+    let listeners = "listeners = [\"back\"]";
+    let redirect = "redirect = \"https://example.com{uri}\"";
+    let forwards = "[[site.route]]\npath = \"/app\"\nupstream = \"back\"";
+    let named = text
+        .replace(listeners, &format!("name = \"shop\"\n{listeners}"))
+        .replace(redirect, &format!("{redirect}\n{forwards}"));
     let answer = management.ask("PUT", "/config", &[administrator, &base], &named);
     assert_eq!(answer.status, 200, "{}", answer.body);
 

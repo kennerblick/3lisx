@@ -102,7 +102,7 @@ async fn answer(mut stream: TcpStream) -> std::io::Result<()> {
         "/pause" => {
             stream.write_all(HEAD).await?;
             stream.write_all(b"event\n").await?;
-            sleep(Duration::from_secs(6)).await;
+            sleep(Duration::from_secs(8)).await;
             stream.write_all(b"event\n").await?;
         }
         "/endless" => {
@@ -128,7 +128,7 @@ async fn backend_may_be_silent_for_longer_on_some_routes() {
     let events = async |setting: &str| {
         let backend = Backend::start().await;
         let limits = Limits {
-            idle: SHORT,
+            idle: Duration::from_secs(1),
             ..Limits::default()
         };
         let path = format!("path = \"/\"\n{setting}");

@@ -112,7 +112,8 @@ Rules for requests:
   Anything else, or two different hosts, is refused with status 400.
 - A port in the host must be the one of the listener or the usual one, 443 for HTTPS and 80 for
   HTTP, otherwise the request gets status 421. Backends get the usual one without its number
-  ([ADR-0051](DECISIONS.md#adr-0051-port-in-the-host)).
+  ([ADR-0051](DECISIONS.md#adr-0051-port-in-the-host)). A proxy in front of 3lisx that listens on an
+  unusual port itself has to pass on the name without it, for NGINX with `proxy_set_header Host $host;`.
 - The longest path prefix wins, and only whole segments match: `/app` matches
   `/app/x` but not `/apple`. The order in the file does not matter.
 - Routes are compared with the decoded path without repeated slashes, the backend
