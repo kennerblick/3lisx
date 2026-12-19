@@ -7,14 +7,14 @@ use hyper::{
     HeaderMap, Response, StatusCode,
     body::Incoming,
     header::{
-        ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
-        CONTENT_TYPE, ETAG, HeaderValue, VARY,
+        ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+        HeaderValue, SET_COOKIE, VARY,
     },
 };
 
 pub use self::stream::CompressedBody;
 use self::stream::Encoder;
-use crate::backend::ScriptBody;
+use crate::{backend::ScriptBody, cache_control::Directives};
 
 /// From a server or from a script.
 pub type AnswerBody = Either<Incoming, ScriptBody>;
@@ -26,7 +26,7 @@ pub const SMALLEST: u64 = 1024;
 /// Larger files are compressed in memory only if a compressed copy lies next to them.
 pub const LARGEST: u64 = 4 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Coding {
     Brotli,
     Gzip,
@@ -124,13 +124,20 @@ fn is_worth_compressing<B>(response: &Response<B>) -> bool {
     let is_small = text(CONTENT_LENGTH)
         .and_then(|length| length.parse::<u64>().ok())
         .is_some_and(|length| length < SMALLEST);
-    let forbids = text(CACHE_CONTROL).is_some_and(|value| value.contains("no-transform"));
     response.status() == StatusCode::OK
         && !headers.contains_key(CONTENT_ENCODING)
         && !headers.contains_key(CONTENT_RANGE)
         && text(CONTENT_TYPE).is_some_and(is_worth_it)
         && !is_small
-        && !forbids
+        && !is_forbidden(headers)
+}
+
+/// The size of a compressed answer can reveal its secrets (BREACH), and answers for one
+/// visitor are the ones that contain some.
+fn is_forbidden(headers: &HeaderMap) -> bool {
+    let reasons = ["no-transform", "private", "no-store"];
+    headers.contains_key(SET_COOKIE)
+        || Directives::of(headers).is_none_or(|directives| directives.contain(&reasons))
 }
 
 /// Text gets much smaller, pictures and archives are compressed already. Events are sent

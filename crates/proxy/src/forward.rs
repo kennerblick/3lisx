@@ -32,12 +32,12 @@ pub async fn forward(
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
     record.upstream = Some(upstream.name().into());
-    let cached = match identity {
+    let mut cached = match identity {
         Some(_) => None,
         None => look_up(visit, &request),
     };
-    if let Some((cache, lookup)) = &cached
-        && let Some(answer) = cache.answer(lookup)
+    if let Some((cache, lookup)) = &mut cached
+        && let Some(answer) = cache.find(lookup).await
     {
         record.cache = Some("hit");
         return Ok(answer.map(|body| Either::Left(Full::new(body))));
@@ -46,7 +46,11 @@ pub async fn forward(
         return Err(Refusal::body_too_large());
     }
 
-    let codings = wanted_codings(visit, &request);
+    let codings = match identity {
+        // The answer is only for this client, so its size must not reveal anything.
+        Some(_) => Vec::new(),
+        None => wanted_codings(visit, &request),
+    };
     let request = request.map(|body| upload(body, visit.site.max_body, record.min_rate));
     record.slot = Some(upstream.slot(visit.origin.client).await?);
     visit.activity.touch();
@@ -60,7 +64,7 @@ pub async fn forward(
             record.cache = Some("miss");
             lookup.record(cache, response)
         }
-        None => response.map(Recorded::new),
+        None => response.map(|body| Recorded::new(body, None)),
     };
     Ok(response.map(|body| Either::Right(Either::Left(body))))
 }

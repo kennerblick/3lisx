@@ -97,6 +97,59 @@ The p99 latency of 3lisx went down from about 18–21 ms to 13.5–15.9 ms.
 - The rounds differ by up to 30 %, because the processor of a notebook changes its speed
   with its temperature. Only large differences mean something.
 
+## Results of 2026-12-19
+
+After the limits against overload, the log with more fields and the work on cache and compression
+([ADR-0044](DECISIONS.md#adr-0044-memory-and-order-of-the-cache)). The same notebook.
+
+### Compared with NGINX
+
+Three rounds of 10 seconds. Raw data in [`2026-12-19`](../bench/results/2026-12-19/summary.md).
+
+| Server | static-http | static-https | proxy-http | proxy-https | proxy-https-new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3lisx | 6,788 (6,377–7,240) | 6,121 (6,058–6,400) | 6,407 (6,325–6,481) | 5,970 (5,938–6,104) | 942 (936–1,143) |
+| NGINX | 18,044 (17,748–18,051) | 13,496 (13,421–13,665) | 11,971 (11,136–12,075) | 8,710 (8,505–8,754) | 841 (782–848) |
+
+NGINX is still clearly ahead: 2.7 times as many small files and 1.5 to 1.9 times as many forwarded
+requests. 3lisx used 24 MiB of memory, NGINX 30.
+
+### Compared with earlier builds
+
+[`bench/compare.sh`](../bench/compare.sh) runs several builds of 3lisx in turns, every second round in
+reverse: four rounds of 8 seconds. Two scenarios are new: `text-br` is a text of 100 KiB, compressed
+with Brotli, and `cached` is an answer of 1 KiB from the cache. Raw data in
+[`2026-12-19-builds`](../bench/results/2026-12-19-builds/summary.md).
+
+Requests per second, median:
+
+| Build | static-http | static-https | proxy-http | proxy-https | proxy-https-new | text-br | cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `before-log`: log written by each request | 7,922 | 7,158 | 6,628 | 6,460 | 1,267 | 121 | 15,199 |
+| `after-log`: a thread for the log, more fields | 6,642 | 6,108 | 6,360 | 5,644 | 1,341 | 120 | 13,196 |
+| `main`: also limits, FastCGI, checks of certificates | 6,275 | 5,892 | 5,937 | 5,434 | 1,071 | 119 | 11,897 |
+| `without-gathering`: also the new cache and compression | 6,419 | 6,034 | 6,067 | 5,471 | 1,164 | 5,541 | 11,444 |
+| `branch`: the log thread also gathers lines | 7,775 | 7,035 | 6,888 | 6,031 | 1,151 | 6,425 | 13,928 |
+
+Processor time of the server per request in microseconds, median. It changes less with the
+temperature:
+
+| Build | static-http | static-https | proxy-http | proxy-https | proxy-https-new | text-br | cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `before-log` | 242 | 266 | 299 | 303 | 1,547 | 17,721 | 130 |
+| `after-log` | 281 | 309 | 308 | 344 | 1,465 | 17,981 | 148 |
+| `main` | 302 | 313 | 331 | 357 | 1,802 | 18,075 | 164 |
+| `without-gathering` | 285 | 305 | 324 | 354 | 1,663 | 346 | 169 |
+| `branch` | 250 | 274 | 288 | 325 | 1,681 | 303 | 141 |
+
+- Each file used to be compressed for each request. Now it is compressed once, which makes about 50
+  times as many answers. The memory after this scenario went down from more than 1 GiB to 25 MiB.
+- The thread for the log made small files about 15 % slower, because each line woke it. It now waits
+  5 milliseconds for further lines, and most of the loss is gone.
+- The new rules of the cache make no measurable difference for a single answer.
+- New TLS connections and answers from the cache are still slower than in `before-log`. The causes
+  have not been examined.
+
 ## Where the time goes
 
 Measured with `perf` and `strace`, each server with one worker on one core, forwarding
@@ -112,7 +165,7 @@ Measured with `perf` and `strace`, each server with one worker on one core, forw
 - The difference is in user space. About a fifth of it is the code of 3lisx: log, metrics,
   headers, routing. The rest is `hyper`, the HTTP library, and `tokio`: reading and
   parsing heads, two tasks per forwarded request, many small allocations.
-- Writing the log costs 5–8 %.
+- Writing the log cost 5–8 % at that time.
 
 Changed because of this, without an effect on security:
 
@@ -130,7 +183,6 @@ not stop other requests. Replacing `hyper` or the allocator would be a larger de
 
 - One notebook in a virtual machine, not a server. The numbers compare the servers with each
   other, they do not say what a server can do elsewhere.
-- Only HTTP/1.1 with small answers. HTTP/2, large files, many hosts, compression and slow
-  clients are not measured.
-- 3lisx writes its log, the others do not. Since these measurements, a thread of its own does this
-  and the lines have more fields; this has not been measured yet.
+- Only HTTP/1.1 with small answers. HTTP/2, large files, many hosts, answers of backends that are
+  compressed, and slow clients are not measured.
+- 3lisx writes its log, the others do not.

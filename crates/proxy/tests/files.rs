@@ -227,6 +227,13 @@ async fn text_is_compressed_for_clients_that_accept_it() {
         line.map(str::to_owned)
     };
 
+    // Without compressing, the length is not known yet.
+    let response = site
+        .ask("HEAD", "/static/a.css", "Accept-Encoding: br\r\n")
+        .await;
+    assert_eq!(encoding(&response).as_deref(), Some("br"));
+    assert!(!response.contains("content-length"), "{response}");
+
     let response = ask("/static/a.css", "Accept-Encoding: gzip, br\r\n").await;
     assert_eq!(encoding(&response).as_deref(), Some("br"));
     assert_eq!(header(&response, "vary"), "accept-encoding");

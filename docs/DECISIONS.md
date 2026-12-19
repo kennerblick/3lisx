@@ -630,7 +630,8 @@ compressed with Brotli or gzip, whichever the browser prefers, from 1 KiB up to 
 file with `.br` or `.gz` lies next to the original and is not older, it is sent instead, so
 nothing has to be compressed while visitors wait. Requests for a part of a file get it
 uncompressed. Answers of backends are only compressed if the site has
-`compress_backend = true`.
+`compress_backend = true`, and since [ADR-0044](#adr-0044-memory-and-order-of-the-cache) never if
+they are for one visitor.
 
 **Consequence.** Whoever wants backend answers compressed takes the risk of BREACH for that
 site, or lets the backend compress. Larger files are sent uncompressed, unless compressed
@@ -658,7 +659,7 @@ most `Accept-Encoding`, at most 1 MiB. Requests with `Authorization`, `Cookie`, 
 `Upgrade` neither use nor fill the cache. `GET` and `HEAD` are answered from it while the
 answer is fresh; an old answer is asked again in full. The key is scheme, host, path with
 query and `Accept-Encoding`. All sites share 64 MiB in memory; when it is full, the oldest
-answers go first. Every new configuration, a reload and `3lisx cache clear` start empty. The
+answers go first ([ADR-0044](#adr-0044-memory-and-order-of-the-cache) changed this). Every new configuration, a reload and `3lisx cache clear` start empty. The
 rules come from `http-cache-semantics`.
 
 **Consequence.** A backend decides with its headers what is kept, so a wrong header there
@@ -1189,3 +1190,52 @@ to existing configurations.
 
 **Consequence.** Servers that cannot offer port 80 need certificates from files. The check warns if
 there is no HTTP listener on port 80, and since now also if it only listens on a loopback address.
+
+## ADR-0044: Memory and order of the cache
+
+**Context.** The cache only counted the bodies of its answers. With large headers or very many small
+answers, it needed several times its 64 MiB. Answers that were still arriving were not limited at
+all. When it was full, the oldest answer went first, even if it was asked for every second. And when
+an answer expired, all visitors at that moment asked the backend at once.
+
+**What counts.** An entry counts with its key, all its headers, its body and a fixed amount for the
+administration, and a test compares the sum with the memory of the process. Of the request, only the
+host and `Accept-Encoding` are kept. All answers that are still arriving get 16 MiB together; what
+does not fit reaches the visitor, but is not kept.
+
+**Who makes room.** The answer that nobody has asked for the longest (LRU). Frequencies, as in
+TinyLFU, resist somebody who asks for thousands of other pages better, but need another library or
+much more code.
+
+**Many requests for the same answer.**
+
+| Option | Assessment |
+| --- | --- |
+| All ask the backend | Simple. The moment after a popular page expires can overload the backend. |
+| One asks, the others wait until it has finished | The backend gets one request. Whoever goes first and reads slowly stops all others. |
+| One asks, the others wait for up to 2 seconds, then ask themselves | The same, but nobody can delay the others for longer. A backend that needs more than 2 seconds gets several requests. |
+| 3lisx asks on its own account, for all | Independent of slow readers. Needs a request without a client, with rules of its own for limits, time and the log. |
+
+The third one. Only an answer that everybody may get is shared. If the first answer is personal or
+an error, the others ask themselves: an error can be caused by the first client alone, such as too
+many requests. The [limits of the backend](#adr-0040-limits-against-overload) apply to them. A key
+whose answer could not be shared is remembered for 10 seconds, so that nobody waits in vain.
+
+**What never enters the cache,** in addition to [ADR-0032](#adr-0032-cache): requests with a body,
+because it can change the answer without being part of the key, and answers with a `Cache-Control`
+that is not readable. `Cache-Control` is compared without regard to upper and lower case, which
+`http-cache-semantics` does not do.
+
+**Compressed files.** The results of compressing a file are kept in 32 MiB of their own, also LRU.
+They belong to the file itself (device, inode, size, times of modification and change) and not to its
+path, because a new release behind the same link often has files with the same size and time. At most
+half of the processors compress files at a time. If they are busy, the original is sent instead of
+letting the visitor wait.
+
+**Compressed answers.** Answers of backends with `private`, `no-store` or `Set-Cookie`, and answers
+behind a login, are not compressed even with `compress_backend`. Those contain the secrets that
+BREACH looks for.
+
+**Consequence.** The cache holds fewer very small answers than before, about 15,000 to 20,000. No
+setting for the sizes yet. Personal pages of backends are larger on the way to the browser, unless
+the backend compresses them itself.

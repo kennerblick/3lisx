@@ -35,6 +35,13 @@ async fn backend() -> SocketAddr {
                     "Content-Type: text/html\r\nCache-Control: no-transform",
                     page,
                 ),
+                "/kept-loudly" => (
+                    "Content-Type: text/html\r\nCache-Control: public\r\nCache-Control: max-age=1,No-Transform",
+                    page,
+                ),
+                "/private" => ("Content-Type: text/html\r\nCache-Control: Private", page),
+                "/no-store" => ("Content-Type: text/html\r\nCache-Control: no-store", page),
+                "/cookie" => ("Content-Type: text/html\r\nSet-Cookie: id=1", page),
                 _ => (
                     "Content-Type: text/html; charset=utf-8\r\nETag: \"v1\"",
                     page,
@@ -100,7 +107,16 @@ async fn text_of_backends_is_compressed_if_the_site_wants_it() {
         .unwrap();
     assert_eq!(page, PAGE.repeat(50));
 
-    for path in ["/small", "/picture", "/events", "/kept"] {
+    for path in [
+        "/small",
+        "/picture",
+        "/events",
+        "/kept",
+        "/kept-loudly",
+        "/private",
+        "/no-store",
+        "/cookie",
+    ] {
         let (head, _) = ask(&proxy, path, "gzip, br").await;
         assert!(!head.contains("content-encoding"), "{path}: {head}");
     }

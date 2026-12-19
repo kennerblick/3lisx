@@ -206,8 +206,9 @@ compress_backend = true
 Text answers of backends are then compressed with Brotli or gzip while they arrive, if the
 browser accepts it ([ADR-0031](DECISIONS.md#adr-0031-compression)). Not compressed are
 answers with another status than 200, parts, answers that are compressed already, smaller
-than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-stream`). An
-`ETag` becomes weak, because the bytes differ.
+than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-stream`). Answers
+for one visitor are not compressed either: with `private`, `no-store` or `Set-Cookie`, or behind a
+[login](#login). An `ETag` becomes weak, because the bytes differ.
 
 It is off by default: an answer that contains a secret, such as a token, together with text
 that a visitor sent, can reveal the secret through its compressed size (BREACH). Only switch
@@ -227,10 +228,13 @@ rules of a shared cache:
 - Kept are answers to `GET` with `Cache-Control: max-age`, `s-maxage` or `Expires`, up to
   1 MiB. Not kept are answers with `private`, `no-store`, `no-cache`, `Set-Cookie`, or a
   `Vary` other than `Accept-Encoding`.
-- Requests with `Authorization`, `Cookie`, `Range` or `Upgrade` always go to the backend
+- Requests with `Authorization`, `Cookie`, `Range`, `Upgrade` or a body always go to the backend
   and are not kept. A request with `Cache-Control: no-cache` goes to the backend too.
 - `HEAD` is answered from a kept `GET`. A kept answer has an `Age` header.
-- All sites share 64 MiB. When it is full, the oldest answers go first.
+- All sites share 64 MiB, which includes the headers. When it is full, those answers go first that
+  nobody has asked for the longest ([ADR-0044](DECISIONS.md#adr-0044-memory-and-order-of-the-cache)).
+- When many visitors ask for the same page at once, one request goes to the backend. The others wait
+  for its answer, but no longer than 2 seconds.
 - A reload, every other new configuration and `3lisx cache clear` empty it.
 
 Check the backend before: a personal page with `Cache-Control: max-age=60` and without
@@ -349,6 +353,8 @@ root = "/var/www/example.com"
   browser prefers ([ADR-0031](DECISIONS.md#adr-0031-compression)). A copy such as `a.css.br`
   or `a.css.gz` next to the file is sent instead, also for larger files, unless it is older
   than the file. Requests for a part of a file get it uncompressed.
+- Each file is compressed once and kept in memory, up to 32 MiB for all, until it changes. While
+  many files have to be compressed at once, some visitors get the original.
 
 - The source code of programs is never delivered. Files get status 404 if a part of their name
   after a dot is `php` with or without a number, `phtml`, `pht`, `phar` or `phps`, for

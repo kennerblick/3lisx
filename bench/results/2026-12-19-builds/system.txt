@@ -1,0 +1,9 @@
+2026-12-19T19:38Z
+Linux 6.18.58.1-microsoft-standard-WSL2
+CPU(s):                                  8
+Model name:                              Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz
+Thread(s) per core:                      2
+Mem:            7869         542        3322           3        4203        7326
+nginx version: nginx/1.28.3 (Ubuntu)
+oha 1.17.0
+OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)

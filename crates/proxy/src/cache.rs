@@ -1,274 +1,203 @@
+mod entry;
+mod recording;
+mod turns;
+
 use std::{
-    collections::{HashMap, VecDeque},
-    pin::Pin,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-    task::{Context, Poll, ready},
-    time::{Duration, SystemTime},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::AtomicUsize},
+    time::Duration,
 };
 
-use http_cache_semantics::{BeforeRequest, CacheOptions, CachePolicy};
 use hyper::{
-    HeaderMap, Method, Request, Response,
-    body::{Body, Bytes, Frame, SizeHint},
+    Method, Request, Response,
+    body::{Body, Bytes},
     header::{
-        ACCEPT_ENCODING, AUTHORIZATION, CONTENT_LENGTH, COOKIE, HOST, HeaderValue, RANGE,
-        SET_COOKIE, UPGRADE, VARY,
+        ACCEPT_ENCODING, AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, HeaderValue, PRAGMA, RANGE,
+        UPGRADE,
     },
     http::uri::Authority,
 };
+use tokio::time::timeout;
 
-/// All answers together, for all sites of a configuration.
+pub use self::recording::Recorded;
+use self::{
+    entry::{Entry, Head},
+    recording::Recording,
+    turns::{Place, Turn, Turns},
+};
+use crate::{cache_control::Directives, lru::Lru};
+
+/// All answers together, for all sites of a configuration, with everything they need.
 const LARGEST_TOTAL: usize = 64 << 20;
-/// Larger answers are not kept.
+/// Larger bodies are not kept.
 const LARGEST_ANSWER: usize = 1 << 20;
+/// All answers together that are still arriving.
+const LARGEST_RECORDING: usize = 16 << 20;
+/// How long a request waits for the same answer that another one is getting. A client that
+/// reads slowly must not delay the others for long.
+const PATIENCE: Duration = Duration::from_secs(2);
 
-/// Answers of backends in memory, reused as long as the backend allows (ADR-0032).
-/// When it is full, the oldest entries go first.
-#[derive(Default)]
-pub struct Cache(Mutex<Entries>);
+type Key = Arc<[u8]>;
 
-#[derive(Default)]
-struct Entries {
-    by_key: HashMap<String, Arc<Entry>>,
-    /// Keys in the order they were added.
-    order: VecDeque<String>,
-    size: usize,
+/// Answers of backends in memory, reused as long as the backend allows (ADR-0032, ADR-0044).
+pub struct Cache {
+    kept: Mutex<Kept>,
+    /// Bytes of answers that are still arriving.
+    recording: AtomicUsize,
+    turns: Arc<Turns>,
 }
 
-struct Entry {
-    policy: CachePolicy,
-    body: Bytes,
+struct Kept {
+    entries: Lru<Key, Arc<Entry>>,
+    cleared: u64,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            kept: Mutex::new(Kept {
+                entries: Lru::new(LARGEST_TOTAL),
+                cleared: 0,
+            }),
+            recording: AtomicUsize::default(),
+            turns: Arc::default(),
+        }
+    }
 }
 
 impl Cache {
+    /// Also forgets the answers that are still arriving.
     pub fn clear(&self) {
-        *self.lock() = Entries::default();
+        let mut kept = self.lock();
+        kept.entries.clear();
+        kept.cleared += 1;
     }
 
-    /// The answer, if a fresh one is kept.
-    pub fn answer(&self, lookup: &Lookup) -> Option<Response<Bytes>> {
-        let entry = self.lock().by_key.get(&lookup.key)?.clone();
-        match entry
-            .policy
-            .before_request(&lookup.request, SystemTime::now())
-        {
-            BeforeRequest::Fresh(head) => Some(Response::from_parts(head, entry.body.clone())),
-            BeforeRequest::Stale { .. } => None,
+    /// The answer, if a fresh one is kept or another request is just getting it.
+    pub async fn find(&self, lookup: &mut Lookup) -> Option<Response<Bytes>> {
+        let answer = self.answer(lookup);
+        if answer.is_some() || !lookup.may_wait {
+            return answer;
         }
-    }
-
-    fn insert(&self, key: String, entry: Entry) {
-        let size = key.len() + entry.body.len();
-        let mut entries = self.lock();
-        match entries.by_key.insert(key.clone(), Arc::new(entry)) {
-            Some(old) => entries.size = entries.size.saturating_sub(old.body.len() + key.len()),
-            None => entries.order.push_back(key),
-        }
-        entries.size += size;
-        while entries.size > LARGEST_TOTAL {
-            let Some(oldest) = entries.order.pop_front() else {
-                break;
-            };
-            if let Some(old) = entries.by_key.remove(&oldest) {
-                entries.size = entries.size.saturating_sub(old.body.len() + oldest.len());
+        match self.turns.enter(&lookup.key) {
+            Place::First(turn) => lookup.turn = Some(turn),
+            Place::Behind(first) => {
+                // It only closes, nobody ever gets a permit.
+                let _ = timeout(PATIENCE, first.acquire()).await;
             }
+            Place::Alone => return None,
+        }
+        self.answer(lookup)
+    }
+
+    fn answer(&self, lookup: &mut Lookup) -> Option<Response<Bytes>> {
+        let entry = {
+            let mut kept = self.lock();
+            lookup.cleared = kept.cleared;
+            kept.entries.get(&lookup.key)?.clone()
+        };
+        entry.answer(&lookup.request)
+    }
+
+    fn insert(&self, key: Key, entry: Entry, cleared: u64) {
+        // The request of the entry contains the text of the key again.
+        let size = 2 * key.len() + entry.head.size + entry.body.len();
+        let mut kept = self.lock();
+        if kept.cleared == cleared {
+            kept.entries.insert(key, Arc::new(entry), size);
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Entries> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// What decides whether a kept answer fits a request.
 pub struct Lookup {
-    key: String,
+    key: Key,
     /// Only what the rules look at, the same for HTTP/1 and HTTP/2.
     request: Request<()>,
     may_store: bool,
+    may_wait: bool,
+    cleared: u64,
+    /// Others wait for the answer to this request.
+    turn: Option<Turn>,
 }
 
 impl Lookup {
-    /// `None` for requests that are never answered from the cache.
-    pub fn new<B>(request: &Request<B>, scheme: &str, authority: &Authority) -> Option<Self> {
+    /// `None` for requests that are never answered from the cache. A body could change the
+    /// answer without being part of the key.
+    pub fn new<B: Body>(request: &Request<B>, scheme: &str, authority: &Authority) -> Option<Self> {
         let headers = request.headers();
         let method = request.method();
         let personal = [AUTHORIZATION, COOKIE, RANGE, UPGRADE]
             .iter()
             .any(|name| headers.contains_key(name));
-        if personal || !matches!(*method, Method::GET | Method::HEAD) {
+        if personal
+            || !request.body().is_end_stream()
+            || !matches!(*method, Method::GET | Method::HEAD)
+        {
             return None;
         }
         let path = request.uri().path_and_query()?;
-        let codings = values(headers, ACCEPT_ENCODING).join(", ");
-        let key = format!("{scheme}://{authority}{path} {codings}");
+        let mut key = format!("{scheme}://{authority}{path}").into_bytes();
 
         // A HEAD request can be answered with the head of a kept GET.
         let mut view = Request::get(path.as_str()).body(()).ok()?;
-        *view.headers_mut() = headers.clone();
         let host = HeaderValue::from_str(authority.as_str()).ok()?;
         view.headers_mut().insert(HOST, host);
+        if headers.contains_key(ACCEPT_ENCODING) {
+            let codings = headers.get_all(ACCEPT_ENCODING).iter();
+            let codings: Vec<&[u8]> = codings.map(HeaderValue::as_bytes).collect();
+            let codings = codings.join(&b", "[..]);
+            key.push(b' ');
+            key.extend_from_slice(&codings);
+            let codings = HeaderValue::from_bytes(&codings).ok()?;
+            view.headers_mut().insert(ACCEPT_ENCODING, codings);
+        }
+
+        let directives = Directives::of(headers)?;
+        // Only `Pragma: no-cache` has a meaning.
+        let wanted = match headers.contains_key(PRAGMA) {
+            true => "no-cache",
+            false => directives.as_str(),
+        };
+        if !wanted.is_empty() {
+            let wanted = HeaderValue::from_str(wanted).ok()?;
+            view.headers_mut().insert(CACHE_CONTROL, wanted);
+        }
+        let may_store = method == Method::GET && !directives.contain(&["no-store"]);
         Some(Self {
-            key,
+            key: key.into(),
+            may_store,
+            may_wait: may_store && !view.headers().contains_key(CACHE_CONTROL),
             request: view,
-            may_store: method == Method::GET,
+            cleared: 0,
+            turn: None,
         })
     }
 
     /// Keeps the answer when its body has arrived completely, if the rules allow it.
     pub fn record<B: Body>(
-        self,
+        mut self,
         cache: Arc<Cache>,
         response: Response<B>,
     ) -> Response<Recorded<B>> {
-        let options = CacheOptions {
-            cache_heuristic: 0.0,
-            immutable_min_time_to_live: Duration::ZERO,
-            ..CacheOptions::default()
+        // What the client wanted says nothing about the answer.
+        self.request.headers_mut().remove(CACHE_CONTROL);
+        let head = match self.may_store {
+            true => Head::of(&self.request, &response),
+            false => None,
         };
-        let policy = CachePolicy::new_options(&self.request, &response, SystemTime::now(), options);
-        let recording =
-            (self.may_store && may_store(&policy, response.headers())).then(|| Recording {
-                cache,
-                key: self.key,
-                policy,
-                body: Vec::new(),
-            });
-        response.map(|body| Recorded { body, recording })
-    }
-}
-
-/// Only answers the backend marked as reusable for everybody, for a known time.
-fn may_store(policy: &CachePolicy, headers: &HeaderMap) -> bool {
-    let length = headers
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
-    let varies_little = values(headers, VARY)
-        .iter()
-        .flat_map(|value| value.split(','))
-        .all(|name| name.trim().eq_ignore_ascii_case("accept-encoding"));
-    policy.is_storable()
-        && policy.time_to_live(SystemTime::now()) > Duration::ZERO
-        && !headers.contains_key(SET_COOKIE)
-        && varies_little
-        && length.is_none_or(|length| length <= LARGEST_ANSWER)
-}
-
-fn values(headers: &HeaderMap, name: impl hyper::header::AsHeaderName) -> Vec<&str> {
-    let values = headers.get_all(name).iter();
-    values
-        .map(|value| value.to_str().unwrap_or("\u{fffd}"))
-        .collect()
-}
-
-/// A body that is passed on unchanged and kept in the cache at its end.
-pub struct Recorded<B: Body> {
-    body: B,
-    recording: Option<Recording>,
-}
-
-struct Recording {
-    cache: Arc<Cache>,
-    key: String,
-    policy: CachePolicy,
-    body: Vec<u8>,
-}
-
-impl<B: Body> Recorded<B> {
-    pub fn new(body: B) -> Self {
-        Self {
-            body,
-            recording: None,
-        }
-    }
-
-    fn finish(&mut self) {
-        if let Some(recording) = self.recording.take() {
-            let entry = Entry {
-                policy: recording.policy,
-                body: recording.body.into(),
-            };
-            recording.cache.insert(recording.key, entry);
-        }
-    }
-}
-
-impl<B: Body<Data = Bytes> + Unpin> Body for Recorded<B> {
-    type Data = Bytes;
-    type Error = B::Error;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, B::Error>>> {
-        let frame = ready!(Pin::new(&mut self.body).poll_frame(context));
-        match &frame {
-            Some(Ok(frame)) => match (frame.data_ref(), &mut self.recording) {
-                (Some(data), Some(recording))
-                    if recording.body.len() + data.len() <= LARGEST_ANSWER =>
-                {
-                    recording.body.extend_from_slice(data);
-                }
-                // Too large, or trailers, which are not kept.
-                _ => self.recording = None,
-            },
-            Some(Err(_)) => self.recording = None,
-            None => self.finish(),
-        }
-        Poll::Ready(frame)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
-    }
-}
-
-/// The server stops asking for frames once the body says it has ended.
-impl<B: Body> Drop for Recorded<B> {
-    fn drop(&mut self) {
-        if self.body.is_end_stream() {
-            self.finish();
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn entry(size: usize) -> Entry {
-        let request = Request::get("/").body(()).unwrap();
-        let response = Response::builder()
-            .header("cache-control", "max-age=60")
-            .body(())
-            .unwrap();
-        Entry {
-            policy: CachePolicy::new(&request, &response),
-            body: vec![0; size].into(),
-        }
-    }
-
-    #[test]
-    fn the_oldest_answers_make_room() {
-        let cache = Cache::default();
-        for number in 0..70 {
-            cache.insert(number.to_string(), entry(LARGEST_ANSWER));
-        }
-        cache.insert("69".into(), entry(10));
-        let entries = cache.lock();
-        assert!(entries.size <= LARGEST_TOTAL);
-        assert!(!entries.by_key.contains_key("0") && !entries.by_key.contains_key("6"));
-        assert!(entries.by_key.contains_key("7") && entries.by_key.contains_key("69"));
-        assert_eq!(entries.order.len(), entries.by_key.len());
-        let sizes: usize = entries
-            .by_key
-            .iter()
-            .map(|(k, e)| k.len() + e.body.len())
-            .sum();
-        assert_eq!(entries.size, sizes);
+        let turn = self.turn.take();
+        let recording = match (head, turn) {
+            (Some(head), turn) => Recording::new(cache, head, self.key, self.cleared, turn),
+            (None, Some(turn)) => {
+                turn.cannot_be_shared();
+                None
+            }
+            (None, None) => None,
+        };
+        response.map(|body| Recorded::new(body, recording))
     }
 }

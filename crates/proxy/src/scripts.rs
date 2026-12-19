@@ -1,11 +1,11 @@
 use std::{path::Path, sync::Arc};
 
 use hyper::StatusCode;
-use tokio::task::spawn_blocking;
 
 use crate::{
     answer::Refusal,
     backend::Upstream,
+    blocking::blocking,
     files::{is_file, is_hidden},
     routing::RoutePath,
 };
@@ -51,15 +51,11 @@ impl Scripts {
         };
         let exists = {
             let (root, path) = (self.root.clone(), path.trim_start_matches('/').to_owned());
-            spawn_blocking(move || is_file(Path::new(&*root), &path)).await
+            blocking(move || is_file(Path::new(&*root), &path)).await?
         };
         match exists {
-            Ok(true) => Ok(script),
-            Ok(false) => Err(not_found("the script does not exist or is no regular file")),
-            Err(error) => Err(Refusal::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                error.to_string(),
-            )),
+            true => Ok(script),
+            false => Err(not_found("the script does not exist or is no regular file")),
         }
     }
 
