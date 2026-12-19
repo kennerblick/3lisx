@@ -3,6 +3,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
+    process, thread,
 };
 
 /// Replaces a file. A crash leaves either the old or the new content.
@@ -10,6 +11,22 @@ pub fn replace_file(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
     let new = new_file(path);
     write_file(&new, content, mode)?;
     rename_file(&new, path)
+}
+
+/// Creates a file with its whole content at once. One that exists already stays as it is,
+/// also if another process creates it at this moment.
+pub fn create_file(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
+    let unique = format!(".{}-{:?}", process::id(), thread::current().id());
+    let mut name = OsString::from(path);
+    name.push(unique);
+    let new = PathBuf::from(name);
+    write_file(&new, content, mode)?;
+    let result = match fs::hard_link(&new, path) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    };
+    fs::remove_file(&new)?;
+    result
 }
 
 /// Where the next content of a file is prepared.

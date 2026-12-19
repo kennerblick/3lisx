@@ -30,6 +30,8 @@ process=$(systemctl show --property MainPID --value 3lisx)
 expect "user" elisx "$(stat --format %U "/proc/$process")"
 expect "rights" 0000000000000400 "$(awk '/^CapEff/ {print $2}' "/proc/$process/status")"
 expect "no way to more rights" 1 "$(awk '/^NoNewPrivs/ {print $2}' "/proc/$process/status")"
+expect "no dump of the memory" "0 0" \
+    "$(awk '/^Max core file size/ {print $5, $6}' "/proc/$process/limits")"
 expect "control socket" "elisx elisx-control 660" \
     "$(stat --format '%U %G %a' /run/3lisx/control.sock)"
 if sudo -u nobody 3lisx status; then
@@ -96,6 +98,8 @@ process=$(systemctl show --property MainPID --value 3lisx-admin)
 expect "user of the management" elisx-admin "$(stat --format %U "/proc/$process")"
 expect "rights of the management" 0000000000000000 \
     "$(awk '/^CapEff/ {print $2}' "/proc/$process/status")"
+expect "no dump of the memory of the management" "0 0" \
+    "$(awk '/^Max core file size/ {print $5, $6}' "/proc/$process/limits")"
 install -D --mode 640 --group elisx /dev/null /etc/3lisx/certs/key.pem
 for private in /etc/3lisx/certs/key.pem /var/lib/3lisx/acme; do
     if sudo -u elisx-admin test -r "$private"; then

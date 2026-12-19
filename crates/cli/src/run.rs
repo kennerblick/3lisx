@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
-use elisx_config::Config;
 use elisx_proxy::{event, flush};
+use elisx_tls::Checked;
 use tokio::runtime::Runtime;
 
 use crate::{
@@ -12,11 +12,11 @@ use crate::{
 };
 
 pub fn run(path: &str) -> ExitCode {
-    let (config, text) = match load(path, true) {
+    let (checked, text) = match load(path, true) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    match serve(path, config, &text) {
+    match serve(path, checked, &text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("error: {message}");
@@ -25,13 +25,13 @@ pub fn run(path: &str) -> ExitCode {
     }
 }
 
-fn serve(path: &str, config: Config, text: &str) -> Result<(), String> {
+fn serve(path: &str, checked: Checked, text: &str) -> Result<(), String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let mut signals = Signals::new().map_err(|e| e.to_string())?;
         // Before the server, so that it can be asked as soon as it listens.
         let mut control = Control::open();
-        let mut service = Service::start(path, config, text)?;
+        let mut service = Service::start(path, checked, text)?;
         loop {
             tokio::select! {
                 signal = signals.next() => match signal {

@@ -25,7 +25,7 @@ trap finish EXIT
 
 start() {
     docker run --detach --read-only --cap-drop ALL --security-opt no-new-privileges \
-        --volume "$socket:/run/3lisx" "$@"
+        --ulimit core=0 --volume "$socket:/run/3lisx" "$@"
 }
 start --name "$name" \
     --volume "$config:/etc/3lisx:ro" --volume "$site:/srv/3lisx-test:ro" \

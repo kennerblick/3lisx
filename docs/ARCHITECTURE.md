@@ -394,8 +394,9 @@ Works with every route to an `upstream` and needs no setting.
   login of a visitor. 3lisx passes the header on unchanged.
 - A connection without messages ends after 10 minutes. Most applications send a ping more
   often than that.
-- A reload does not interrupt connections, they stay with their backend. They end at once
-  when 3lisx stops or their address is closed, because they have no natural end to wait for.
+- A reload does not interrupt connections, they stay with their backend. They end at once when 3lisx
+  stops or their address is closed, because they have no natural end to wait for. They also end
+  when their site or route is gone, or when the route, its login or its upstream has changed.
 - An open connection counts for the limit per client.
 - The log has one line for the start of a connection, with status 101.
 
@@ -407,22 +408,29 @@ Browsers open WebSocket connections over HTTP/1.1. HTTP/2 also has a way (RFC 84
 An example is [`automatic-certificate.toml`](../examples/automatic-certificate.toml),
 the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
 
-- A certificate is requested when none is stored, or when the stored one does not cover
-  all hosts of its sites. Until then, TLS handshakes for hosts without a certificate are
-  refused.
+- A certificate is requested when none is stored, or when the stored one has expired, does not
+  cover all hosts of its sites or does not fit the TLS profile. Until then, TLS handshakes for
+  hosts without a usable certificate are refused
+  ([ADR-0042](DECISIONS.md#adr-0042-certificates-in-force)).
+- A new certificate only replaces the old one if it is valid now, covers all hosts, fits its key
+  and the TLS profile, and its chain is in order. Otherwise, that counts as a failure.
 - It is renewed at the time that the authority suggests. Without a suggestion, after two
-  thirds of its lifetime. In any case, before the last tenth of it.
+  thirds of its lifetime. In any case, before the last tenth of it. After a renewal in the first
+  half of the lifetime, the next one waits for at least a third of the new lifetime.
 - After a failure, the next attempt follows in 10 minutes, then at growing intervals of
   up to 6 hours. The current certificate stays in use. A reload starts an attempt at
-  once.
+  once. It does not interrupt an order that is running, unless the hosts, the TLS profile or the
+  authority have changed.
 - A new certificate is activated with the configuration in force, even if the file has
   been edited since. Edits still need a reload.
 - The log contains `certificate obtained`, `certificates activated` and
   `certificate failed` with the reason.
-- The authority must reach this server on port 80 for every host.
+- The authority must reach this server on port 80 for every host. Other ways are not supported
+  ([ADR-0043](DECISIONS.md#adr-0043-no-tls-alpn-01-for-now)).
 
 Everything is stored below `/var/lib/3lisx/acme`, or the directory set as `storage`.
-Other users must not have access to the files, otherwise 3lisx does not use them.
+Directories and files must belong to the user that runs 3lisx, must not be links, and other users
+must not have access. Otherwise, 3lisx refuses the configuration.
 
 ### Health endpoint
 
@@ -460,6 +468,7 @@ metrics = true
 | `elisx_connections` | | Open connections |
 | `elisx_connections_refused_total` | | Connections of clients that had too many |
 | `elisx_limited_total` | limit | What another [limit](#limits) has ended, see the table there |
+| `elisx_tls_handshakes_total` | version, group | Finished TLS handshakes. Groups with `MLKEM` in their name are protected against later decryption |
 | `elisx_log_lines_lost_total` | | Lines that could not be written, or for which too many were waiting |
 | `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |
 | `elisx_certificate_expiry_timestamp_seconds` | certificate | End of validity in Unix time |
@@ -467,7 +476,8 @@ metrics = true
 - `site` is the first host of a site in the configuration. Requests for unknown hosts have
   an empty `site`. Clients can therefore never create new labels.
 - Without a check, a failed backend stays at 0 until a request has reached it again.
-- A missing certificate has no value. Alarms should also cover that case.
+- A missing certificate has no value. Alarms should also cover that case. An expired one that is
+  not used keeps its value.
 - Figures survive a reload and begin at 0 after a restart.
 
 Useful alarms: `elisx_backend_up == 0`, and less than 14 days left of a certificate:
@@ -693,8 +703,8 @@ Checking never changes anything. Activating always includes checking.
    problems are reported at once.
 3. **Check the host.** Files, permissions, certificates and keys. Unreachable
    backends are a warning, because a backend may start later.
-4. **Prepare.** Load certificates, bind new listeners, build the routing table
-   next to the running one.
+4. **Prepare.** Take over the certificates that were checked, without reading their files again.
+   Bind new listeners, build the routing table next to the running one.
 5. **Switch.** Each listener gets its new state in one atomic step. Running requests
    finish on the old state, connections stay open.
 6. **Record.** Store the version as active.

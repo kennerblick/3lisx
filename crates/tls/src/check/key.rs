@@ -3,7 +3,10 @@ use x509_parser::{certificate::X509Certificate, public_key::PublicKey};
 
 use super::{Finding, error, warning};
 
-pub(super) fn check_key(leaf: &X509Certificate, listeners: &[(&str, TlsProfile)]) -> Vec<Finding> {
+pub(super) fn check_key(
+    leaf: &X509Certificate,
+    listeners: &[(String, TlsProfile)],
+) -> Vec<Finding> {
     let key = KeyKind::of(leaf);
     let mut findings = Vec::new();
     for (listener, profile) in listeners {

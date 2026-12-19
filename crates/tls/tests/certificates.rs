@@ -117,7 +117,7 @@ fn check_at(chain: &str, key: &str, root: &Pki, profile: &str, now: u64) -> Vec<
     .unwrap();
     let mut roots = RootCertStore::empty();
     roots.add(root.root.der().clone()).unwrap();
-    check_certificates(&config, &roots, UNIX_EPOCH + Duration::from_secs(now))
+    check_certificates(&config, &roots, UNIX_EPOCH + Duration::from_secs(now)).1
 }
 
 fn check(pki: &Pki, profile: &str) -> Vec<Problem> {
@@ -155,7 +155,7 @@ fn valid_chain_has_no_problems() {
 fn missing_files_are_left_to_check_files() {
     let text = include_str!("../../../examples/reverse-proxy.toml");
     let config = elisx_config::parse(text).unwrap();
-    let found = check_certificates(&config, &RootCertStore::empty(), SystemTime::now());
+    let (_, found) = check_certificates(&config, &RootCertStore::empty(), SystemTime::now());
     assert_eq!(found, []);
 }
 
@@ -298,4 +298,104 @@ fn key_types_per_profile() {
         });
         assert_eq!(errors, expected, "{name}");
     }
+}
+
+/// A configuration with an automatic certificate and one from files, both for example.com.
+#[cfg(unix)]
+struct Mixed {
+    directory: Directory,
+    config: elisx_config::Config,
+}
+
+#[cfg(unix)]
+impl Mixed {
+    fn new() -> Self {
+        let directory = Directory::new();
+        let storage = &directory.0;
+        let text = format!(
+            "version = 1
+            [acme]
+            directory = \"https://ca.example/dir\"
+            terms_of_service_agreed = true
+            storage = {storage:?}
+            [[certificate]]
+            name = \"automatic\"
+            acme = true
+            [[certificate]]
+            name = \"files\"
+            chain = {0:?}
+            key = {0:?}
+            [[site]]
+            hosts = [\"example.com\"]
+            listeners = []
+            certificate = \"automatic\"
+            [[site]]
+            hosts = [\"example.com\"]
+            listeners = []
+            certificate = \"files\"",
+            storage.join("files")
+        );
+        let config = elisx_config::parse(&text).unwrap();
+        let mixed = Self { directory, config };
+        fs::create_dir_all(mixed.automatic().parent().unwrap()).unwrap();
+        mixed
+    }
+
+    fn automatic(&self) -> PathBuf {
+        let acme = self.config.acme.as_ref().unwrap();
+        acme.certificate_file("automatic").into()
+    }
+
+    /// Stores a self-signed certificate that ends in this year.
+    fn write(&self, file: &std::path::Path, host: &str, end: i32) {
+        use std::os::unix::fs::PermissionsExt;
+        let key = key(&PKCS_ECDSA_P384_SHA384);
+        let mut params = params("leaf", &[host]);
+        params.not_before = date_time_ymd(2000, 1, 1);
+        params.not_after = date_time_ymd(end, 1, 1);
+        let pem = key.serialize_pem() + &params.self_signed(&key).unwrap().pem();
+        fs::write(file, pem).unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    fn load(&self) -> (elisx_tls::LoadedCertificates, Vec<Problem>) {
+        check_certificates(&self.config, &RootCertStore::empty(), SystemTime::now())
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn expired_automatic_certificate_is_known_but_not_used() {
+    let mixed = Mixed::new();
+    mixed.write(&mixed.automatic(), "example.com", 2020);
+    let (loaded, problems) = mixed.load();
+    assert!(loaded.get("automatic").is_some());
+    assert!(loaded.usable("automatic").is_none());
+    expect_warning(&problems, "HTTPS is refused for its hosts until");
+}
+
+/// Somebody exchanges both files while 3lisx runs.
+#[cfg(unix)]
+#[test]
+fn renewal_takes_over_only_flawless_automatic_certificates() {
+    let mixed = Mixed::new();
+    let (automatic, files) = (mixed.automatic(), mixed.directory.0.join("files"));
+    mixed.write(&automatic, "example.com", 4000);
+    mixed.write(&files, "example.com", 4000);
+    let (loaded, _) = mixed.load();
+    let is_same = |other: &elisx_tls::LoadedCertificates, name: &str| {
+        loaded.usable(name).unwrap().cert == other.usable(name).unwrap().cert
+    };
+
+    for (host, end) in [("example.com", 2020), ("example.org", 4000)] {
+        mixed.write(&automatic, host, end);
+        let (renewed, problems) = loaded.renewed(&mixed.config);
+        assert!(is_same(&renewed, "automatic"), "{host} {end}");
+        assert!(!problems.is_empty());
+    }
+    mixed.write(&automatic, "example.com", 4000);
+    mixed.write(&files, "example.com", 4000);
+    let (renewed, _) = loaded.renewed(&mixed.config);
+    assert!(!is_same(&renewed, "automatic"));
+    assert!(is_same(&renewed, "files"));
 }

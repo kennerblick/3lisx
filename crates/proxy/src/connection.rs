@@ -21,7 +21,7 @@ use crate::{
     delivery::Deliveries,
     endpoint::Current,
     gate::Gate,
-    handler::{Origin, handle},
+    handler::{Origin, Place, handle},
     limits::Limits,
     log::{HandshakeFailure, Tls},
     websocket::Tunnel,
@@ -56,10 +56,12 @@ impl Connection {
         };
         let session = stream.get_ref().1;
         let is_http2 = session.alpn_protocol() == Some(b"h2");
+        let tls = Tls::of(session);
         let session = Session {
             server_name: session.server_name().map(str::to_ascii_lowercase),
-            tls: Some(Tls::of(session)),
+            tls: Some(tls),
         };
+        self.current.get().metrics.handshake(tls);
         if is_http2 {
             self.serve_http2(stream, session).await;
         } else {
@@ -93,8 +95,8 @@ impl Connection {
             .with_upgrades();
         self.drive(connection, |c| c.graceful_shutdown(), &origin)
             .await;
-        if let Some(tunnel) = origin.take_tunnel() {
-            self.serve_websocket(tunnel).await;
+        if let Some((tunnel, place)) = origin.take_tunnel() {
+            self.serve_websocket(tunnel, place).await;
         }
     }
 
@@ -117,14 +119,14 @@ impl Connection {
             .await;
     }
 
-    /// Has no natural end to wait for, so it ends at once when the address is
-    /// closed. Clients connect again.
-    async fn serve_websocket(&mut self, tunnel: Tunnel) {
+    /// Has no natural end to wait for, so it ends at once when the address is closed, or when
+    /// its route is gone or has changed. Clients connect again.
+    async fn serve_websocket(&mut self, tunnel: Tunnel, place: Place) {
         let activity = Activity::new(None);
         tokio::select! {
             () = tunnel.run(&activity) => {}
             () = activity.stalled(self.limits.websocket_idle) => {}
-            () = self.current.closed() => {}
+            () = self.current.ended(|listener| !place.still_exists(listener)) => {}
         }
     }
 
@@ -138,6 +140,7 @@ impl Connection {
             activity: Activity::new(None),
             deliveries: Deliveries::default(),
             tunnel: Mutex::default(),
+            place: Mutex::default(),
         })
     }
 

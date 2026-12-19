@@ -73,6 +73,11 @@ impl Current {
         self.0.borrow().clone()
     }
 
+    /// Completes when the endpoint is closed or a listener comes into force that `ends` it.
+    pub async fn ended(&mut self, ends: impl Fn(&Listener) -> bool) {
+        let _ = self.0.wait_for(|listener| ends(listener)).await;
+    }
+
     /// Completes when the endpoint is closed.
     pub async fn closed(&mut self) {
         while self.0.changed().await.is_ok() {}

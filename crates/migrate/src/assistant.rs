@@ -15,7 +15,7 @@ use std::{
 
 use elisx_config::Config;
 use elisx_import::{Import, apache, caddy, haproxy, nginx};
-use elisx_tls::examine;
+use elisx_tls::{Checked, examine};
 
 use self::{
     detect::{Found, Kind, listening, web_servers},
@@ -87,7 +87,7 @@ pub fn run() -> ExitCode {
         println!("\nWritten, but 3lisx would refuse it. Correct {target}, then `3lisx check`.");
         return ExitCode::FAILURE;
     }
-    let Some(config) = checked else {
+    let Some(Checked { config, .. }) = checked else {
         return ExitCode::FAILURE;
     };
     if server.running {
@@ -117,7 +117,7 @@ fn offer_trial(old: &str, text: &str, config: &Config) {
             return;
         }
     };
-    let (Some(trial_config), _) = examine(&trial, true) else {
+    let (Some(checked), _) = examine(&trial, true) else {
         println!("\nNo trial: 3lisx refuses the configuration with the moved ports.");
         return;
     };
@@ -140,7 +140,7 @@ fn offer_trial(old: &str, text: &str, config: &Config) {
         trial::stop();
         return;
     }
-    match probe::wait_for_same(&trial_config, &before) {
+    match probe::wait_for_same(&checked.config, &before) {
         Ok(()) => println!("In the trial, 3lisx answers every host as {old} does."),
         Err(differences) => println!(
             "In the trial, these hosts answer differently:\n{differences}\n\

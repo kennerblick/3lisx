@@ -10,7 +10,12 @@ use prometheus_client::{
     registry::{Registry, Unit},
 };
 
-use crate::{backend::Upstream, clients::Clients, limits::Limit, log::lost_lines};
+use crate::{
+    backend::Upstream,
+    clients::Clients,
+    limits::Limit,
+    log::{Tls, lost_lines},
+};
 
 const DURATIONS: [f64; 13] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
@@ -33,6 +38,7 @@ struct Inner {
     connections: Gauge,
     connections_refused: Counter,
     limited: Family<LimitLabels, Counter>,
+    handshakes: Family<Tls, Counter>,
     backends: Family<BackendLabels, Gauge>,
     certificates: Family<CertificateLabels, Gauge>,
 }
@@ -121,6 +127,7 @@ impl Metrics {
             connections: Gauge::default(),
             connections_refused: Counter::default(),
             limited: Family::default(),
+            handshakes: Family::default(),
             backends: Family::default(),
             certificates: Family::default(),
             clients,
@@ -159,6 +166,11 @@ impl Metrics {
             inner.limited.clone(),
         );
         registry.register(
+            "tls_handshakes",
+            "Finished TLS handshakes by version and group of the key exchange",
+            inner.handshakes.clone(),
+        );
+        registry.register(
             "log_lines_lost",
             "Lines that could not be written or had to wait too long",
             lost_lines(),
@@ -190,6 +202,10 @@ impl Metrics {
 
     pub fn connection_refused(&self) {
         self.0.connections_refused.inc();
+    }
+
+    pub fn handshake(&self, tls: Tls) {
+        self.0.handshakes.get_or_create(&tls).inc();
     }
 
     pub fn limited(&self, limit: Limit) {

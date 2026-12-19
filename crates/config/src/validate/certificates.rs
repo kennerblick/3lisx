@@ -59,15 +59,16 @@ fn check_automatic(report: &mut Report, at: &str, certificate: &Certificate, con
             format!("{host:?} needs a certificate from files, wildcards cannot be automatic"),
         );
     }
-    let reachable = config
-        .listeners
-        .iter()
-        .any(|l| l.protocol == Protocol::Http && l.address.port() == CHALLENGE_PORT);
+    let reachable = config.listeners.iter().any(|l| {
+        l.protocol == Protocol::Http
+            && l.address.port() == CHALLENGE_PORT
+            && !l.address.ip().is_loopback()
+    });
     if !reachable {
         report.warn(
             at,
-            "there is no http listener on port 80, where the certificate authority checks \
-             the domain; this only works if the port is forwarded",
+            "there is no http listener on port 80 of a public address, where the certificate \
+             authority checks the domain; this only works if the port is forwarded",
         );
     }
 }

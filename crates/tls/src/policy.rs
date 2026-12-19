@@ -8,10 +8,13 @@ use rustls::{
         CryptoProvider, SupportedKxGroup,
         aws_lc_rs::{cipher_suite as suite, default_provider, kx_group},
     },
-    server::{ClientHello, ResolvesServerCert},
+    server::{ClientHello, ResolvesServerCert, ServerSessionMemoryCache},
     sign::{CertifiedKey, SingleCertAndKey},
     version::{TLS12, TLS13},
 };
+
+/// Each visitor leaves two. With more visitors at a time, the oldest are forgotten.
+const SESSIONS: usize = 4096;
 
 // Every list is complete and in order of preference. Nothing is taken over from
 // the library defaults, so an update of rustls cannot change the policy.
@@ -73,7 +76,7 @@ pub fn server_config(
         .with_protocol_versions(versions)?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(ByServerName(certificates)));
-    Ok(config)
+    Ok(with_options(config))
 }
 
 /// Builds the server side for the management address, with the algorithms of the
@@ -83,7 +86,18 @@ pub fn management_config(certificate: CertifiedKey) -> Result<ServerConfig, Erro
         .with_protocol_versions(&[&TLS13])?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(SingleCertAndKey::from(certificate)));
-    Ok(config)
+    Ok(with_options(config))
+}
+
+/// Everything besides the algorithms. Sessions are only kept in memory, each listener for
+/// itself. The ticketer, which would put them into the hands of clients, stays off.
+fn with_options(mut config: ServerConfig) -> ServerConfig {
+    config.session_storage = ServerSessionMemoryCache::new(SESSIONS);
+    config.ignore_client_order = true;
+    config.require_ems = true;
+    config.max_early_data_size = 0;
+    config.send_half_rtt_data = false;
+    config
 }
 
 /// Builds the client side for connections to backends, with the algorithms of the

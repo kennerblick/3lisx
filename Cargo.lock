@@ -529,6 +529,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "toml_edit",
+ "zeroize",
 ]
 
 [[package]]
@@ -545,8 +546,10 @@ dependencies = [
  "hyper-util",
  "instant-acme",
  "rcgen",
+ "rustix",
  "serde_json",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -556,6 +559,7 @@ dependencies = [
  "http",
  "serde",
  "toml",
+ "zeroize",
 ]
 
 [[package]]
@@ -661,6 +665,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-webpki",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -1538,6 +1543,7 @@ dependencies = [
  "time",
  "x509-parser",
  "yasna",
+ "zeroize",
 ]
 
 [[package]]

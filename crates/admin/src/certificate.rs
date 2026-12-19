@@ -1,10 +1,11 @@
-use std::{error::Error, path::Path};
+use std::{error::Error, fs, path::Path};
 
 use aws_lc_rs::digest::{SHA256, digest};
-use elisx_config::{CertificateFiles, is_private, replace_file};
-use elisx_tls::{CertifiedKey, load_certificate};
+use elisx_config::{create_file, read_private};
+use elisx_tls::{CertifiedKey, parse_certificate};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
 use time::{Duration, OffsetDateTime};
+use zeroize::Zeroizing;
 
 const VALIDITY: Duration = Duration::days(3650);
 
@@ -13,19 +14,23 @@ const VALIDITY: Duration = Duration::days(3650);
 pub fn load_or_create(directory: &Path) -> Result<CertifiedKey, String> {
     let chain = directory.join("certificate.pem");
     let key = directory.join("key.pem");
-    if !chain.exists() && !key.exists() {
+    if !chain.exists() {
         create(&chain, &key).map_err(|e| format!("cannot create a certificate: {e}"))?;
     }
-    if !is_private(&key).map_err(|e| format!("cannot access {key:?}: {e}"))? {
-        return Err(format!("{key:?} is accessible to other users"));
-    }
-    load_certificate(&CertificateFiles {
-        chain: chain.to_string_lossy().into(),
-        key: key.to_string_lossy().into(),
-    })
+    let key_pem = read_private(&key).map_err(|e| format!("cannot use {key:?}: {e}"))?;
+    let chain_pem = fs::read(&chain).map_err(|e| format!("cannot read {chain:?}: {e}"))?;
+    parse_certificate(&chain_pem, &key_pem).map_err(|e| format!("{chain:?} and {key:?}: {e}"))
 }
 
+/// A process that does the same at this moment, or that was interrupted after the first
+/// file, does no harm: the certificate always fits the key that is there.
 fn create(chain: &Path, key: &Path) -> Result<(), Box<dyn Error>> {
+    if !key.exists() {
+        let new = Zeroizing::new(KeyPair::generate()?.serialize_pem());
+        create_file(key, new.as_bytes(), 0o600)?;
+    }
+    let pem = read_private(key)?;
+    let pair = Zeroizing::new(KeyPair::from_pem(std::str::from_utf8(&pem)?)?);
     let mut params = CertificateParams::new(["localhost", "127.0.0.1", "::1"].map(String::from))?;
     params.distinguished_name = DistinguishedName::new();
     params
@@ -33,10 +38,8 @@ fn create(chain: &Path, key: &Path) -> Result<(), Box<dyn Error>> {
         .push(DnType::CommonName, "3lisx management");
     params.not_before = OffsetDateTime::now_utc() - Duration::DAY;
     params.not_after = OffsetDateTime::now_utc() + VALIDITY;
-    let pair = KeyPair::generate()?;
-    let certificate = params.self_signed(&pair)?;
-    replace_file(key, pair.serialize_pem().as_bytes(), 0o600)?;
-    replace_file(chain, certificate.pem().as_bytes(), 0o644)?;
+    let certificate = params.self_signed(&*pair)?;
+    create_file(chain, certificate.pem().as_bytes(), 0o644)?;
     Ok(())
 }
 
@@ -46,4 +49,52 @@ pub fn fingerprint(certificate: &CertifiedKey) -> String {
     let hash = digest(&SHA256, leaf);
     let bytes = hash.as_ref().iter().map(|byte| format!("{byte:02X}"));
     bytes.collect::<Vec<_>>().join(":")
+}
+
+#[cfg(unix)]
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, thread};
+
+    use super::*;
+
+    struct Directory(PathBuf);
+
+    impl Directory {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("elisx-{name}-{}", std::process::id()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn simultaneous_starts_agree_on_one_certificate() {
+        for _ in 0..20 {
+            let directory = Directory::new("race");
+            let all: Vec<_> = thread::scope(|scope| {
+                let start = || fingerprint(&load_or_create(&directory.0).unwrap());
+                let starts: Vec<_> = (0..4).map(|_| scope.spawn(start)).collect();
+                starts.into_iter().map(|s| s.join().unwrap()).collect()
+            });
+            assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
+            assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn interrupted_creation_is_completed() {
+        let directory = Directory::new("interrupted");
+        load_or_create(&directory.0).unwrap();
+        let key = fs::read(directory.0.join("key.pem")).unwrap();
+        fs::remove_file(directory.0.join("certificate.pem")).unwrap();
+        load_or_create(&directory.0).unwrap();
+        assert_eq!(fs::read(directory.0.join("key.pem")).unwrap(), key);
+    }
 }

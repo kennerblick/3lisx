@@ -7,8 +7,8 @@ use std::process::Stdio;
 
 use common::{
     Backend,
-    https::{Https, create_certificate},
-    read_all, status,
+    https::{Https, create_certificate, create_expired_certificate},
+    load, read_all, status,
 };
 use elisx_proxy::Limits;
 use tokio::{io::AsyncWriteExt, process::Command};
@@ -126,4 +126,36 @@ async fn session_of_one_site_is_worthless_for_another() {
     openssl(&https, "a.example", "-sess_out").await;
     let other_site = openssl(&https, "b.example", "-sess_in").await;
     assert!(other_site.contains("New, TLSv1.3"), "{other_site}");
+}
+
+/// An attacker who can write to the directory exchanges the files right after the check.
+#[tokio::test(flavor = "multi_thread")]
+async fn certificates_are_used_as_they_were_checked() {
+    let backend = Backend::start().await;
+    let mut https = Https::start(backend.address, Limits::default());
+    let checked = https.directory.join("checked");
+    std::fs::copy(https.directory.join("a.example"), &checked).unwrap();
+    let (config, certificates) = load(&https.config);
+
+    create_certificate(&https.directory, "a.example");
+    https.proxy.activate_loaded(&config, &certificates).unwrap();
+    assert!(https.curl("a.example", "checked", &[]).await.0);
+    assert!(!https.curl("a.example", "a.example", &[]).await.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn certificates_that_failed_the_check_are_not_activated() {
+    let backend = Backend::start().await;
+    let mut https = Https::start(backend.address, Limits::default());
+    let good = https.directory.join("good");
+    std::fs::copy(https.directory.join("a.example"), &good).unwrap();
+
+    create_expired_certificate(&https.directory, "a.example");
+    let config = https.config.clone();
+    let error = https.proxy.activate(&config).unwrap_err();
+    assert!(error.contains("has not passed the checks"), "{error}");
+    let (config, _) = load(&https.config);
+    let nothing = elisx_tls::LoadedCertificates::default();
+    assert!(https.proxy.activate_loaded(&config, &nothing).is_err());
+    assert!(https.curl("a.example", "good", &[]).await.0);
 }

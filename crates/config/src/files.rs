@@ -1,7 +1,10 @@
 use std::{
-    io::{self, ErrorKind},
+    fs::{self, File, Metadata},
+    io::{self, ErrorKind, Read},
     path::Path,
 };
+
+use zeroize::Zeroizing;
 
 use crate::{Config, Problem, problem::Report};
 
@@ -71,39 +74,87 @@ fn check_log(report: &mut Report, at: String, path: &Path) {
 
 /// A file that 3lisx wrote itself, or will write.
 fn check_stored_file(report: &mut Report, at: String, path: &str) {
-    match is_private(Path::new(path)) {
-        Ok(true) => {}
-        Ok(false) => report.error(
-            at,
-            format!("{path:?} is accessible to other users, run chmod 600 on it"),
-        ),
+    match check_private(Path::new(path)) {
+        Ok(_) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => report.warn(
             at,
             "no certificate yet, HTTPS is refused for its hosts until it has been obtained",
         ),
-        Err(e) => report.error(at, format!("cannot access {path:?}: {e}")),
+        Err(e) => report.error(at, format!("cannot use {path:?}: {e}")),
     }
 }
 
-/// Whether only the owner has access, as for all files that 3lisx writes itself.
-pub fn is_private(path: &Path) -> io::Result<bool> {
-    let meta = std::fs::metadata(path)?;
-    Ok(meta.is_file() && mode(&meta) & 0o077 == 0)
+/// Reads a file that only its owner may access, as all keys that 3lisx writes itself.
+pub fn read_private(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
+    let expected = check_private(path)?;
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    if identity(&meta) != identity(&expected) {
+        return Err(io::Error::other("it was replaced at this moment"));
+    }
+    let size = usize::try_from(meta.len()).unwrap_or_default();
+    // One more byte, so that the buffer never grows and leaves a copy behind.
+    let mut content = Zeroizing::new(Vec::with_capacity(size + 1));
+    file.read_to_end(&mut content)?;
+    Ok(content)
+}
+
+/// A file of somebody else in the same directory, or a link to one, is a sign of an attack.
+fn check_private(path: &Path) -> io::Result<Metadata> {
+    let meta = fs::symlink_metadata(path)?;
+    let refuse = |reason| Err(io::Error::new(ErrorKind::PermissionDenied, reason));
+    if !meta.is_file() {
+        return refuse("it is a link or no regular file");
+    }
+    if mode(&meta) & 0o077 != 0 {
+        return refuse("it is accessible to other users, run chmod 600 on it");
+    }
+    let directory = fs::metadata(path.parent().unwrap_or(Path::new("/")))?;
+    if owner(&meta) != owner(&directory) {
+        return refuse("it does not belong to the owner of its directory");
+    }
+    Ok(meta)
 }
 
 #[cfg(unix)]
-fn mode(meta: &std::fs::Metadata) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    meta.permissions().mode()
+use unix::{identity, mode, owner};
+
+#[cfg(unix)]
+mod unix {
+    use std::{fs::Metadata, os::unix::fs::MetadataExt};
+
+    pub fn mode(meta: &Metadata) -> u32 {
+        meta.mode()
+    }
+
+    pub fn owner(meta: &Metadata) -> u32 {
+        meta.uid()
+    }
+
+    pub fn identity(meta: &Metadata) -> (u64, u64) {
+        (meta.dev(), meta.ino())
+    }
 }
 
+/// Only for development.
 #[cfg(not(unix))]
-fn mode(_: &std::fs::Metadata) -> u32 {
-    0
+use other::{identity, mode, owner};
+
+#[cfg(not(unix))]
+mod other {
+    use std::fs::Metadata;
+
+    pub fn mode(_: &Metadata) -> u32 {
+        0
+    }
+
+    pub fn owner(_: &Metadata) {}
+
+    pub fn identity(_: &Metadata) {}
 }
 
 /// Group access is allowed: `root:elisx 0640` is a common, sound setup.
-fn exposed(meta: &std::fs::Metadata) -> bool {
+fn exposed(meta: &Metadata) -> bool {
     mode(meta) & 0o007 != 0
 }
 
@@ -134,5 +185,39 @@ mod tests {
         let counts = [count(0o640), count(0o644)];
         std::fs::remove_file(&path).unwrap();
         assert_eq!(counts, [0, 1]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_neither_links_nor_shared() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let directory = std::env::temp_dir().join(format!("elisx-private-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let (file, link) = (directory.join("file"), directory.join("link"));
+        let allow = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        fs::write(&file, "secret").unwrap();
+        symlink(&file, &link).unwrap();
+
+        allow(0o600);
+        assert_eq!(read_private(&file).unwrap().as_slice(), b"secret");
+        assert!(read_private(&link).is_err());
+        assert!(read_private(&directory).is_err());
+        allow(0o640);
+        assert!(read_private(&file).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_belong_to_the_owner_of_the_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let shared = std::env::temp_dir();
+        let file = shared.join(format!("elisx-owner-{}", std::process::id()));
+        fs::write(&file, "secret").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let is_own = owner(&fs::metadata(&file).unwrap()) == owner(&fs::metadata(&shared).unwrap());
+        let result = read_private(&file);
+        fs::remove_file(&file).unwrap();
+        assert_eq!(result.is_ok(), is_own);
     }
 }

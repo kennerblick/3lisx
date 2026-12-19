@@ -2,7 +2,7 @@ use x509_parser::{certificate::X509Certificate, extensions::GeneralName};
 
 use super::{Finding, error};
 
-pub(super) fn check_names(leaf: &X509Certificate, hosts: &[&str]) -> Vec<Finding> {
+pub(super) fn check_names(leaf: &X509Certificate, hosts: &[String]) -> Vec<Finding> {
     // The common name is ignored, as in browsers.
     let names: Vec<&str> = match leaf.subject_alternative_name() {
         Ok(Some(extension)) => extension

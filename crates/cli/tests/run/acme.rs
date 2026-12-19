@@ -3,11 +3,13 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread::sleep,
     time::Duration,
 };
+
+use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384, date_time_ymd};
 
 use crate::common::{Running, create_certificate, free_port};
 
@@ -21,6 +23,22 @@ struct Pebble {
 impl Pebble {
     /// Uses the certificate that 3lisx trusts.
     fn start(directory: &Path, port: u16, challenge_port: u16, lifetime: u32) -> Self {
+        Self::start_with(
+            directory,
+            port,
+            challenge_port,
+            lifetime,
+            &[("PEBBLE_VA_NOSLEEP", "1")],
+        )
+    }
+
+    fn start_with(
+        directory: &Path,
+        port: u16,
+        challenge_port: u16,
+        lifetime: u32,
+        settings: &[(&str, &str)],
+    ) -> Self {
         let management_port = free_port();
         let (chain, key) = (
             directory.join("localhost"),
@@ -44,7 +62,7 @@ impl Pebble {
         let process = Command::new("pebble")
             .arg("-config")
             .arg(file)
-            .env("PEBBLE_VA_NOSLEEP", "1")
+            .envs(settings.iter().copied())
             .stdout(Stdio::null())
             .spawn();
         assert!(process.is_ok(), "pebble is missing, see docs/TESTING.md");
@@ -219,5 +237,98 @@ fn advice_of_the_authority_is_followed() {
     pebble.advise_renewal(&first);
     site.server.signal("HUP");
     site.server.wait_for("certificates activated");
-    assert_ne!(stored_certificate(&directory.join("storage")), first);
+    let second = stored_certificate(&directory.join("storage"));
+    assert_ne!(second, first);
+
+    // An authority that always says so must not cause one order after another.
+    pebble.advise_renewal(&second);
+    site.server.signal("HUP");
+    site.server.wait_for("reloaded");
+    sleep(Duration::from_secs(5));
+    assert_eq!(stored_certificate(&directory.join("storage")), second);
+}
+
+/// The authority takes longer for its check than the time between the reloads.
+#[test]
+fn reload_does_not_interrupt_an_order() {
+    let authority = free_port();
+    let mut site = Site::start(authority);
+    site.server.wait_for("certificate failed");
+    let directory = site.server.directory.clone();
+    let settings = [("PEBBLE_VA_SLEEPTIME", "4"), ("PEBBLE_AUTHZREUSE", "0")];
+    let _pebble = Pebble::start_with(&directory, authority, site.http, 90 * DAY, &settings);
+
+    let is_obtained = (0..15).any(|_| {
+        site.server.signal("HUP");
+        sleep(Duration::from_secs(1));
+        site.certificate().is_some()
+    });
+    assert!(is_obtained);
+}
+
+/// Where the certificate for a configuration is stored.
+fn stored_file(config: &str) -> PathBuf {
+    let config = elisx_config::parse(config).unwrap();
+    config.acme.unwrap().certificate_file("site").into()
+}
+
+/// Puts a certificate in the place of the stored one.
+fn store(directory: &Path, config: &str, change: impl FnOnce(&mut CertificateParams)) {
+    let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+    let mut params = CertificateParams::new(vec!["localhost".into()]).unwrap();
+    change(&mut params);
+    let file = stored_file(config);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let mut private = file.parent().unwrap();
+    while private != directory {
+        fs::set_permissions(private, fs::Permissions::from_mode(0o700)).unwrap();
+        private = private.parent().unwrap();
+    }
+    let pem = key.serialize_pem() + &params.self_signed(&key).unwrap().pem();
+    fs::write(&file, pem).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn expired_certificate_is_not_shown_to_visitors() {
+    let (http, https) = (free_port(), free_port());
+    let server = Running::start(&format!("acme-{http}"), |directory| {
+        create_certificate(directory, "localhost");
+        let config = config(&directory.join("storage"), free_port(), http, https);
+        store(directory, &config, |params| {
+            params.not_after = date_time_ymd(2020, 1, 1);
+        });
+        config
+    });
+    let mut site = Site {
+        server,
+        http,
+        https,
+    };
+    site.server.wait_for("certificate failed");
+    assert!(site.http_works());
+    assert_eq!(site.certificate(), None);
+}
+
+#[test]
+fn storage_that_others_can_change_is_refused() {
+    let (http, https) = (free_port(), free_port());
+    let directory = std::env::temp_dir().join(format!("elisx-shared-{http}"));
+    fs::create_dir(&directory).unwrap();
+    let storage = directory.join("storage");
+    let config = config(&storage, free_port(), http, https);
+    store(&directory, &config, |_| {});
+    fs::set_permissions(&storage, fs::Permissions::from_mode(0o777)).unwrap();
+    fs::write(directory.join("config.toml"), config).unwrap();
+    let output = Command::new(crate::program())
+        .arg("run")
+        .arg(directory.join("config.toml"))
+        .env("STATE_DIRECTORY", &directory)
+        .env("RUNTIME_DIRECTORY", &directory)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&directory).unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(error.contains("is accessible to other users"), "{error}");
 }

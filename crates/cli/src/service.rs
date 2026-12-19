@@ -3,7 +3,7 @@ use std::{fs, time::SystemTime};
 use elisx_certs::Certificates;
 use elisx_config::{Config, Problem};
 use elisx_proxy::{CertificateInUse, Limits, Server, event};
-use elisx_tls::examine;
+use elisx_tls::{Checked, LoadedCertificates, examine};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::history::{History, Origin, version_of};
@@ -13,6 +13,8 @@ pub struct Service {
     path: String,
     config: Config,
     server: Server,
+    /// In force, whatever their files contain in the meantime.
+    loaded: LoadedCertificates,
     pub certificates: Certificates,
     /// Name of the configuration in force, as in the history.
     pub version: String,
@@ -37,9 +39,13 @@ impl From<String> for Failure {
 
 impl Service {
     /// Expects a configuration that passed all checks, and its text.
-    pub fn start(path: &str, config: Config, text: &str) -> Result<Self, String> {
+    pub fn start(path: &str, checked: Checked, text: &str) -> Result<Self, String> {
+        let Checked {
+            config,
+            certificates: loaded,
+        } = checked;
         Certificates::prepare(&config)?;
-        let server = Server::start(&config, Limits::default())?;
+        let server = Server::start(&config, &loaded, Limits::default())?;
         let mut certificates = Certificates::default();
         certificates.manage(&config, server.challenges());
         log_addresses(&server);
@@ -48,6 +54,7 @@ impl Service {
             path: path.into(),
             config,
             server,
+            loaded,
             certificates,
             version: version_of(text),
             text: text.into(),
@@ -77,8 +84,15 @@ impl Service {
     /// Keeps the configuration in force, even if its file has changed since: only a
     /// person decides when changes are activated.
     pub fn use_new_certificates(&mut self) {
-        match self.server.activate(&self.config) {
-            Ok(()) => event("certificates activated", "existing connections continue"),
+        let (renewed, problems) = self.loaded.renewed(&self.config);
+        for problem in &problems {
+            eprintln!("{problem}");
+        }
+        match self.server.activate(&self.config, &renewed) {
+            Ok(()) => {
+                self.loaded = renewed;
+                event("certificates activated", "existing connections continue");
+            }
             Err(message) => {
                 event("certificates not activated, trying again", message);
                 self.certificates.remind();
@@ -104,18 +118,23 @@ impl Service {
     }
 
     fn try_to_activate(&mut self, text: &str, origin: &Origin) -> Result<Vec<Problem>, Failure> {
-        let (config, problems) = examine(text, true);
+        let (checked, problems) = examine(text, true);
         for problem in &problems {
             eprintln!("{problem}");
         }
-        let Some(config) = config else {
+        let Some(checked) = checked else {
             let message = "the configuration has errors".into();
             return Err(Failure { message, problems });
         };
+        let Checked {
+            config,
+            certificates,
+        } = checked;
         Certificates::prepare(&config)?;
-        self.server.activate(&config)?;
+        self.server.activate(&config, &certificates)?;
         self.certificates.manage(&config, self.server.challenges());
         self.config = config;
+        self.loaded = certificates;
         self.version = version_of(text);
         self.text = text.into();
         record(text, origin);
