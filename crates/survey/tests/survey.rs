@@ -77,8 +77,8 @@ async fn a_site_is_surveyed() {
         ids,
         [
             "server-login",
-            "php",
             "cookies",
+            "php",
             "rewrites",
             "cacheable",
             "websocket"
@@ -88,7 +88,7 @@ async fn a_site_is_surveyed() {
     assert_eq!(report.left_out, 1);
     assert_eq!(report.server.as_deref(), Some("nginx/1.28.0"));
     assert!(!report.limit_reached);
-    let php = &report.findings[1];
+    let php = &report.findings[2];
     assert_eq!(php.count, 1, "the link and the header of the same page");
 }
 

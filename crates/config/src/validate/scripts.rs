@@ -10,8 +10,7 @@ pub(super) fn check_scripts(report: &mut Report, at: &str, site: &Site, config: 
             if route.root.is_none() {
                 report.error(format!("{at}.index"), "only possible with \"root\"");
             }
-            check_index(report, &at, index);
-            check_programs(report, &at, site, route, index);
+            check_index(report, &at, site, route, index);
         }
     }
 }
@@ -47,14 +46,12 @@ fn check_script_root(report: &mut Report, at: &str, route: &Route, speaks_fastcg
     }
 }
 
-fn check_index(report: &mut Report, at: &str, index: &[String]) {
+fn check_index(report: &mut Report, at: &str, site: &Site, route: &Route, index: &[String]) {
     if index.is_empty() {
         report.error(format!("{at}.index"), "at least one name is required");
     }
     for (i, name) in index.iter().enumerate() {
-        let is_usual = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
-        if name.is_empty() || name.starts_with('.') || !name.bytes().all(is_usual) {
-            let message = format!("invalid name {name:?}, use letters, digits, '-', '_' and '.'");
+        if let Err(message) = check_start_page(site, route, name) {
             report.error(format!("{at}.index[{i}]"), message);
         }
         if index[..i].contains(name) {
@@ -63,26 +60,33 @@ fn check_index(report: &mut Report, at: &str, index: &[String]) {
     }
 }
 
-/// A start page that is a program needs a route that runs it, with the same login, because
-/// visitors reach it through the path of the directory.
-fn check_programs(report: &mut Report, at: &str, site: &Site, route: &Route, index: &[String]) {
-    let endings = site.program_endings();
-    let programs = index.iter().enumerate();
-    for (i, name) in programs.filter(|(_, name)| is_program(name, &endings)) {
-        let mut runs = site
-            .routes
-            .iter()
-            .filter(|other| other.script_root.is_some() && is_below(route, other))
-            .filter(|other| can_run(other, name))
-            .peekable();
-        let here = format!("{at}.index[{i}]");
-        if runs.peek().is_none() {
-            let message = format!("no route with \"script_root\" below this path runs {name:?}");
-            report.error(here, message);
-        } else if let Some(other) = runs.find(|r| site.login_of(r) != site.login_of(route)) {
-            let message = format!("the route {:?} needs the same login", other.title());
-            report.error(here, message);
-        }
+/// Whether the route can deliver this file for a directory. A program needs a route that runs
+/// it, with the same login, because visitors reach it through the path of the directory.
+pub fn check_start_page(site: &Site, route: &Route, name: &str) -> Result<(), String> {
+    let is_usual = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    if name.is_empty() || name.starts_with('.') || !name.bytes().all(is_usual) {
+        return Err(format!(
+            "invalid name {name:?}, use letters, digits, '-', '_' and '.'"
+        ));
+    }
+    if !is_program(name, &site.program_endings()) {
+        return Ok(());
+    }
+    let scripts = site.routes.iter().filter(|r| r.script_root.is_some());
+    let mut runs = scripts
+        .filter(|other| is_below(route, other) && can_run(other, name))
+        .peekable();
+    if runs.peek().is_none() {
+        return Err(format!(
+            "no route with \"script_root\" below this path runs {name:?}"
+        ));
+    }
+    match runs.find(|other| site.login_of(other) != site.login_of(route)) {
+        Some(other) => Err(format!(
+            "the route {:?} needs the same login",
+            other.title()
+        )),
+        None => Ok(()),
     }
 }
 

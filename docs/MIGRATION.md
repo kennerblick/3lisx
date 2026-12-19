@@ -11,8 +11,8 @@ without forms or logins, and nothing that `robots.txt` excludes. The report list
 
 | Section | Meaning |
 | --- | --- |
-| Obstacles | Does not work with 3lisx as it is: PHP through FastCGI, a login by the web server, client certificates |
-| Notes | Works, but differs or needs a look: redirects to other paths, HTTP/3, cookies, server errors |
+| Obstacles | Does not work with 3lisx as it is: a login by the web server, client certificates |
+| Notes | Works, but differs or needs a look: PHP, redirects to other paths, HTTP/3, cookies, server errors |
 | Supported | Works with 3lisx, some with a setting: WebSocket, server-sent events, compression, answers marked for caching |
 
 Each finding says how certain it is (`certain`, `likely`, `hint`) and where it was seen.
@@ -86,10 +86,11 @@ The notes appear separately, each with file and line:
 
 ### Sites that are commented out
 
-3lisx has no passwords, address rules, conditions or regular expressions, and for a login it
-needs a [server such as Authelia](ARCHITECTURE.md#login). A location that needs something else
-is left out. If another route would then answer its requests, for example `/` for
-a protected `/admin`, the whole site is commented out, and the reason is written above it.
+3lisx has no passwords, address rules, conditions or regular expressions except for
+[endings](#php), and for a login it needs a [server such as Authelia](ARCHITECTURE.md#login).
+A location that needs something else is left out. If another route would then answer its
+requests, for example `/` for a protected `/admin`, the whole site is commented out, and the
+reason is written above it.
 The same happens with settings that the import does not know, and with a wildcard such as
 `*.example.com` if `admin.example.com` is missing in the result.
 
@@ -103,6 +104,9 @@ application itself.
 | `listen`, `server_name` | Listeners and hosts. Sites without a host name are left out |
 | `ssl_certificate`, `ssl_certificate_key` | Certificate from files |
 | `location` with a path, also with `=` and `^~` | Route |
+| `location ~ \.php$` and similar | Route for an [ending](#php) |
+| `fastcgi_pass`, `fastcgi_param` | [PHP](#php) |
+| `index` | `index`, without the programs that no route runs |
 | `proxy_pass`, `upstream` | Upstream. The path must stay the same |
 | `root`, `alias`, `try_files $uri $uri/ =404` | Directory with files. With `alias`, it must end with the path of the location |
 | `return` and `rewrite` that redirect | Redirect with status 307 |
@@ -111,6 +115,32 @@ application itself.
 | `add_header`, `proxy_hide_header` | `headers`, for a whole site |
 | `auth_request`, `auth_request_set`, `error_page 401` | [Login](ARCHITECTURE.md#login), see below |
 | `access_log`, `error_log` | [Logs](ARCHITECTURE.md#logs) in `/var/log/3lisx`, see below |
+
+### PHP
+
+`location ~ \.php$` becomes a route with `ending = ".php"`. This also works for other endings,
+several such as `\.(php|phtml)$`, `\.php(/|$)`, `~*`, and for a directory, `^/app/.*\.php$`.
+
+- In NGINX, a regular expression wins against a path without `^~`. In 3lisx the longest path
+  always wins. The import therefore repeats the route for each of these paths.
+- With the same ending, the first location counts, and those inside another one before those
+  around it.
+- 3lisx finds more than most expressions: `/a.PHP` and `/a.php/b`, and of several endings the
+  first. If such a request needs a login in NGINX that it would not need any more, the site is
+  commented out.
+- NGINX shows the source code of files that no location runs, such as `a.php.bak`. 3lisx never
+  does.
+
+`fastcgi_pass` is translated for a single script and for an ending if scripts see the same as
+before. The files `fastcgi_params`, `fastcgi.conf` and `snippets/fastcgi-php.conf` of Debian and
+Ubuntu are possible. Reasons for commenting out the site are
+
+- other values of `fastcgi_param`, such as `PHP_ADMIN_VALUE` or a `SCRIPT_FILENAME` outside of
+  `root`,
+- `\.php(/|$)` with `fastcgi_pass`, because 3lisx does not run `/a.php/b`,
+- a script that answers for missing files: `try_files $uri $uri/ /index.php`.
+
+3lisx needs the right to use the socket, see [PHP](ARCHITECTURE.md#php).
 
 ### Logins
 
@@ -366,7 +396,8 @@ has a note. A site is also commented out if its directory contains
 
 - a `.htaccess` that Apache would read. Move its settings to the main configuration and import
   again, or translate them by hand.
-- programs such as `index.php`. 3lisx cannot run them yet.
+- programs such as `index.php`. 3lisx can run [PHP](ARCHITECTURE.md#php), but this import does
+  not translate it.
 - files or directories that Apache protects.
 - something that the import may not read.
 

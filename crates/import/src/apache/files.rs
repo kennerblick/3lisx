@@ -195,7 +195,7 @@ impl Search<'_, '_> {
         let special = endings.find(|(end, _)| name.split('.').skip(1).any(|part| part == end));
         if let Some(&(_, line)) = special {
             let message = format!(
-                "Apache runs or changes files like {path}, but 3lisx would show their source code"
+                "Apache runs or changes files like {path}, but the import does not translate this"
             );
             self.doubt(line, &message);
         }

@@ -15,7 +15,12 @@ const GROUPS: &[Group] = &[
         "3lisx decides this itself",
         "absolute_redirect aio aio_write client_body_buffer_size client_body_in_file_only \
          client_body_in_single_buffer client_body_temp_path client_header_buffer_size \
-         connection_pool_size daemon default_type directio directio_alignment env events http2 \
+         connection_pool_size daemon default_type directio directio_alignment env events \
+         fastcgi_buffer_size fastcgi_buffering fastcgi_buffers fastcgi_busy_buffers_size \
+         fastcgi_catch_stderr fastcgi_force_ranges fastcgi_ignore_client_abort fastcgi_index \
+         fastcgi_keep_conn fastcgi_limit_rate fastcgi_max_temp_file_size \
+         fastcgi_request_buffering fastcgi_send_lowat fastcgi_socket_keepalive \
+         fastcgi_split_path_info fastcgi_temp_file_write_size fastcgi_temp_path http2 \
          http2_body_preread_size http2_chunk_size http2_idle_timeout \
          http2_max_concurrent_streams http2_max_field_size http2_max_header_size \
          http2_max_requests http2_recv_buffer_size http2_recv_timeout ignore_invalid_headers \
@@ -72,7 +77,11 @@ const GROUPS: &[Group] = &[
     (
         Differs,
         "responses are not cached",
-        "proxy_cache proxy_cache_background_update proxy_cache_bypass proxy_cache_key \
+        "fastcgi_cache fastcgi_cache_background_update fastcgi_cache_bypass fastcgi_cache_key \
+         fastcgi_cache_lock fastcgi_cache_lock_age fastcgi_cache_lock_timeout \
+         fastcgi_cache_methods fastcgi_cache_min_uses fastcgi_cache_path \
+         fastcgi_cache_revalidate fastcgi_cache_use_stale fastcgi_cache_valid fastcgi_no_cache \
+         proxy_cache proxy_cache_background_update proxy_cache_bypass proxy_cache_key \
          proxy_cache_lock proxy_cache_lock_age proxy_cache_lock_timeout proxy_cache_methods \
          proxy_cache_min_uses proxy_cache_path proxy_cache_revalidate proxy_cache_use_stale \
          proxy_cache_valid proxy_no_cache proxy_store",
@@ -80,18 +89,20 @@ const GROUPS: &[Group] = &[
     (
         Differs,
         "the time limits of 3lisx are fixed, see docs/ARCHITECTURE.md#limits",
-        "client_body_timeout client_header_timeout keepalive_timeout proxy_connect_timeout \
+        "client_body_timeout client_header_timeout fastcgi_connect_timeout fastcgi_read_timeout \
+         fastcgi_send_timeout keepalive_timeout proxy_connect_timeout \
          proxy_read_timeout proxy_send_timeout send_timeout",
     ),
     (
         Differs,
         "3lisx tries the next server only if no connection is possible",
-        "proxy_next_upstream proxy_next_upstream_timeout proxy_next_upstream_tries",
+        "fastcgi_next_upstream fastcgi_next_upstream_timeout fastcgi_next_upstream_tries \
+         proxy_next_upstream proxy_next_upstream_timeout proxy_next_upstream_tries",
     ),
     (
         Differs,
         "3lisx sends its own short error pages",
-        "error_page proxy_intercept_errors recursive_error_pages",
+        "error_page fastcgi_intercept_errors proxy_intercept_errors recursive_error_pages",
     ),
     (
         Differs,
@@ -131,8 +142,8 @@ const GROUPS: &[Group] = &[
     ),
     (
         Differs,
-        "headers of the backend are passed on unchanged",
-        "proxy_pass_header proxy_redirect",
+        "headers of the backend are passed on unchanged, but none that begin with X-Accel-",
+        "fastcgi_hide_header fastcgi_ignore_headers fastcgi_pass_header proxy_pass_header proxy_redirect",
     ),
     (
         Differs,
@@ -161,11 +172,12 @@ const GROUPS: &[Group] = &[
 ];
 
 /// Settings for backends that 3lisx does not know begin like this.
-const FOREIGN: [&str; 5] = ["fastcgi_", "grpc_", "memcached_", "scgi_", "uwsgi_"];
+const FOREIGN: [&str; 4] = ["grpc_", "memcached_", "scgi_", "uwsgi_"];
 
 pub fn find(name: &str) -> Option<(Level, &'static str)> {
     if FOREIGN.iter().any(|start| name.starts_with(start)) {
-        let message = "only matters for backends that do not speak HTTP, which are left out";
+        let message =
+            "only matters for backends that speak neither HTTP nor FastCGI, which are left out";
         return Some((NotNeeded, message));
     }
     let contains = |names: &str| names.split_whitespace().any(|known| known == name);

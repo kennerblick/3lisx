@@ -9,6 +9,7 @@ mod caddy;
 mod common;
 mod haproxy;
 mod nginx;
+mod php;
 mod traefik;
 
 use std::path::{Path, PathBuf};

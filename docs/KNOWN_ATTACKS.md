@@ -20,6 +20,7 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Changing settings of scripts with headers such as `Proxy` (httpoxy) or `Remote_Addr` | CVE-2016-5385 | Headers are removed | `fastcgi.rs` |
 | Malformed, endless or cut off answers of a FastCGI server | | Status 502 or 504, later the connection ends | `fastcgi.rs` |
 | Getting around the route for an ending with upper case, `/a.php/x` or encoded letters | | Reaches the same route | `files.rs`, `config/src/routing.rs` |
+| Getting around a login that a configuration of NGINX had, because 3lisx chooses another route for `/a.PHP`, `/a.php/b`, `/a.css/b.php` or `/adminx.php` | | The import comments out the site ([rules](MIGRATION.md#php)) | `import/src/nginx/tests.rs`, `migrate/tests/import/php.rs` |
 | WebSocket connection without the agreement of the backend | CVE-2019-17567 | Nothing is passed on | `websocket.rs` |
 | Reaching a protected path through a spelling that only the backend understands (`%2f`, `%5c`, `;`, `%252f`) | CVE-2025-0108 | **Was possible for routes**, now status 400 on all routes that forward | `routing.rs`, `login.rs` |
 | Naming another path in a header (`X-Original-URL`, `X-Rewrite-URL`) | CVE-2018-14773 | Headers are removed | `headers.rs`, `login.rs` |

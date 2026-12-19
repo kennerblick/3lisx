@@ -1,12 +1,15 @@
-use elisx_config::check_path;
+use elisx_config::{check_path, is_program};
 
 use super::{
-    Context, login,
+    Context,
+    ending::Ending,
+    login,
     redirect::{Origin, Reply},
     scope::{Place, Scope, is_fixed_path},
+    script,
 };
 use crate::{
-    Level::Differs,
+    Level::{Differs, NotNeeded},
     directive::Directive,
     route::{ALWAYS_TEMPORARY, Action},
 };
@@ -27,13 +30,22 @@ pub const OWN: [&str; 12] = [
     "uwsgi_pass",
 ];
 
+/// How regular expressions for names that begin with a dot start.
+const HIDDEN: [&str; 5] = [r"/\.", r"\/\.", r"^/\.", r"(^|/)\.", r"(?:^|/)\."];
+
+pub const ONLY_FOR_SETTINGS: &str = "only for other settings, visitors do not ask for it";
+
 /// Which requests a location is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Matcher {
     Exact(String),
     Prefix(String),
-    /// A regular expression.
-    Pattern(String),
+    /// A regular expression for files like `.php`.
+    Ending(Ending),
+    /// Keeps visitors out of files whose names begin with a dot.
+    Hidden,
+    /// Another regular expression.
+    Pattern,
     /// Only for other settings, as in `@name`.
     Named,
 }
@@ -46,8 +58,10 @@ impl Matcher {
             Self::Prefix(path.into())
         } else if let Some(path) = text.strip_prefix('=') {
             Self::Exact(path.into())
-        } else if let Some(pattern) = text.strip_prefix("~*").or(text.strip_prefix('~')) {
-            Self::Pattern(pattern.into())
+        } else if let Some(pattern) = text.strip_prefix("~*") {
+            Self::of_pattern(location, pattern, true)
+        } else if let Some(pattern) = text.strip_prefix('~') {
+            Self::of_pattern(location, pattern, false)
         } else if text.starts_with('@') {
             Self::Named
         } else {
@@ -55,12 +69,28 @@ impl Matcher {
         }
     }
 
+    fn of_pattern(location: &Directive, pattern: &str, ignores_case: bool) -> Self {
+        let is_hidden = HIDDEN.iter().any(|start| pattern.starts_with(start));
+        match Ending::read(pattern, ignores_case) {
+            Some(ending) => Self::Ending(ending),
+            None if is_hidden && only_refuses(location) => Self::Hidden,
+            None => Self::Pattern,
+        }
+    }
+
     pub fn path(&self) -> Option<&str> {
         match self {
             Self::Exact(path) | Self::Prefix(path) => Some(path),
-            Self::Pattern(_) | Self::Named => None,
+            Self::Ending(_) | Self::Hidden | Self::Pattern | Self::Named => None,
         }
     }
+}
+
+/// Whether the location is there to keep visitors out.
+fn only_refuses(location: &Directive) -> bool {
+    let is_refusal = |s: &Directive| s.argument(0).starts_with('4') && s.argument(0).len() == 3;
+    location.named("deny").any(|s| s.argument(0) == "all")
+        || location.named("return").any(is_refusal)
 }
 
 pub struct Location<'a> {
@@ -71,6 +101,16 @@ pub struct Location<'a> {
     pub scope: Scope,
     /// What somebody has to add before its site can become active.
     pub missing: Option<String>,
+    /// Those inside it.
+    pub inner: Vec<Location<'a>>,
+}
+
+impl Location<'_> {
+    /// NGINX then looks at no regular expression around it.
+    pub fn is_final(&self) -> bool {
+        let first = self.setting.argument(0);
+        matches!(self.matcher, Matcher::Exact(_)) || first.starts_with("^~")
+    }
 }
 
 /// Translates a location and those inside it.
@@ -80,8 +120,7 @@ pub fn convert<'a>(
     outer: &Scope,
     place: Place,
     origin: &Origin,
-    result: &mut Vec<Location<'a>>,
-) {
+) -> Location<'a> {
     let first_note = context.notes.count();
     let matcher = Matcher::of(setting);
     // Doubts about the whole server do not concern a single location.
@@ -90,6 +129,12 @@ pub fn convert<'a>(
     let settings = setting.children().iter();
     let settings = settings.filter(|s| !OWN.contains(&s.name.as_str()));
     let mut scope = outer.enter(context, settings, place);
+    if matcher.path().is_none()
+        && let Some(inner) = setting.named("location").next()
+    {
+        let message = "only possible inside a location with a path";
+        scope.doubt(context, inner, message);
+    }
     let mut action = find_action(context, setting, &matcher, &mut scope, origin);
     if let Some(Err(message)) = matcher.path().map(check_path) {
         scope.doubt(context, setting, &message);
@@ -103,20 +148,35 @@ pub fn convert<'a>(
         Ok(None) => {}
         Err((setting, message)) => scope.doubt(context, &setting, &message),
     }
-    if scope.is_protected() || !scope.doubts.is_empty() {
+    if matcher == Matcher::Hidden {
+        action = None;
+        context.notes.forget_since(first_note);
+    } else if scope.is_protected() || !scope.doubts.is_empty() {
         action = None;
         context.notes.only_left_out_since(first_note);
     }
-    for inner in setting.named("location") {
-        convert(context, inner, &scope, place, origin, result);
+    if setting.named("alias").next().is_some() {
+        // Its files are elsewhere, also for those inside.
+        scope.root = None;
     }
-    result.push(Location {
+    let mut inner = Vec::new();
+    if matcher.path().is_some() {
+        for setting in setting.named("location") {
+            if Matcher::of(setting) == Matcher::Named {
+                context.notes.add(NotNeeded, setting, ONLY_FOR_SETTINGS);
+            } else {
+                inner.push(convert(context, setting, &scope, place, origin));
+            }
+        }
+    }
+    Location {
         setting,
         matcher,
         action,
         scope,
         missing,
-    });
+        inner,
+    }
 }
 
 /// Finds out who answers. A doubt in `scope` means that 3lisx cannot do it.
@@ -129,6 +189,7 @@ fn find_action(
 ) -> Option<Action> {
     let mut root = scope.root.clone();
     let mut backend = None;
+    let is_script = location.named("fastcgi_pass").next().is_some();
     for setting in location.children() {
         let mut refuse = |message: &str| scope.doubt(context, setting, message);
         match setting.name.as_str() {
@@ -165,14 +226,18 @@ fn find_action(
                      because 3lisx appends the whole path",
                 ),
             },
+            "try_files" if is_script => {}
             "try_files" => explain_fallback(context, setting, scope),
-            "fastcgi_pass" | "grpc_pass" | "memcached_pass" | "scgi_pass" | "uwsgi_pass" => {
-                refuse("only backends that speak HTTP are supported");
+            "fastcgi_pass" => {
+                backend = script::translate(context, setting, location, matcher, scope);
+            }
+            "grpc_pass" | "memcached_pass" | "scgi_pass" | "uwsgi_pass" => {
+                refuse("only backends that speak HTTP or FastCGI are supported");
             }
             _ => {}
         }
     }
-    if backend.is_some() && location.named("try_files").next().is_some() {
+    if backend.is_some() && !is_script && location.named("try_files").next().is_some() {
         let message = "either files or a backend are possible, not both";
         scope.doubt(context, location, message);
     }
@@ -202,6 +267,12 @@ fn explain_backend(context: &mut Context, setting: &Directive, scope: &Scope) {
     }
 }
 
+/// `index.php` in `/index.php?q=$uri`.
+fn file_name(address: &str) -> &str {
+    let path = address.split('?').next().unwrap_or_default();
+    path.rsplit('/').next().unwrap_or_default()
+}
+
 /// 3lisx looks for the file, then for the directory, then answers with status 404.
 fn explain_fallback(context: &mut Context, setting: &Directive, scope: &mut Scope) {
     let Some((fallback, files)) = setting.arguments.split_last() else {
@@ -211,6 +282,9 @@ fn explain_fallback(context: &mut Context, setting: &Directive, scope: &mut Scop
     let is_usual = files.first().is_some_and(|file| file == "$uri") && only_requested;
     if !is_usual || fallback.starts_with('@') {
         let message = "only files with the requested name can be delivered";
+        scope.doubt(context, setting, message);
+    } else if is_program(file_name(fallback), &[]) {
+        let message = "a script cannot answer for missing files";
         scope.doubt(context, setting, message);
     } else if fallback != "=404" {
         let message = "missing files lead to status 404, nothing else takes their place";

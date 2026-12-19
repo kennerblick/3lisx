@@ -1,8 +1,10 @@
 //! `parser` splits a file into settings, `include` puts all files together. `server`
-//! translates a site with the help of `listen`, `location`, `redirect` and `upstream`, and
-//! `routes` decides what can stay. `login` translates `auth_request`, `log` the logs.
+//! translates a site with the help of `listen`, `location`, `redirect`, `script` and
+//! `upstream`. `routes` collects the locations, `arrange` decides what can stay. `login` translates `auth_request`, `log` the logs.
 //! `scope` contains what inner blocks inherit, `known` the settings that 3lisx can do without.
 
+mod arrange;
+mod ending;
 mod include;
 mod known;
 mod listen;
@@ -13,6 +15,7 @@ mod parser;
 mod redirect;
 mod routes;
 mod scope;
+mod script;
 mod server;
 #[cfg(test)]
 mod tests;

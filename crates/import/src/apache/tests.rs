@@ -222,7 +222,7 @@ fn programs_are_not_shown() {
     let import = |content: &str, file: &str| {
         let files = [&FILES[..], &[file]].concat();
         let (import, config) = import_with(&host(content), &files);
-        assert!(notes(&import).contains("source code") || !config.sites.is_empty());
+        assert!(notes(&import).contains("does not translate this") || !config.sites.is_empty());
         config.sites.len()
     };
     assert_eq!(import("DocumentRoot /srv", "/srv/data/a.PHP"), 0);

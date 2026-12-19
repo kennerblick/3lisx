@@ -1,4 +1,4 @@
-use elisx_config::{Listener, Protocol, Site, check_host};
+use elisx_config::{Listener, Protocol, Site, check_host, check_start_page};
 
 use super::{
     Context,
@@ -76,7 +76,7 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
     let name = new_name(&hosts[0], context.site_names.iter().map(String::as_str));
     context.site_names.push(name.clone());
     let has_backend = routes.iter().any(|route| route.upstream.is_some());
-    let site = Site {
+    let mut site = Site {
         login: None,
         name: Some(name),
         certificate: certificate(context, server, &listeners, &hosts, &mut scope),
@@ -90,12 +90,33 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         hosts,
         routes,
     };
+    remove_start_pages(context, server, &mut site);
     let logs = scope.access_logs.into_iter().flatten();
     Some(ImportedSite {
         site,
         logs: logs.chain(scope.error_logs).collect(),
         doubts: scope.doubts,
     })
+}
+
+/// Only those stay that 3lisx can deliver or run.
+fn remove_start_pages(context: &mut Context, server: &Directive, site: &mut Site) {
+    for number in 0..site.routes.len() {
+        let route = &site.routes[number];
+        let Some(mut index) = route.index.clone() else {
+            continue;
+        };
+        index.retain(|name| {
+            let result = check_start_page(site, route, name);
+            if let Err(message) = &result {
+                let message = format!("index of {:?}: {message}", route.title());
+                context.notes.add(Differs, server, message);
+            }
+            result.is_ok()
+        });
+        let is_usual = index.is_empty() || index == ["index.html"];
+        site.routes[number].index = (!is_usual).then_some(index);
+    }
 }
 
 /// The names that 3lisx can serve and that no earlier server has.
