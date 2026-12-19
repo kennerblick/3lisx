@@ -38,6 +38,7 @@ use server::Server;
 use crate::{
     Import,
     Level::{Differs, LeftOut},
+    budget::Budget,
     directive::Directive,
     disk::Disk,
     group::{self, Group},
@@ -84,10 +85,21 @@ impl Place {
 pub fn import(path: &Path) -> Result<Import, String> {
     let path = path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = path.display().to_string();
-    let text = Disk::Real.read(&path)?;
+    let budget = Budget::default();
+    let disk = Disk::Real(&budget);
+    let text = disk.read(&path)?;
     let directory = path.parent().unwrap_or(&path);
     let variables = |name: &str| env::var(name).ok();
-    convert(&name, &text, directory, &variables, Disk::Real)
+    convert(&name, &text, directory, &variables, disk)
+}
+
+/// Translates the first of these files, which are given as name and content. It can include
+/// the others.
+pub fn import_files(files: &[(&str, &str)]) -> Result<Import, String> {
+    let (name, text) = files.first().ok_or("a file is missing")?;
+    let directory = Path::new(name).parent().unwrap_or(Path::new("/"));
+    let budget = Budget::default();
+    convert(name, text, directory, &|_| None, Disk::Held(files, &budget))
 }
 
 /// Translates a single text. `files` are all files that exist, directories end with a slash.

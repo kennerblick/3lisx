@@ -2,6 +2,8 @@
 
 use std::str::Chars;
 
+use crate::budget::{LONGEST_LINE, TOO_LONG};
+
 pub type Variables<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 pub fn split(line: &str, variables: Variables) -> Result<Vec<String>, String> {
@@ -9,7 +11,11 @@ pub fn split(line: &str, variables: Variables) -> Result<Vec<String>, String> {
     let mut word: Option<String> = None;
     let mut quote = None;
     let mut rest = line.chars();
+    let mut length = line.len();
     while let Some(c) = rest.next() {
+        if length > LONGEST_LINE {
+            return Err(TOO_LONG.into());
+        }
         if quote.is_none() && c == '#' {
             break;
         }
@@ -23,7 +29,11 @@ pub fn split(line: &str, variables: Variables) -> Result<Vec<String>, String> {
             (None, '"' | '\'') => quote = Some(c),
             (Some('\''), c) => word.push(c),
             (_, '\\') => word.push(escaped(&mut rest)),
-            (Some('"'), '$') => *word += &variable(&mut rest, variables)?,
+            (Some('"'), '$') => {
+                let value = variable(&mut rest, variables)?;
+                length += value.len();
+                *word += &value;
+            }
             (_, c) => word.push(c),
         }
     }

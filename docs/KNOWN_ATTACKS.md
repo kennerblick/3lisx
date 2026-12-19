@@ -77,6 +77,10 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Reading secrets of second factors or keys as another user of the machine | | **Was possible with a readable directory**, now the management does not start | `cli/tests/run/admin.rs`, `admin/src/database.rs` |
 | Leading the security check to an internal service with a DNS entry (SSRF, DNS rebinding) | | **Was possible**, now names are not looked up | `scan/src/outside.rs` |
 | Staying logged in after the second factor was removed, or changing the password with a stolen session | | **Was possible**, now other sessions end, and a code is needed | `cli/tests/run/second_factor.rs` |
+| Using up the memory of the migration, which runs as root: `include /dev/zero`, a pipe, a huge file, files that include each other, variables or aliases that double each time (billion laughs) | CVE-2003-1564 | **Was possible**, now refused with the reason | `import/tests/limits.rs`, `fuzz_targets/import_files.rs` |
+| A surveyed page that leads the survey to internal ports of the same host, or keeps it busy for ever | | **Was possible**, now only the same scheme and port, 10,000 addresses, 15 minutes | `survey/tests/survey.rs` |
+| An exchanged package behind the installer of one line | | **Was possible without a warning that stops**, now nothing is installed without the attestation | `packaging/test/get.sh` |
+| Reading the configuration as another user of the machine | | **Was possible**, now only the server and the management | `packaging/test/service.sh`, `packaging/test/deb.sh` |
 
 ## Less likely by design, not tested
 

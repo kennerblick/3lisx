@@ -21,7 +21,7 @@ mod tls;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    env, fs,
+    env,
     net::SocketAddr,
     path::Path,
 };
@@ -34,7 +34,9 @@ use crate::{
     Import,
     Level::{Differs, LeftOut},
     arrange::Answer,
+    budget::Budget,
     directive::Directive,
+    disk::Disk,
     group::{self, Group},
     note::Notes,
     output::{Parts, covers, listeners},
@@ -80,24 +82,27 @@ impl Place<'_> {
 /// Reads a Caddyfile and everything that it imports. Caddy does not have to be installed.
 pub fn import(path: &Path) -> Result<Import, String> {
     let name = path.display().to_string();
-    let content = fs::read(path).map_err(|e| format!("cannot read {name}: {e}"))?;
     let variables = |name: &str| env::var(name).ok();
-    convert(&name, &String::from_utf8_lossy(&content), &variables, true)
+    let budget = Budget::default();
+    let disk = Disk::Real(&budget);
+    convert(&name, &disk.read(path)?, &variables, disk)
+}
+
+/// Translates the first of these files, which are given as name and content. It can import
+/// the others.
+pub fn import_files(files: &[(&str, &str)]) -> Result<Import, String> {
+    let (name, text) = files.first().ok_or("a file is missing")?;
+    convert(name, text, &|_| None, Disk::Held(files, &Budget::default()))
 }
 
 /// Translates a single text. It cannot import other files.
 pub fn import_text(text: &str) -> Result<Import, String> {
-    convert("Caddyfile", text, &|_| None, false)
+    convert("Caddyfile", text, &|_| None, Disk::Listed(&[]))
 }
 
-fn convert(
-    name: &str,
-    text: &str,
-    variables: Variables,
-    with_files: bool,
-) -> Result<Import, String> {
+fn convert(name: &str, text: &str, variables: Variables, disk: Disk) -> Result<Import, String> {
     let mut notes = Notes::default();
-    let file = Reader::new(&mut notes, variables, with_files).read(name, text)?;
+    let file = Reader::new(&mut notes, variables, disk).read(name, text)?;
     let mut context = Context {
         options: Options::collect(&mut notes, &file.global),
         notes,

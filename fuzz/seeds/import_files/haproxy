@@ -1,0 +1,10 @@
+defaults
+mode http
+frontend web
+bind :80
+acl known hdr(host) -f hosts
+use_backend app if known
+backend app
+server s 127.0.0.1:8080
+=== hosts
+a.example

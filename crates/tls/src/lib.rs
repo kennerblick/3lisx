@@ -12,3 +12,9 @@ pub use examine::{Checked, examine};
 pub use loaded::LoadedCertificates;
 pub use policy::{client_config, management_config, server_config};
 pub use rustls::sign::CertifiedKey;
+
+/// Entry point for the fuzzer, only built for it.
+#[cfg(fuzzing)]
+pub mod fuzzing {
+    pub use crate::check::check_fuzzed;
+}

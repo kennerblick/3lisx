@@ -2,6 +2,11 @@
 
 use std::{iter::Peekable, sync::Arc, vec::IntoIter};
 
+use crate::budget::{LONGEST_LINE, TOO_LONG, TOO_MANY};
+
+/// Files that include each other several times could become endless.
+pub const MOST_LINES: usize = 200_000;
+
 const DEEPEST_SECTION: usize = 32;
 
 /// A line with its continuations. A section such as `<Directory /srv>` has a block.
@@ -17,8 +22,8 @@ pub struct Line {
 }
 
 pub fn parse(file: &str, text: &str) -> Result<Vec<Line>, String> {
+    let lines = join_lines(text).map_err(|message| format!("{file}:{message}"))?;
     let file: Arc<str> = file.into();
-    let lines = join_lines(text);
     let lines = lines.into_iter().map(|(number, text)| {
         let end = text.find(char::is_whitespace).unwrap_or(text.len());
         let (name, rest) = text.split_at(end);
@@ -35,7 +40,7 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Line>, String> {
 }
 
 /// Lines without comments, with the number where each one begins.
-fn join_lines(text: &str) -> Vec<(usize, String)> {
+fn join_lines(text: &str) -> Result<Vec<(usize, String)>, String> {
     let mut result = Vec::new();
     let mut lines = text.lines().enumerate();
     while let Some((number, first)) = lines.next() {
@@ -47,10 +52,16 @@ fn join_lines(text: &str) -> Vec<(usize, String)> {
         }
         let line = line.trim();
         if !line.is_empty() && !line.starts_with('#') {
+            if line.len() > LONGEST_LINE {
+                return Err(format!("{}: {TOO_LONG}", number + 1));
+            }
+            if result.len() == MOST_LINES {
+                return Err(format!("{}: {TOO_MANY}", number + 1));
+            }
             result.push((number + 1, line.to_owned()));
         }
     }
-    result
+    Ok(result)
 }
 
 /// The lines until the end of the section, or of the file.

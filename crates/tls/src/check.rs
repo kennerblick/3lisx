@@ -81,6 +81,17 @@ pub fn check_certificate(
     }
 }
 
+/// Checks a certificate in DER that can contain anything.
+#[cfg(fuzzing)]
+pub fn check_fuzzed(certificate: &[u8]) {
+    let uses = Uses {
+        hosts: vec!["a.example".into(), "*.a.example".into()],
+        listeners: vec![("https".into(), TlsProfile::Strict)],
+    };
+    let now = since_epoch(SystemTime::now());
+    let _ = check_chain(&[certificate.into()], &uses, &RootCertStore::empty(), now);
+}
+
 /// Every file is read once, so that what was checked is what is used.
 fn load(
     config: &Config,

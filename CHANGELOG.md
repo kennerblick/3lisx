@@ -102,6 +102,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One client could occupy all connections of the management.
 - The security check could be led to internal services with a DNS entry.
 - Answers of the management no longer contain paths and errors of the system.
+- **Only the server and the management read `/etc/3lisx`**, no longer every local user. An update of the
+  package changes the rights, unless you have set your own
+  ([ADR-0050](docs/DECISIONS.md#adr-0050-rights-and-limits-of-the-services)).
+- `3lisx-migrate` refuses files that would use up the memory or never end.
+- `3lisx-migrate survey` no longer follows links to other ports of the same host.
+- `get.sh` installs nothing without the proof of who built the package, and needs `gh` for it
+  ([ADR-0049](docs/DECISIONS.md#adr-0049-what-the-installer-promises)).
+- The systemd units limit memory and tasks, and give up after 30 starts in 5 minutes.
 - Every account of the management could find out which files exist on the server, and could block
   the management with a check of many routes. 1,000 routes took almost a minute, now 30 ms.
 - Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double
@@ -144,7 +152,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   like this.
 - The key of the management (`key.pem`) must not be a link either, and must belong to the owner of
   its directory.
-- Containers: add `--ulimit core=0` to `docker run`.
+- Containers: add `--ulimit core=0` to `docker run`. For the management, `sudo chown 65533:65532 /etc/3lisx`
+  and `sudo chmod 750 /etc/3lisx`.
+- Use `sudo` for `3lisx status` and to read the configuration, also in scripts and for monitoring.
+- `sudo -u elisx-admin` for the commands for users and tokens.
 - The check refuses routes with an `upstream` and a semicolon in their path.
 
 ## 0.1.0 - 2026-12-17

@@ -12,6 +12,7 @@ cargo-fuzz = true
 elisx-config = { path = "../crates/config" }
 elisx-import = { path = "../crates/import" }
 elisx-proxy = { path = "../crates/proxy" }
+elisx-tls = { path = "../crates/tls" }
 http = "1"
 libfuzzer-sys = "0.4"
 
@@ -60,6 +61,20 @@ bench = false
 [[bin]]
 name = "import_haproxy"
 path = "fuzz_targets/import_haproxy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "certificate"
+path = "fuzz_targets/certificate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_files"
+path = "fuzz_targets/import_files.rs"
 test = false
 doc = false
 bench = false

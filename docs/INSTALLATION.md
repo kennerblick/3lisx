@@ -25,8 +25,9 @@ On Debian 13, Ubuntu 26.04 and newer, one line installs the package of a release
 curl -fsSL https://github.com/kennerblick/3lisx/releases/download/v<version>/get.sh | sudo sh
 ```
 
-It shows each step before it runs it: download, checksum, the attestation if `gh` is
-installed and logged in, `apt-get install`. It starts no service. In a terminal it then opens
+It needs `gh` (`sudo apt install gh`, no login), and shows each step before it runs it: download,
+checksum, who built the package, `apt-get install`. It installs nothing if one of them fails
+([what this promises](DECISIONS.md#adr-0049-what-the-installer-promises)). It starts no service. In a terminal it then opens
 [`3lisx-migrate`](MIGRATION.md#with-the-assistant), which takes over an existing web server
 only after your confirmation. The same line later installs an update; run
 `sudo 3lisx-migrate` again to switch back to the old server. Read the script first if you
@@ -88,6 +89,7 @@ the first start, it warns that there is no certificate yet.
 
 | Files | Place | Rights |
 | --- | --- | --- |
+| Configuration | `/etc/3lisx/` | Owner `elisx-admin`, group `elisx`, mode 750, set by the installation |
 | Own certificates | `/etc/3lisx/certs/` | Keys: owner `root`, group `elisx`, mode 640 |
 | Static files | `/var/www/` or `/srv/`, not `/home` or `/tmp` | Readable for `elisx` |
 | Automatic certificates | `/var/lib/3lisx/` | Created by 3lisx |
@@ -275,9 +277,10 @@ docker run --detach --name 3lisx --restart unless-stopped \
   use higher ports in the configuration.
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
-- The executable lists its crates for scanners such as Grype or Trivy. CI also writes a
-  [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) of the image and the
-  GUI, in the artifact `sbom` of each run of the workflow Packaging.
+- The executable lists its crates for scanners such as Grype or Trivy. The versions of
+  `aws-lc-sys` and `libsqlite3-sys` tell which AWS-LC and SQLite are inside. CI also writes a
+  [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) of the image, of the
+  GUI and of everything that takes part in the build, in the artifact `sbom` of each run of the workflow Packaging.
 
 ### Management API in a container
 
@@ -298,8 +301,8 @@ directory of the control socket and the configuration.
    read private keys there, so keep them readable for user 65532 only:
 
    ```console
-   sudo chgrp 65533 /etc/3lisx
-   sudo chmod 775 /etc/3lisx
+   sudo chown 65533:65532 /etc/3lisx
+   sudo chmod 750 /etc/3lisx
    sudo chmod 644 /etc/3lisx/config.toml
    ```
 

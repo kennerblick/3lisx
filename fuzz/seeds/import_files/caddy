@@ -1,0 +1,5 @@
+import sites/*.caddy
+=== sites/a.caddy
+http://a.example {
+    redir https://b.example{uri}
+}

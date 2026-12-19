@@ -911,7 +911,7 @@ session alive.
 [`INSTALLATION.md`](INSTALLATION.md) describes the systemd unit and the container image.
 Both use the same executable and the same paths. Neither runs as root: the service only
 gets `CAP_NET_BIND_SERVICE`, the container no right at all. The service can only write to
-`/var/lib/3lisx` and `/var/log/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
+`/var/lib/3lisx`, `/run/3lisx` and `/var/log/3lisx`, the management only to its own directory and `/etc/3lisx`. The image
 contains neither shell nor package manager. A backup
 consists of `/etc/3lisx`, `/var/lib/3lisx` and `/var/lib/3lisx-admin`, with a consistent database copy
 made by SQLite's backup function.

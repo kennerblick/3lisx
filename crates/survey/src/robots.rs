@@ -6,6 +6,9 @@ use crate::fetch::AGENT;
 #[derive(Default)]
 pub struct Robots(Rules);
 
+/// More than RFC 9309 asks for.
+const MOST_LINES: usize = 10_000;
+
 /// Path prefixes, and whether they are allowed.
 type Rules = Vec<(String, bool)>;
 
@@ -13,7 +16,7 @@ impl Robots {
     pub fn parse(text: &str) -> Self {
         let mut groups: Vec<(Vec<String>, Rules)> = Vec::new();
         let mut in_agents = false;
-        for line in text.lines() {
+        for line in text.lines().take(MOST_LINES) {
             let line = line.split('#').next().unwrap_or_default();
             let Some((field, value)) = line.split_once(':') else {
                 continue;

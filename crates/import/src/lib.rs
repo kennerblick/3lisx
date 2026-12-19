@@ -5,10 +5,11 @@
 //!
 //! `apache`, `caddy`, `haproxy`, `nginx` and `traefik` read and translate. `arrange` decides
 //! which routes a host can get, `group` turns hosts into sites, `output` writes the result,
-//! and `note` explains it.
+//! and `note` explains it. `disk` reads files, within the `budget`.
 
 pub mod apache;
 mod arrange;
+mod budget;
 pub mod caddy;
 mod certificate;
 mod directive;

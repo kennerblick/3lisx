@@ -3,6 +3,8 @@
 Description=Management API of 3lisx
 Documentation=https://github.com/kennerblick/3lisx
 After=3lisx.service
+StartLimitIntervalSec=300
+StartLimitBurst=30
 
 [Service]
 Type=exec
@@ -12,6 +14,10 @@ Restart=on-failure
 RestartSec=2
 # A dump of the memory would contain private keys.
 LimitCORE=0
+# At most 64 connections, and 10 checks of passwords with 19 MiB each.
+LimitNOFILE=1024
+MemoryMax=512M
+TasksMax=1024
 
 CapabilityBoundingSet=
 NoNewPrivileges=yes

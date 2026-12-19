@@ -1,0 +1,13 @@
+events {}
+http {
+    include upstreams.conf;
+    include sites/*.conf;
+}
+=== upstreams.conf
+upstream app { server 127.0.0.1:8080; }
+=== sites/a.conf
+server {
+    listen 80;
+    server_name a.example;
+    location / { proxy_pass http://app; }
+}

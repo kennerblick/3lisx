@@ -38,6 +38,7 @@ use words::Variables;
 use crate::{
     Import,
     Level::{Differs, LeftOut, NotNeeded},
+    budget::Budget,
     certificate::Source,
     directive::Directive,
     disk::Disk,
@@ -89,8 +90,8 @@ impl Context<'_> {
     /// Unlike `Disk::has`, not for files in a directory that nobody may look at.
     fn exists(&self, path: &str) -> bool {
         match self.disk {
-            Disk::Real => Path::new(path).exists(),
-            Disk::Listed(_) => self.disk.has(path),
+            Disk::Real(_) => Path::new(path).exists(),
+            Disk::Listed(_) | Disk::Held(..) => self.disk.has(path),
         }
     }
 }
@@ -135,14 +136,26 @@ impl Place<'_> {
 /// Reads the files that HAProxy gets with `-f`. HAProxy does not have to be installed.
 pub fn import(paths: &[&Path]) -> Result<Import, String> {
     let mut files = Vec::new();
+    let budget = Budget::default();
+    let disk = Disk::Real(&budget);
     for path in paths {
-        files.push((path.display().to_string(), Disk::Real.read(path)?));
+        files.push((path.display().to_string(), disk.read(path)?));
     }
     let first = paths.first().ok_or("a file is missing")?;
     let first = path::absolute(first).map_err(|e| format!("{}: {e}", first.display()))?;
     let directory = first.parent().unwrap_or(&first);
     let variables = |name: &str| env::var(name).ok();
-    convert(&files, directory, &variables, Disk::Real)
+    convert(&files, directory, &variables, disk)
+}
+
+/// Translates the first of these files, which are given as name and content. It can name the
+/// others, such as lists.
+pub fn import_files(files: &[(&str, &str)]) -> Result<Import, String> {
+    let (name, text) = files.first().ok_or("a file is missing")?;
+    let texts = [((*name).to_owned(), (*text).to_owned())];
+    let directory = Path::new(name).parent().unwrap_or(Path::new("/"));
+    let budget = Budget::default();
+    convert(&texts, directory, &|_| None, Disk::Held(files, &budget))
 }
 
 /// Translates a single text. `files` are all files that exist, directories end with a slash.

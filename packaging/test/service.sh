@@ -32,6 +32,18 @@ expect "rights" 0000000000000400 "$(awk '/^CapEff/ {print $2}' "/proc/$process/s
 expect "no way to more rights" 1 "$(awk '/^NoNewPrivs/ {print $2}' "/proc/$process/status")"
 expect "no dump of the memory" "0 0" \
     "$(awk '/^Max core file size/ {print $5, $6}' "/proc/$process/limits")"
+expect "directory of the socket" "elisx elisx-control 2750" \
+    "$(stat --format '%U %G %a' /run/3lisx)"
+expect "configuration" "elisx-admin elisx 750" "$(stat --format '%U %G %a' /etc/3lisx)"
+if sudo -u nobody cat /etc/3lisx/config.toml > /dev/null; then
+    expect "other users read the configuration" "an error" "success"
+fi
+for service in 3lisx 3lisx-admin; do
+    for limit in MemoryMax TasksMax LimitNOFILE StartLimitBurst; do
+        expect "$limit of $service" set "$(systemctl show --property $limit --value $service |
+            grep --extended-regexp --quiet '^[0-9]+$' && echo set)"
+    done
+done
 expect "control socket" "elisx elisx-control 660" \
     "$(stat --format '%U %G %a' /run/3lisx/control.sock)"
 if sudo -u nobody 3lisx status; then
