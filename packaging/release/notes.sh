@@ -1,6 +1,6 @@
 #!/bin/bash
-# Prints the section of CHANGELOG.md for a version. Fails if there is none, so that no
-# release goes out without its notes.
+# Prints the section of CHANGELOG.md for a version and how to find out what is inside. Fails if
+# there is no section, so that no release goes out without its notes.
 # Usage: packaging/release/notes.sh <version or Unreleased>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -15,3 +15,12 @@ if [ -z "$(tr -d '[:space:]' <<< "$notes")" ]; then
     exit 1
 fi
 echo "$notes"
+cat << 'END'
+
+### What is inside
+
+The executable carries the list of its crates (`cargo auditable`), which scanners such as Grype,
+Trivy and Syft read. Libraries written in C are part of some crates: AWS-LC of `aws-lc-sys` and
+SQLite of `libsqlite3-sys`. If one of them has a vulnerability, look for the version of that crate
+in the executable or in the attached `.cdx.json` files.
+END

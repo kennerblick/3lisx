@@ -277,7 +277,8 @@ docker run --detach --name 3lisx --restart unless-stopped \
   use higher ports in the configuration.
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
-- The executable lists its crates for scanners such as Grype or Trivy. CI also writes a
+- The executable lists its crates for scanners such as Grype or Trivy. The versions of
+  `aws-lc-sys` and `libsqlite3-sys` tell which AWS-LC and SQLite are inside. CI also writes a
   [bill of materials](DECISIONS.md#adr-0033-software-bill-of-materials) of the image, of the
   GUI and of everything that takes part in the build, in the artifact `sbom` of each run of the workflow Packaging.
 

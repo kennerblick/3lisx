@@ -19,10 +19,15 @@ contains() {
 }
 
 expect "format of the image" CycloneDX "$(jq --raw-output .bomFormat "$directory/3lisx-image.cdx.json")"
-for crate in hyper rustls aws-lc-rs http-cache-semantics; do
+for crate in hyper rustls aws-lc-rs http-cache-semantics aws-lc-sys libsqlite3-sys; do
     contains 3lisx-image.cdx.json "$crate"
 done
 contains 3lisx-image.cdx.json libc6
+# The release notes name the crates that contain libraries written in C.
+notes=$(../release/notes.sh "$(sed -n 's/^## \([^ ]*\).*/\1/p' ../../CHANGELOG.md | head -n 1)" | tail -n 6)
+for crate in aws-lc-sys libsqlite3-sys; do
+    expect "$crate in the release notes" 1 "$(grep --count --fixed-strings "$crate" <<< "$notes")"
+done
 for part in cmake cc vite typescript; do
     contains 3lisx-build.cdx.json "$part"
 done
