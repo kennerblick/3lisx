@@ -63,14 +63,15 @@ export function Frame({ account, onLeave }: Properties) {
 
 function Page({ page, account, onLeave }: Properties & { page: string }) {
   const [kind, name] = page.split("/");
-  const mayChange = account.role !== "read-only";
+  const mayPrepare = account.role !== "read-only";
+  const mayActivate = account.role === "administrator";
   switch (kind) {
     case "sites":
-      return <Sites mayChange={mayChange} />;
+      return <Sites mayPrepare={mayPrepare} />;
     case "new-site":
-      return <SiteEditor />;
+      return <SiteEditor mayActivate={mayActivate} />;
     case "site":
-      return <SiteEditor key={name} name={name ?? ""} />;
+      return <SiteEditor key={name} name={name ?? ""} mayActivate={mayActivate} />;
     case "check":
       return <SecurityCheck key={name} name={name ?? ""} />;
     case "certificates":
@@ -78,7 +79,7 @@ function Page({ page, account, onLeave }: Properties & { page: string }) {
     case "history":
       return <History />;
     case "version":
-      return <PastVersion key={name} id={name ?? ""} mayChange={mayChange} />;
+      return <PastVersion key={name} id={name ?? ""} mayActivate={mayActivate} />;
     case "password":
       return <Password name={account.name} onChanged={() => onLeave(texts.passwordChanged)} />;
     case "second-factor":

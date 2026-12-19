@@ -37,6 +37,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Only administrators can activate configurations** with the API and the GUI
+  ([ADR-0041](docs/DECISIONS.md#adr-0041-only-administrators-activate)). Operators still empty the
+  cache and start security checks, and can prepare changes and save them for an administrator.
+- Checks with the API only look at files and certificates for administrators. The new field
+  `files_checked` tells which one it was. An account gets 30 checks in a minute, they appear in the
+  audit log, and checks for others are limited in size.
 - **New limits are active by default** ([Limits](docs/ARCHITECTURE.md#limits),
   [ADR-0040](docs/DECISIONS.md#adr-0040-limits-against-overload)). An upstream gets at most 64
   requests at a time, 128 wait for up to 10 seconds, and further ones get status 503. One client
@@ -49,6 +55,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- Accounts with the role `operator` could get the rights of an administrator and publish private
+  keys, by activating a site with the directory of the keys.
+- Every account of the management could find out which files exist on the server, and could block
+  the management with a check of many routes. 1,000 routes took almost a minute, now 30 ms.
 - Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double
   encoding with status 400. Before, such a path could belong to another route than the one
   that the backend saw. **Applications that need such paths do not work behind 3lisx any more.**
@@ -62,6 +72,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Update
 
+- **Replace accounts with the role `operator` that activate configurations**, for example in
+  scripts: `3lisx token create <name> administrator <days>` and
+  `3lisx user create <name> administrator`. `3lisx user list` and `3lisx token list` show the roles.
 - **Raise `max_requests` of upstreams** with many open requests, such as server-sent events, long
   polling or WebSocket connections, and of all upstreams if 3lisx is behind another proxy. Behind
   a proxy, `requests_per_client` and `handshakes_per_client` need higher values as well.

@@ -4,13 +4,13 @@ import { targetOf, titleOf } from "../sites/draft.ts";
 import { texts } from "../texts.ts";
 import { useLoad } from "../useLoad.ts";
 
-export function Sites({ mayChange }: { mayChange: boolean }) {
+export function Sites({ mayPrepare }: { mayPrepare: boolean }) {
   const { content, failure, reload } = useLoad(getSites);
   return (
     <>
       <div className="title">
         <h1>{texts.sites}</h1>
-        {mayChange && (
+        {mayPrepare && (
           <a className="button" href="#new-site">
             {texts.newSite}
           </a>
@@ -21,7 +21,7 @@ export function Sites({ mayChange }: { mayChange: boolean }) {
       <ul className="cards">
         {content?.map((site) => (
           <li key={`${site.name} ${site.hosts.join()} ${site.listeners.join()}`}>
-            <Card site={site} mayChange={mayChange} />
+            <Card site={site} mayPrepare={mayPrepare} />
           </li>
         ))}
       </ul>
@@ -29,12 +29,12 @@ export function Sites({ mayChange }: { mayChange: boolean }) {
   );
 }
 
-function Card({ site, mayChange }: { site: Site; mayChange: boolean }) {
+function Card({ site, mayPrepare }: { site: Site; mayPrepare: boolean }) {
   return (
     <>
       <div className="title">
         <h2>{site.hosts.join(", ")}</h2>
-        {mayChange && site.name && (
+        {mayPrepare && site.name && (
           <nav aria-label={site.name} className="buttons">
             <a href={`#check/${site.name}`} aria-label={`${texts.securityCheck}: ${site.name}`}>
               {texts.securityCheck}

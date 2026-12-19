@@ -9,6 +9,7 @@ mod control;
 mod history;
 mod login;
 mod openapi;
+mod roles;
 mod second_factor;
 
 use std::{

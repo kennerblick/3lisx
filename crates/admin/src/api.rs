@@ -1,4 +1,5 @@
 mod active;
+mod check;
 mod parts;
 mod second_factor;
 mod session;
@@ -31,6 +32,7 @@ use tokio::sync::Mutex;
 use crate::{
     audit::Entry,
     caller::Caller,
+    checks::Checks,
     config_file::{Change, ConfigFile},
     core,
     database::Database,
@@ -55,6 +57,7 @@ pub struct App {
     pub database: Arc<Database>,
     pub file: Arc<ConfigFile>,
     pub login: Arc<Login>,
+    pub checks: Arc<Checks>,
     /// Held during a security check, so that there is only one at a time.
     pub scan: Arc<Mutex<()>>,
 }
@@ -79,8 +82,8 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 21] {
         ("/session/second-factor/remove", post(second_factor::remove)),
         ("/status", get(status)),
         ("/config", get(config).put(activate)),
-        ("/config/check", post(check)),
-        ("/config/edit", post(parts::edit)),
+        ("/config/check", post(check::check)),
+        ("/config/edit", post(check::edit)),
         ("/config/versions", get(versions)),
         ("/config/versions/{id}", get(version)),
         ("/config/versions/{id}/activate", post(activate_version)),
@@ -132,13 +135,6 @@ async fn config(caller: Caller) -> Answer {
     Ok(answer(TOML, core::get("/config").await?))
 }
 
-async fn check(caller: Caller, body: Body) -> Answer {
-    caller.needs(Role::ReadOnly)?;
-    let active = Active::load().await?;
-    let result = parts::examine(&active, text(body)?).await?;
-    Ok(([(CONTENT_TYPE, JSON)], result.to_string()).into_response())
-}
-
 async fn versions(caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
     Ok(answer(JSON, core::get("/versions").await?))
@@ -156,7 +152,7 @@ async fn activate(
     options: Options<Comment>,
     body: Body,
 ) -> Answer {
-    caller.needs(Role::Operator)?;
+    caller.needs(Role::Administrator)?;
     let text = text(body)?;
     change(app, caller, &headers, options, text).await
 }
@@ -168,7 +164,7 @@ async fn activate_version(
     headers: HeaderMap,
     options: Options<Comment>,
 ) -> Answer {
-    caller.needs(Role::Operator)?;
+    caller.needs(Role::Administrator)?;
     let text = kept(id).await?.into_body();
     change(app, caller, &headers, options, text).await
 }

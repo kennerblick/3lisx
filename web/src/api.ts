@@ -131,6 +131,8 @@ export interface Finding {
 /** Of a check. */
 export interface Result {
   valid: boolean;
+  /** Only for administrators. */
+  files_checked: boolean;
   problems: Problem[];
 }
 

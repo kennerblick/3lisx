@@ -13,8 +13,10 @@ export interface Server {
   url: string;
   /** Where sites are served over HTTP. */
   port: number;
-  /** Of the user `kim`, an operator. */
+  /** Of the user `kim`, an administrator. */
   password: string;
+  /** Adds a user with this role and returns the password. */
+  addUser: (name: string, role: string) => string;
   /** Ends the server, the management goes on. */
   stopServer: () => void;
 }
@@ -152,14 +154,18 @@ export const test = base.extend<{ server: Server }>({
       const server = await start("run", config, environment("server"));
       processes.push(server);
       processes.push(await start("admin", config, environment("admin")));
-      const password = execFileSync(program, ["user", "create", "kim", "operator"], {
-        env: environment("admin"),
-        stdio: ["ignore", "pipe", "ignore"],
-      });
+      const addUser = (name: string, role: string) => {
+        const password = execFileSync(program, ["user", "create", name, role], {
+          env: environment("admin"),
+          stdio: ["ignore", "pipe", "ignore"],
+        });
+        return password.toString().trim();
+      };
       await provide({
         port: site,
         url: `https://127.0.0.1:${admin}/`,
-        password: password.toString().trim(),
+        password: addUser("kim", "administrator"),
+        addUser,
         stopServer: () => server.kill(),
       });
       expect(problems).toEqual([]);

@@ -1,13 +1,11 @@
-import type { Problem } from "./api.ts";
+import type { Result } from "./api.ts";
 import { texts } from "./texts.ts";
 
-export function Findings({ problems }: { problems: Problem[] }) {
-  if (problems.length === 0) {
-    return null;
-  }
+export function Findings({ result }: { result: Result }) {
+  const { problems, files_checked } = result;
   return (
     <>
-      <h2>{texts.findings}</h2>
+      {problems.length > 0 && <h2>{texts.findings}</h2>}
       <ul>
         {problems.map(({ at, message }) => (
           <li key={`${at} ${message}`}>
@@ -15,6 +13,7 @@ export function Findings({ problems }: { problems: Problem[] }) {
           </li>
         ))}
       </ul>
+      {!files_checked && <p className="hint">{texts.filesNotChecked}</p>}
     </>
   );
 }

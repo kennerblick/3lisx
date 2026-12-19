@@ -71,4 +71,5 @@ sudo 3lisx config | diff - /etc/3lisx/config.toml
 | `3lisx token delete <name>` | End the access of a token at once |
 
 A new password does not remove a second factor. Users are for people, tokens for programs. Both have one of the
-[roles](API.md#roles), and no name can be used twice.
+[roles](API.md#roles), and no name can be used twice. A new operator or administrator gets a note
+about what the role means, on the error output.

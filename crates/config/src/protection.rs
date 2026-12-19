@@ -1,6 +1,6 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::{Config, HostMap, Problem, Route, Scope, Severity, Site, find_route};
+use crate::{Config, HostMap, MOST_COMPARISONS, Problem, Route, Scope, Severity, Site, find_route};
 
 /// Warns about routes that are open to everybody in `new`, although a login protected the
 /// same paths or the same target in `old`.
@@ -13,12 +13,22 @@ pub fn lost_protection(old: &Config, new: &Config) -> Vec<Problem> {
 
     let mut warnings = Vec::new();
     let old = &scoped(old);
+    let mut comparisons_left = MOST_COMPARISONS;
     for (i, site) in scoped(new).iter().enumerate() {
+        let opened = opened_paths(old, site, &mut comparisons_left);
+        if opened.is_none() {
+            warnings.push(Problem {
+                severity: Severity::Warning,
+                at: format!("site[{i}]"),
+                message: "has too many routes to find those that lose their login".into(),
+            });
+        }
+        let opened = opened.unwrap_or_default();
         for (j, (_, route)) in site.routes.iter().enumerate() {
             if site.needs_login(route) {
                 continue;
             }
-            let message = if let Some(path) = opened_path(old, site, route) {
+            let message = if let Some(path) = opened.get(&j) {
                 format!("{path:?} needed a login until now and will be open to everybody")
             } else if only_protected(route) {
                 "open to everybody, but until now its target always needed a login".into()
@@ -73,8 +83,17 @@ impl ScopedSite<'_> {
         self.site.login_of(route).is_some()
     }
 
-    fn answering(&self, path: &str) -> Option<&(Scope, &Route)> {
-        find_route(&self.routes, |(scope, _)| scope, path.as_bytes())
+    /// The index of the route.
+    fn answering(&self, path: &str) -> Option<usize> {
+        let (_, route) = find_route(&self.routes, |(scope, _)| scope, path.as_bytes())?;
+        self.routes
+            .iter()
+            .position(|(_, r)| std::ptr::eq(*r, *route))
+    }
+
+    fn protects(&self, path: &str) -> bool {
+        let route = self.answering(path).map(|i| self.routes[i].1);
+        route.is_some_and(|route| self.needs_login(route))
     }
 }
 
@@ -86,38 +105,58 @@ fn scoped(config: &Config) -> Vec<ScopedSite<'_>> {
     sites.collect()
 }
 
-/// A path that the route of `site` answers and that needed a login for one of its hosts.
-fn opened_path(old: &[ScopedSite<'_>], site: &ScopedSite<'_>, route: &Route) -> Option<String> {
-    for listener in &site.site.listeners {
+/// For the routes of `site`, by index: a path that the route answers and that needed a login
+/// for one of its hosts. `None` if finding them takes too long.
+fn opened_paths(
+    old: &[ScopedSite<'_>],
+    site: &ScopedSite<'_>,
+    comparisons_left: &mut usize,
+) -> Option<HashMap<usize, String>> {
+    let mut opened = HashMap::new();
+    let with_login = |site: &&ScopedSite<'_>| site.routes.iter().any(|(_, r)| site.needs_login(r));
+    for before in predecessors(old, site).into_iter().filter(with_login) {
+        let routes = before.routes.len() + site.routes.len();
+        let paths = (endings(before, site).len() + 2).saturating_mul(routes);
+        *comparisons_left = comparisons_left.checked_sub(paths.saturating_mul(routes))?;
+        for path in typical_paths(before, site) {
+            if before.protects(&path)
+                && let Some(index) = site.answering(&path)
+            {
+                opened.entry(index).or_insert(path);
+            }
+        }
+    }
+    Some(opened)
+}
+
+/// The sites that answered until now for the hosts of `site`.
+fn predecessors<'a>(old: &'a [ScopedSite<'a>], site: &ScopedSite<'_>) -> Vec<&'a ScopedSite<'a>> {
+    let mut found: Vec<&ScopedSite<'_>> = Vec::new();
+    for listener in site.site.listeners.iter().collect::<BTreeSet<_>>() {
         let sites = old.iter().filter(|s| s.site.listeners.contains(listener));
         let sites: HostMap<&ScopedSite<'_>> = sites
             .flat_map(|site| site.site.hosts.iter().map(move |host| (host.clone(), site)))
             .collect();
         for before in site.site.hosts.iter().filter_map(|host| sites.get(host)) {
-            let is_answered = |path: &String| {
-                let found = site.answering(path);
-                found.is_some_and(|(scope, _)| *scope == Scope::of(route))
-            };
-            let needed_login = |path: &String| {
-                let found = before.answering(path);
-                found.is_some_and(|(_, route)| before.needs_login(route))
-            };
-            let mut paths = typical_paths(before, site).into_iter();
-            if let Some(path) = paths.find(|path| is_answered(path) && needed_login(path)) {
-                return Some(path);
+            if !found.iter().any(|known| std::ptr::eq(*known, *before)) {
+                found.push(before);
             }
         }
     }
-    None
+    found
+}
+
+fn endings<'a>(one: &ScopedSite<'a>, other: &ScopedSite<'a>) -> BTreeSet<&'a str> {
+    let routes = one.routes.iter().chain(&other.routes);
+    routes.filter_map(|(_, r)| r.ending.as_deref()).collect()
 }
 
 /// Paths that stand for all others: who answers can only change at the paths of routes, below
 /// them, and with their endings.
 fn typical_paths(one: &ScopedSite<'_>, other: &ScopedSite<'_>) -> BTreeSet<String> {
-    let routes = || one.routes.iter().chain(&other.routes).map(|(_, r)| *r);
-    let endings: BTreeSet<&str> = routes().filter_map(|r| r.ending.as_deref()).collect();
+    let endings = endings(one, other);
     let mut paths = BTreeSet::new();
-    for route in routes() {
+    for (_, route) in one.routes.iter().chain(&other.routes) {
         let below = format!("{}/*", route.path.trim_end_matches('/'));
         paths.extend(endings.iter().map(|ending| format!("{below}{ending}")));
         paths.extend([route.path.clone(), below]);
@@ -232,6 +271,33 @@ upstream = "open"
                 "{part}"
             );
         }
+    }
+
+    /// People who may only look can ask for this comparison.
+    #[test]
+    fn many_routes_do_not_take_long() {
+        let with = |number: usize, entry: &dyn Fn(usize) -> String| {
+            let routes: String = (0..number)
+                .map(|i| {
+                    format!(
+                        "[[site.route]]\npath = \"/{i}\"\nupstream = \"open\"\n{}",
+                        entry(i)
+                    )
+                })
+                .collect();
+            OLD.replace(VISITS, &format!("{VISITS}{routes}"))
+        };
+        let start = std::time::Instant::now();
+        let listeners = format!("listeners = [{}]", "\"https\",".repeat(1000));
+        let repeated = OLD.replacen("listeners = [\"https\"]", &listeners, 1);
+        assert_eq!(warnings(&repeated), NONE);
+        assert_eq!(warnings(&with(1000, &|_| String::new())), NONE);
+        let endings = with(1000, &|i| format!("ending = \".{i}\"\n"));
+        assert_eq!(warnings(&endings), ["site[0]"], "says that it gave up");
+        let open = endings.replace("login = \"auth\"\n", "");
+        let (open, config) = (parse(&open).unwrap(), parse(&endings).unwrap());
+        assert_eq!(lost_protection(&open, &config), [], "nothing to lose");
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]

@@ -227,7 +227,7 @@
         "operationId": "activateConfiguration",
         "summary": "Check a configuration and activate it",
         "description": "Also replaces the configuration file. If it is refused, nothing changes.",
-        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "security": [{ "token": ["administrator"] }, { "session": ["administrator"] }],
         "parameters": [
           { "$ref": "#/components/parameters/Base" },
           { "$ref": "#/components/parameters/Comment" }
@@ -252,6 +252,7 @@
       "post": {
         "operationId": "checkConfiguration",
         "summary": "Check a configuration, change nothing",
+        "description": "Only for administrators, the check includes files and certificates, see files_checked. For others, it is limited to 256 KiB and about 1000 entries. Each check appears in the audit log.",
         "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
         "requestBody": { "$ref": "#/components/requestBodies/Configuration" },
         "responses": {
@@ -263,7 +264,8 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "413": { "$ref": "#/components/responses/TooLarge" },
+          "413": { "$ref": "#/components/responses/CheckTooLarge" },
+          "429": { "$ref": "#/components/responses/TooManyChecks" },
           "500": { "$ref": "#/components/responses/Internal" },
           "503": { "$ref": "#/components/responses/Unavailable" }
         }
@@ -273,7 +275,7 @@
       "post": {
         "operationId": "editConfiguration",
         "summary": "Show the configuration after a change of some parts, change nothing",
-        "description": "Adds, replaces and removes certificates, upstreams and sites in the active configuration. Comments and all other parts stay as they are. Activate the result with PUT /config and the ETag of this answer.",
+        "description": "Adds, replaces and removes certificates, upstreams and sites in the active configuration. Comments and all other parts stay as they are. Activate the result with PUT /config and the ETag of this answer. At most 100 changes at once. The same limits and rules apply as for a check of a configuration.",
         "security": [{ "token": ["read-only"] }, { "session": ["read-only"] }],
         "requestBody": {
           "required": true,
@@ -292,7 +294,8 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NoPart" },
-          "413": { "$ref": "#/components/responses/TooLarge" },
+          "413": { "$ref": "#/components/responses/CheckTooLarge" },
+          "429": { "$ref": "#/components/responses/TooManyChecks" },
           "500": { "$ref": "#/components/responses/Internal" },
           "503": { "$ref": "#/components/responses/Unavailable" }
         }
@@ -345,7 +348,7 @@
         "operationId": "activateVersion",
         "summary": "Return to an earlier configuration",
         "description": "It is checked again, like any other configuration.",
-        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "security": [{ "token": ["administrator"] }, { "session": ["administrator"] }],
         "parameters": [
           { "$ref": "#/components/parameters/Base" },
           { "$ref": "#/components/parameters/Comment" }
@@ -494,7 +497,7 @@
         "operationId": "putSite",
         "summary": "Replace a site or add it",
         "description": "Creates a new configuration with this site, checks and activates it. Comments and all other parts of the file stay as they are.",
-        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "security": [{ "token": ["administrator"] }, { "session": ["administrator"] }],
         "parameters": [
           { "$ref": "#/components/parameters/Base" },
           { "$ref": "#/components/parameters/Comment" }
@@ -524,7 +527,7 @@
         "operationId": "deleteSite",
         "summary": "Remove a site",
         "description": "Creates a new configuration without this site, checks and activates it.",
-        "security": [{ "token": ["operator"] }, { "session": ["operator"] }],
+        "security": [{ "token": ["administrator"] }, { "session": ["administrator"] }],
         "parameters": [
           { "$ref": "#/components/parameters/Base" },
           { "$ref": "#/components/parameters/Comment" }
@@ -732,6 +735,14 @@
         "description": "The body is larger than 1 MiB.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
+      "CheckTooLarge": {
+        "description": "The body is larger than 1 MiB, or only an administrator can check so much.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "TooManyChecks": {
+        "description": "At most 30 checks in a minute are possible for each user and token. Retry-After names the pause in seconds.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
       "Refused": {
         "description": "The configuration has errors or cannot be activated. The previous one stays active.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
@@ -835,10 +846,11 @@
       },
       "Check": {
         "type": "object",
-        "required": ["valid", "problems"],
+        "required": ["valid", "problems", "files_checked"],
         "properties": {
           "valid": { "type": "boolean", "description": "Whether there are no errors. Warnings are allowed." },
-          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } },
+          "files_checked": { "type": "boolean", "description": "Whether the files and certificates it names were checked as well. Only for administrators." }
         }
       },
       "Activated": {
@@ -885,11 +897,12 @@
       },
       "Edited": {
         "type": "object",
-        "required": ["configuration", "valid", "problems"],
+        "required": ["configuration", "valid", "problems", "files_checked"],
         "properties": {
           "configuration": { "type": "string", "description": "The complete new configuration." },
           "valid": { "type": "boolean", "description": "Whether there are no errors. Warnings are allowed." },
-          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+          "problems": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } },
+          "files_checked": { "type": "boolean", "description": "Whether the files and certificates it names were checked as well. Only for administrators." }
         }
       },
       "Listener": {

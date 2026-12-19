@@ -637,3 +637,17 @@ fn route_replaces_the_rate_of_its_site() {
     assert_eq!(rate("min_client_rate = 9", ""), 9);
     assert_eq!(rate("min_client_rate = 9", "min_client_rate = 0"), 0);
 }
+
+/// People who may only look can ask for a check.
+#[test]
+fn many_endings_do_not_take_long() {
+    let route = |i: usize| match i % 2 {
+        0 => format!("{{ path = \"/{i}\", upstream = \"app\" }},"),
+        _ => format!("{{ path = \"/\", ending = \".{i}\", upstream = \"app\" }},"),
+    };
+    let start = std::time::Instant::now();
+    let found = check_routes(&(0..1000).map(route).collect::<String>());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].2.starts_with("too many to find"), "{found:?}");
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}

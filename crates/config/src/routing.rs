@@ -5,6 +5,9 @@ use std::cmp::Reverse;
 
 use crate::Route;
 
+/// Of paths with routes. More would keep a check busy for seconds.
+pub const MOST_COMPARISONS: usize = 50_000_000;
+
 /// The paths for which a route is meant.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Scope {

@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{BufRead, BufReader},
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
 };
 
@@ -18,8 +18,8 @@ use crate::{
 };
 
 pub struct Management {
-    server: Running,
-    front: u16,
+    pub server: Running,
+    pub front: u16,
     pub port: u16,
     state: PathBuf,
     process: Child,
@@ -105,6 +105,10 @@ impl Management {
         }
     }
 
+    pub fn directory(&self) -> &Path {
+        &self.server.directory
+    }
+
     fn file(&self) -> PathBuf {
         self.server.directory.join("config.toml")
     }
@@ -128,7 +132,7 @@ impl Drop for Management {
 #[test]
 fn configuration_is_activated_and_written() {
     let management = Management::start("admin-config");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, original) = management.active(access);
     let changed = original.replace("example.com", "example.org");
     let put = |text: &str| management.ask("PUT", "/config", &[access, &base], text);
@@ -167,7 +171,7 @@ fn configuration_is_activated_and_written() {
 #[test]
 fn older_version_is_activated_with_the_api() {
     let management = Management::start("admin-history");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, original) = management.active(access);
     let first = base.split('"').nth(1).unwrap().to_owned();
     let changed = original.replace("example.com", "example.org");
@@ -188,7 +192,7 @@ fn older_version_is_activated_with_the_api() {
     let versions: Value = serde_json::from_str(&versions.body).unwrap();
     assert_eq!(versions.as_array().unwrap().len(), 3);
     assert_eq!(versions[0]["user"], "");
-    assert_eq!(versions[1]["user"], "operator");
+    assert_eq!(versions[1]["user"], "administrator");
     assert_eq!(versions[1]["comment"], "Umzug für Müller");
     assert_eq!(versions[2]["version"], first.as_str());
 
@@ -209,18 +213,18 @@ fn audit_log_shows_changes_and_refusals() {
         let answer = management.ask("PUT", path, &[access, &base], text);
         answer.status
     };
-    assert_eq!(put(operator, "/config?comment=a%0Ab", &text), 400);
+    assert_eq!(put(administrator, "/config?comment=a%0Ab", &text), 400);
     assert_eq!(
         put(
-            operator,
+            administrator,
             &format!("/config?comment={}", "a".repeat(201)),
             &text
         ),
         400
     );
     assert_eq!(put(reader, "/config", &text), 403);
-    assert_eq!(put(operator, "/config", "nonsense"), 422);
-    assert_eq!(put(operator, "/config?comment=same", &text), 200);
+    assert_eq!(put(administrator, "/config", "nonsense"), 422);
+    assert_eq!(put(administrator, "/config?comment=same", &text), 200);
     assert_eq!(management.ask("GET", "/audit", &[operator], "").status, 403);
     assert_eq!(management.ask("GET", "/audit", &[], "").status, 401);
 
@@ -239,8 +243,8 @@ fn audit_log_shows_changes_and_refusals() {
         found,
         [
             entry("operator", "GET /audit", false),
-            entry("operator", "PUT /config", true),
-            entry("operator", "PUT /config", false),
+            entry("administrator", "PUT /config", true),
+            entry("administrator", "PUT /config", false),
             entry("read-only", "PUT /config", false),
             entry("command line", "create token administrator", true),
             entry("command line", "create token read-only", true),
@@ -255,7 +259,7 @@ fn audit_log_shows_changes_and_refusals() {
 #[test]
 fn single_sites_are_changed() {
     let management = Management::start("admin-sites");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, text) = management.active(access);
     let text = format!(
         "{text}\n[[listener]]\nname = \"plain\"\naddress = \"127.0.0.1:{}\"\nprotocol = \"http\"\n",
@@ -314,10 +318,11 @@ fn single_sites_are_changed() {
 #[test]
 fn weaknesses_of_a_site_are_found() {
     let management = Management::start("admin-scan");
+    let administrator = &management.access("administrator");
     let access = &management.access("operator");
     let (base, text) = management.active(access);
     let named = text.replacen("[[site]]", "[[site]]\nname = \"shop\"", 1);
-    let answer = management.ask("PUT", "/config", &[access, &base], &named);
+    let answer = management.ask("PUT", "/config", &[administrator, &base], &named);
     assert_eq!(answer.status, 200, "{}", answer.body);
 
     let reader = &management.access("read-only");
@@ -335,7 +340,6 @@ fn weaknesses_of_a_site_are_found() {
     let ids: Vec<_> = findings.iter().map(|one| &one["id"]).collect();
     assert_eq!(ids, ["no-request-limit", "no-hsts"], "{report}");
 
-    let administrator = &management.access("administrator");
     let log = management.ask("GET", "/audit", &[administrator], "").body;
     assert!(log.contains("POST /sites/shop/scan"), "{log}");
 }
@@ -343,7 +347,7 @@ fn weaknesses_of_a_site_are_found() {
 #[test]
 fn several_parts_are_changed_at_once() {
     let management = Management::start("admin-parts");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, text) = management.active(access);
     let edit =
         |content: Value| management.ask("POST", "/config/edit", &[access], &content.to_string());
@@ -409,7 +413,7 @@ fn several_parts_are_changed_at_once() {
 #[test]
 fn routes_that_lose_their_login_are_reported() {
     let management = Management::start("admin-login");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, text) = management.active(access);
     const ROUTE: &str = "redirect = \"https://example.com{uri}\"";
     assert!(text.contains(ROUTE));
@@ -454,7 +458,7 @@ fn routes_that_lose_their_login_are_reported() {
 #[test]
 fn edits_that_are_not_active_are_not_overwritten() {
     let management = Management::start("admin-edits");
-    let access = &management.access("operator");
+    let access = &management.access("administrator");
     let (base, original) = management.active(access);
     let edited = format!("# Wait for Monday\n{original}");
     fs::write(management.file(), &edited).unwrap();

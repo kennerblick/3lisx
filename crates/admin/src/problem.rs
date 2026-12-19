@@ -1,10 +1,10 @@
+use std::time::Duration;
+
 use axum::{
     http::{Response, StatusCode, header},
     response::IntoResponse,
 };
 use serde_json::{Value, json};
-
-use crate::login::PAUSE;
 
 /// An error as described in RFC 9457.
 pub struct Problem {
@@ -14,6 +14,7 @@ pub struct Problem {
     pub reason: Option<&'static str>,
     /// Mistakes in a configuration.
     pub problems: Option<Value>,
+    pub retry_after: Option<Duration>,
 }
 
 impl Problem {
@@ -23,6 +24,14 @@ impl Problem {
             detail: detail.into(),
             reason: None,
             problems: None,
+            retry_after: None,
+        }
+    }
+
+    pub fn too_many(detail: impl Into<String>, pause: Duration) -> Self {
+        Self {
+            retry_after: Some(pause),
+            ..Self::new(StatusCode::TOO_MANY_REQUESTS, detail)
         }
     }
 
@@ -33,11 +42,10 @@ impl Problem {
     /// A refusal by the server.
     pub fn from_core(response: &Response<String>) -> Self {
         let mut content: Value = serde_json::from_str(response.body()).unwrap_or_default();
+        let detail = content["error"].as_str().unwrap_or_default().to_owned();
         Self {
-            status: response.status(),
-            detail: content["error"].as_str().unwrap_or_default().into(),
-            reason: None,
             problems: content.get_mut("problems").map(Value::take),
+            ..Self::new(response.status(), detail)
         }
     }
 }
@@ -61,8 +69,8 @@ impl IntoResponse for Problem {
             let scheme = [(header::WWW_AUTHENTICATE, "Bearer")];
             return (self.status, scheme, kind, body).into_response();
         }
-        if self.status == StatusCode::TOO_MANY_REQUESTS {
-            let pause = [(header::RETRY_AFTER, PAUSE.as_secs())];
+        if let Some(pause) = self.retry_after {
+            let pause = [(header::RETRY_AFTER, pause.as_secs())];
             return (self.status, pause, kind, body).into_response();
         }
         (self.status, kind, body).into_response()

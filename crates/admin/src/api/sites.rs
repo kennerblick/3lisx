@@ -1,5 +1,7 @@
 //! Single sites, with the same names as in the configuration file.
 
+use std::time::Duration;
+
 use axum::{
     extract::{Path, State, rejection::PathRejection},
     http::{HeaderMap, StatusCode},
@@ -44,7 +46,7 @@ pub async fn put(
     options: Options<Comment>,
     body: Body,
 ) -> Answer {
-    caller.needs(Role::Operator)?;
+    caller.needs(Role::Administrator)?;
     let content = serde_json::from_str(&text(body)?)
         .map_err(|e| Problem::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let site: Site = read(content, &plain(name))?;
@@ -61,7 +63,7 @@ pub async fn delete(
     headers: HeaderMap,
     options: Options<Comment>,
 ) -> Answer {
-    caller.needs(Role::Operator)?;
+    caller.needs(Role::Administrator)?;
     let name = plain(name);
     let active = Active::load().await?;
     active.must_be_the_base(&headers)?;
@@ -78,7 +80,7 @@ pub async fn scan(State(app): State<App>, caller: Caller, name: Name) -> Answer 
     let index = find::<Site>(&config, &name).ok_or_else(|| unknown::<Site>(&name))?;
     let _only_one = app.scan.try_lock().map_err(|_| {
         let message = "another security check is running";
-        Problem::new(StatusCode::TOO_MANY_REQUESTS, message)
+        Problem::too_many(message, Duration::from_secs(10))
     })?;
     let site = &config.sites[index];
     caller.record(true, &site.hosts.join(" "));
