@@ -201,3 +201,17 @@ async fn an_unreachable_site_is_an_error() {
     );
     assert!(survey("ftp://example.com/", &quickly()).await.is_err());
 }
+
+#[tokio::test]
+async fn links_are_not_remembered_without_end() {
+    // The same answer is also the one for `/robots.txt`, so that only one page is asked for.
+    let links: String = (0..20_000)
+        .map(|n| format!("<a href='/p{n}'></a>"))
+        .collect();
+    let body = format!("User-agent: *\nDisallow: /p\n\n{links}");
+    let (port, _) = server(page(&body)).await;
+    let report = survey(&format!("http://127.0.0.1:{port}/"), &quickly()).await;
+    let report = report.unwrap();
+    assert_eq!((report.pages, report.left_out), (1, 9_999));
+    assert!(report.limit_reached);
+}

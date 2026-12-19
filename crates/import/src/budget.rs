@@ -6,7 +6,7 @@ use std::{cell::Cell, fs::File, io::Read, path::Path};
 const LARGEST_FILE: usize = 16 << 20;
 /// Of all files together. One that is included twice counts twice.
 const LARGEST_TOTAL: usize = 64 << 20;
-const MOST_FILES: usize = 20_000;
+pub const MOST_FILES: usize = 20_000;
 /// Of one line, after variables have been replaced.
 pub const LONGEST_LINE: usize = 1 << 20;
 /// Names, arguments and lines of one import.

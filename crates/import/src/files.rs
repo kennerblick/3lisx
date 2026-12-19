@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use glob::{MatchOptions, Pattern, glob_with};
 
+use crate::budget::MOST_FILES;
+
 /// As in a shell, `*` does not mean hidden files.
 const PATTERNS: MatchOptions = MatchOptions {
     case_sensitive: true,
@@ -14,7 +16,8 @@ pub fn matching(pattern: &Path) -> Result<Vec<PathBuf>, String> {
     let pattern = pattern.to_string_lossy();
     let files = glob_with(&pattern, PATTERNS).map_err(|e| format!("{pattern}: {e}"))?;
     let files = files.map(|file| file.map_err(|e| format!("cannot read {e}")));
-    files.collect()
+    // One more than can be read, so that a pattern for the whole disk ends as well.
+    files.take(MOST_FILES + 1).collect()
 }
 
 /// Those of the files that fit a pattern.
