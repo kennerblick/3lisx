@@ -130,7 +130,13 @@ async fn answer(
             let text = format!("{head}{}body: {size} bytes\n", lines.concat());
             out.write_all(&complete(&text)).await.ok()?;
         }
-        Behaviour::Raw(bytes) => out.write_all(&bytes).await.ok()?,
+        Behaviour::Raw(bytes) => {
+            // Closing with unread data would be a reset, which is found more easily.
+            if params["CONTENT_LENGTH"].is_empty() {
+                read_record(&mut input).await?;
+            }
+            out.write_all(&bytes).await.ok()?;
+        }
         Behaviour::Hang(bytes) => {
             out.write_all(&bytes).await.ok()?;
             while read_record(&mut input).await.is_some() {}
@@ -180,6 +186,7 @@ impl Site {
             "www/app/index.php",
             "www/app/.hidden.php",
             "www/app/picture.jpg",
+            "www/app/folder.php/picture.jpg",
             "www/real/index.php",
             "www/real/other.php",
             "private/secret.php",
@@ -355,6 +362,7 @@ async fn only_existing_scripts_below_the_root_run() {
         "/app/outside/secret.php",
         "/app/.hidden.php",
         "/app/folder.php",
+        "/app/folder.php/picture.jpg",
         "/app/missing.php",
         "/real/index.php/x",
         "/real/other.php",
@@ -491,6 +499,30 @@ async fn cut_off_answers_are_recognised() {
     let site = Site::start("cut", Behaviour::Raw(output("X: y\r\n\r\npart"))).await;
     let response = site.proxy.get("/app/a.php").await;
     assert!(!response.ends_with("0\r\n\r\n"), "{response}");
+}
+
+/// Otherwise all visitors would get the part.
+#[tokio::test]
+async fn cut_off_answers_are_not_cached() {
+    let head = "Cache-Control: max-age=60\r\n";
+    for (bytes, expected) in [
+        (complete(&format!("{head}\r\nall")), 1),
+        (output(&format!("{head}\r\npart")), 2),
+        (
+            complete(&format!("{head}Content-Length: 50\r\n\r\npart")),
+            2,
+        ),
+    ] {
+        let site = Site::start("cached", Behaviour::Raw(bytes)).await;
+        let socket = format!("\"fastcgi://{}/php.sock\"", site.directory.display());
+        let config = config(&site.directory, &socket);
+        let config = config.replace("[[site]]\n", "[[site]]\ncache = true\n");
+        let proxy = Proxy::start(&config, Limits::default());
+        for _ in 0..2 {
+            proxy.get("/app/a.php").await;
+        }
+        assert_eq!(site.asked(), expected);
+    }
 }
 
 #[tokio::test]
