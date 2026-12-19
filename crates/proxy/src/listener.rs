@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use elisx_config::{Config, HostMap, Protocol, Scope, TlsProfile};
-use elisx_tls::{covers, load_certificate, server_config, validity};
+use elisx_tls::{LoadedCertificates, covers, server_config, validity};
 use hyper::header::HeaderName;
 use tokio_rustls::TlsAcceptor;
 
@@ -16,7 +16,7 @@ use crate::{
     login::Login,
     metrics::{CertificateInUse, Configured, Metrics},
     pace::MinRate,
-    routing::{Action, Route, Routes, Site},
+    routing::{Action, Route, Routes, Site, Terms},
     scripts::Scripts,
     throttle::Throttle,
 };
@@ -52,6 +52,7 @@ type Logins = HashMap<String, Arc<Login>>;
 /// the metrics.
 pub fn build(
     config: &Config,
+    certificates: &LoadedCertificates,
     limits: &Limits,
     challenges: &Challenges,
     metrics: &Metrics,
@@ -73,7 +74,7 @@ pub fn build(
     let sites = config
         .sites
         .iter()
-        .map(|s| site(s, &upstreams, &logins, &identity, cache, limits).map(Arc::new))
+        .map(|s| site(config, s, &upstreams, &logins, &identity, cache, limits).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -84,7 +85,7 @@ pub fn build(
                 name: listener.name.clone(),
                 tls: match listener.protocol {
                     Protocol::Http => None,
-                    Protocol::Https => Some(tls_acceptor(config, listener)?),
+                    Protocol::Https => Some(tls_acceptor(config, certificates, listener)?),
                 },
                 sites: sites_of(config, &listener.name)
                     .flat_map(|(i, s)| s.hosts.iter().map(move |h| (i, h)))
@@ -103,8 +104,7 @@ pub fn build(
             .certificates
             .iter()
             .filter_map(|certificate| {
-                let loaded = load_certificate(&config.files_of(certificate)?).ok()?;
-                let (valid_from, expires) = validity(&loaded)?;
+                let (valid_from, expires) = validity(certificates.get(&certificate.name)?)?;
                 Some(CertificateInUse {
                     name: certificate.name.clone(),
                     valid_from,
@@ -128,6 +128,7 @@ fn sites_of<'a>(
 }
 
 fn site(
+    config: &Config,
     site: &elisx_config::Site,
     upstreams: &Upstreams,
     logins: &Logins,
@@ -145,6 +146,7 @@ fn site(
             login.ok_or_else(|| in_site(format!("unknown login {name:?}")))
         });
         Ok(Route {
+            terms: Terms::of(config, site, route),
             scope: Scope::of(route),
             throttle: route.limit.as_ref().map(Throttle::new),
             min_rate: MinRate {
@@ -203,8 +205,12 @@ fn find_upstream(name: &str, upstreams: &Upstreams) -> Result<Arc<Upstream>, Str
     upstream.ok_or_else(|| format!("unknown upstream {name:?}"))
 }
 
-fn tls_acceptor(config: &Config, listener: &elisx_config::Listener) -> Result<TlsAcceptor, String> {
-    let mut certificates = Vec::new();
+fn tls_acceptor(
+    config: &Config,
+    certificates: &LoadedCertificates,
+    listener: &elisx_config::Listener,
+) -> Result<TlsAcceptor, String> {
+    let mut by_host = Vec::new();
     for (_, site) in sites_of(config, &listener.name) {
         let name = site.certificate.as_deref().unwrap_or_default();
         let certificate = config
@@ -212,24 +218,21 @@ fn tls_acceptor(config: &Config, listener: &elisx_config::Listener) -> Result<Tl
             .iter()
             .find(|c| c.name == name)
             .ok_or_else(|| format!("unknown certificate {name:?}"))?;
-        let files = config
-            .files_of(certificate)
-            .ok_or_else(|| format!("incomplete certificate {name:?}"))?;
-        let loaded = match load_certificate(&files) {
-            Ok(loaded) => Arc::new(loaded),
-            // Not obtained yet. Handshakes for these hosts are refused until then.
-            Err(_) if certificate.acme => continue,
-            Err(message) => return Err(message),
+        let loaded = match certificates.usable(name) {
+            Some(loaded) => loaded,
+            // Not obtained yet, or expired. Handshakes for these hosts are refused until then.
+            None if certificate.acme => continue,
+            None => return Err(format!("certificate {name:?} has not passed the checks")),
         };
         let hosts = site.hosts.iter();
-        certificates.extend(
+        by_host.extend(
             hosts
-                .filter(|host| !certificate.acme || covers(&loaded, host))
+                .filter(|host| !certificate.acme || covers(loaded, host))
                 .map(|host| (host.clone(), loaded.clone())),
         );
     }
     let profile = listener.tls_profile.unwrap_or(TlsProfile::Modern);
-    let mut tls = server_config(profile, certificates.into_iter().collect())
+    let mut tls = server_config(profile, by_host.into_iter().collect())
         .map_err(|e| format!("listener {:?}: {e}", listener.name))?;
     tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(tls)))

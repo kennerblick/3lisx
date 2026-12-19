@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Limits for single routes (`limit` in a route), for example for a page that checks passwords.
 - `elisx_limited_total` shows how often each limit had an effect.
+- `elisx_tls_handshakes_total` counts TLS handshakes by version and group, for example to see whether
+  the profile `strict` is possible.
 
 ### Changed
 
@@ -47,6 +49,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   [ADR-0040](docs/DECISIONS.md#adr-0040-limits-against-overload)). An upstream gets at most 64
   requests at a time, 128 wait for up to 10 seconds, and further ones get status 503. One client
   gets at most half of them, 100 requests at a time and 20 TLS handshakes per second.
+- **An automatic certificate that has expired is no longer used** after a start or reload. HTTPS is
+  refused for its hosts until there is a new one
+  ([ADR-0042](docs/DECISIONS.md#adr-0042-certificates-in-force)).
+- WebSocket connections end when their route is gone or changes, also its login or upstream.
+- TLS: the server chooses the cipher, and the profile `compatibility` refuses clients without the
+  extended master secret (OpenSSL before 1.1.0).
+- A reload no longer interrupts an order for a certificate.
+- The check warns if port 80 for automatic certificates only listens on a loopback address.
 - **The log now contains queries.** Values of parameters with names such as `token` are
   hidden. `log_query = false` in a site leaves out every query.
 - A site of NGINX whose log 3lisx cannot write is commented out by the import.
@@ -68,6 +78,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One client can no longer overload a small backend, keep requests open with a few bytes now and
   then, or start TLS handshakes without end. Clients slower than 500 bytes per second are
   disconnected (`min_client_rate`).
+- Certificates are used as they were checked. Before, files could be exchanged between check and use,
+  and after a renewal all certificates were read without a check.
+- A new automatic certificate that is not valid, or does not fit the TLS profile, no longer replaces
+  the old one.
+- An authority can no longer cause one order after another with its suggestions to renew.
+- Messages about mistakes in the configuration no longer repeat the line, which could contain a secret
+  and end up in the log.
+- The systemd units switch off dumps of the memory, and keys are erased from memory after use as far
+  as the libraries allow it.
 - `X-Original-URL`, `X-Rewrite-URL` and similar headers from clients are removed.
 
 ### Update
@@ -78,6 +97,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Raise `max_requests` of upstreams** with many open requests, such as server-sent events, long
   polling or WebSocket connections, and of all upstreams if 3lisx is behind another proxy. Behind
   a proxy, `requests_per_client` and `handshakes_per_client` need higher values as well.
+- The directory for automatic certificates (`storage`) and everything in it must belong to the user
+  that runs 3lisx, and must not be a link. Otherwise, 3lisx does not start. The packages set it up
+  like this.
+- The key of the management (`key.pem`) must not be a link either, and must belong to the owner of
+  its directory.
+- Containers: add `--ulimit core=0` to `docker run`.
 - The check refuses routes with an `upstream` and a semicolon in their path.
 
 ## 0.1.0 - 2026-12-17

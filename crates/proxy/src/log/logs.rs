@@ -1,6 +1,7 @@
 use std::{io, net::IpAddr, path::Path};
 
 use elisx_config::{HostMap, LogFormat};
+use prometheus_client::encoding::EncodeLabelSet;
 use serde::Serialize;
 use time::OffsetDateTime;
 use tokio_rustls::rustls;
@@ -21,7 +22,7 @@ struct Log {
 }
 
 /// What the client and 3lisx agreed on.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, EncodeLabelSet)]
 pub struct Tls {
     #[serde(rename = "tls")]
     version: &'static str,

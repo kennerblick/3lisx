@@ -1,6 +1,5 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use elisx_config::CertificateFiles;
 use rustls::{
     RootCertStore,
     crypto::aws_lc_rs::default_provider,
@@ -18,10 +17,9 @@ pub fn system_roots() -> RootCertStore {
     roots
 }
 
-/// Reads a chain and its key and makes sure that they belong together.
-pub fn load_certificate(files: &CertificateFiles) -> Result<CertifiedKey, String> {
-    let chain = read_chain(&files.chain)?;
-    with_key(chain, &files.key)
+/// Takes a chain and its key from PEM and makes sure that they belong together.
+pub fn parse_certificate(chain: &[u8], key: &[u8]) -> Result<CertifiedKey, String> {
+    with_key(parse_chain(chain)?, key)
 }
 
 /// Whether clients accept the certificate for this host, apart from its issuer.
@@ -47,29 +45,29 @@ pub fn validity(certificate: &CertifiedKey) -> Option<(SystemTime, SystemTime)> 
     ))
 }
 
-pub(crate) fn read_chain(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
-    let chain = CertificateDer::pem_file_iter(path)
-        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-        .map_err(|e| format!("cannot read {path:?}: {e}"))?;
+pub(crate) fn parse_chain(pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, String> {
+    let chain = CertificateDer::pem_slice_iter(pem)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("cannot read the certificates: {e}"))?;
     if chain.is_empty() {
-        return Err(format!("{path:?} contains no PEM certificate"));
+        return Err("contains no PEM certificate".into());
     }
     Ok(chain)
 }
 
 pub(crate) fn with_key(
     chain: Vec<CertificateDer<'static>>,
-    path: &str,
+    pem: &[u8],
 ) -> Result<CertifiedKey, String> {
-    let key = PrivateKeyDer::from_pem_file(path)
-        .map_err(|e| format!("cannot read a private key from {path:?}: {e}"))?;
+    let key = PrivateKeyDer::from_pem_slice(pem)
+        .map_err(|e| format!("cannot read a private key: {e}"))?;
     let key = default_provider()
         .key_provider
         .load_private_key(key)
-        .map_err(|e| format!("unsupported private key in {path:?}: {e}"))?;
+        .map_err(|e| format!("unsupported private key: {e}"))?;
     let certified = CertifiedKey::new(chain, key);
     certified
         .keys_match()
-        .map_err(|_| format!("{path:?} does not belong to the certificate"))?;
+        .map_err(|_| "the key does not belong to the certificate")?;
     Ok(certified)
 }

@@ -10,6 +10,7 @@ use instant_acme::{
     NewAccount, NewOrder, Order, OrderStatus, RetryPolicy,
 };
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, PKCS_ECDSA_P384_SHA384};
+use zeroize::Zeroizing;
 
 use crate::{schedule::Period, store::Store};
 
@@ -47,7 +48,8 @@ impl Authority {
             .create(&new, acme.directory.clone(), None)
             .await
             .map_err(text)?;
-        let credentials = serde_json::to_vec(&credentials).map_err(|e| e.to_string())?;
+        let credentials = serde_json::to_vec(&credentials).map(Zeroizing::new);
+        let credentials = credentials.map_err(|e| e.to_string())?;
         store.save_account(&credentials)?;
         Ok(Self { account })
     }
@@ -73,7 +75,7 @@ impl Authority {
         hosts: &[String],
         replaces: Option<CertificateIdentifier<'static>>,
         challenges: &Challenges,
-    ) -> Result<String, String> {
+    ) -> Result<Zeroizing<String>, String> {
         let identifiers: Vec<_> = hosts.iter().cloned().map(Identifier::Dns).collect();
         let mut request = NewOrder::new(&identifiers);
         if let Some(replaces) = replaces {
@@ -85,7 +87,12 @@ impl Authority {
         let (key, request) = signing_request(hosts).map_err(|e| e.to_string())?;
         order.finalize_csr(&request).await.map_err(text)?;
         let chain = order.poll_certificate(&PATIENCE).await.map_err(text)?;
-        Ok(key.serialize_pem() + &chain)
+        let key = Zeroizing::new(key.serialize_pem());
+        // With the right size at once, because growing would leave copies of the key behind.
+        let mut pem = Zeroizing::new(String::with_capacity(key.len() + chain.len()));
+        pem.push_str(&key);
+        pem.push_str(&chain);
+        Ok(pem)
     }
 }
 
@@ -137,11 +144,11 @@ async fn refusal(order: &mut Order) -> String {
     reasons.join(", ")
 }
 
-fn signing_request(hosts: &[String]) -> Result<(KeyPair, Vec<u8>), rcgen::Error> {
-    let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)?;
+fn signing_request(hosts: &[String]) -> Result<(Zeroizing<KeyPair>, Vec<u8>), rcgen::Error> {
+    let key = Zeroizing::new(KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)?);
     let mut params = CertificateParams::new(hosts)?;
     params.distinguished_name = DistinguishedName::new();
-    let request = params.serialize_request(&key)?;
+    let request = params.serialize_request(&*key)?;
     Ok((key, request.der().to_vec()))
 }
 

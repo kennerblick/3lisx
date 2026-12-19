@@ -9,13 +9,20 @@ mod renewal;
 mod schedule;
 mod store;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use elisx_config::Config;
 use elisx_proxy::Challenges;
-use tokio::{sync::Notify, task::JoinSet, time::sleep};
+use tokio::{
+    sync::{Mutex, Notify},
+    task::JoinSet,
+    time::sleep,
+};
 
-use self::{renewal::Renewal, store::Store};
+use self::{
+    renewal::{Renewal, Wanted},
+    store::Store,
+};
 
 const REMINDER: Duration = Duration::from_secs(60);
 
@@ -24,7 +31,17 @@ const REMINDER: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub struct Certificates {
     changed: Arc<Notify>,
-    tasks: JoinSet<()>,
+    /// Held while one of them is obtained, so that this happens one after the other.
+    turn: Arc<Mutex<()>>,
+    tasks: HashMap<String, Task>,
+    reminder: JoinSet<()>,
+}
+
+/// Takes care of one certificate until it is dropped.
+struct Task {
+    wanted: Wanted,
+    look_again: Arc<Notify>,
+    _running: JoinSet<()>,
 }
 
 impl Certificates {
@@ -36,12 +53,38 @@ impl Certificates {
         }
     }
 
-    /// Takes care of this configuration from now on and forgets the previous one.
-    /// Must be called inside a Tokio runtime.
+    /// Takes care of this configuration from now on and forgets the previous one. What has
+    /// not changed goes on, so that a running order is not lost, and looks at its
+    /// certificate soon. Must be called inside a Tokio runtime.
     pub fn manage(&mut self, config: &Config, challenges: &Challenges) {
-        self.tasks = JoinSet::new();
-        if let Some(renewal) = Renewal::new(config, challenges.clone(), self.changed.clone()) {
-            self.tasks.spawn(renewal.run());
+        let mut old = std::mem::take(&mut self.tasks);
+        for wanted in Wanted::all(config) {
+            let task = match old.remove(&wanted.name) {
+                Some(task) if task.wanted == wanted => {
+                    task.look_again.notify_one();
+                    task
+                }
+                _ => self.start(wanted, challenges),
+            };
+            self.tasks.insert(task.wanted.name.clone(), task);
+        }
+    }
+
+    fn start(&self, wanted: Wanted, challenges: &Challenges) -> Task {
+        let look_again = Arc::new(Notify::new());
+        let renewal = Renewal::new(
+            wanted.clone(),
+            challenges.clone(),
+            self.changed.clone(),
+            look_again.clone(),
+            self.turn.clone(),
+        );
+        let mut running = JoinSet::new();
+        running.spawn(renewal.run());
+        Task {
+            wanted,
+            look_again,
+            _running: running,
         }
     }
 
@@ -53,7 +96,7 @@ impl Certificates {
     /// Makes [`Certificates::changed`] complete again after a minute.
     pub fn remind(&mut self) {
         let changed = self.changed.clone();
-        self.tasks.spawn(async move {
+        self.reminder.spawn(async move {
             sleep(REMINDER).await;
             changed.notify_one();
         });

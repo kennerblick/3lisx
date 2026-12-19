@@ -33,6 +33,18 @@ pub fn renewal_time(validity: Period, suggested: Option<Period>, position: f64) 
     time.min(validity.at(0.9))
 }
 
+/// Whether somebody must have suggested to renew at this time, for example because the
+/// authority is about to revoke the certificate.
+pub fn is_early(validity: Period, now: SystemTime) -> bool {
+    now < validity.at(0.5)
+}
+
+/// After an early renewal, its successor stays for a third of its lifetime. Otherwise an
+/// authority that always suggests to renew at once would cause one order after another.
+pub fn next_early_renewal(successor: Period) -> SystemTime {
+    successor.at(1.0 / 3.0)
+}
+
 /// When to ask the authority again whether its suggestion has changed.
 pub fn next_check(now: SystemTime, requested: Option<Duration>) -> SystemTime {
     let interval = requested.unwrap_or(CHECK_INTERVAL);
@@ -80,6 +92,15 @@ mod tests {
         assert_eq!(renewal_time(validity, suggested, 1.0), day(44));
         let too_late = Some(period(88, 200));
         assert_eq!(renewal_time(validity, too_late, 0.5), day(81));
+    }
+
+    #[test]
+    fn early_renewals_have_a_distance() {
+        let validity = period(0, 90);
+        assert!(is_early(validity, day(44)) && !is_early(validity, day(45)));
+        assert_eq!(next_early_renewal(validity), day(30));
+        // It must never keep a certificate until it expires.
+        assert!(next_early_renewal(validity) < renewal_time(validity, None, 0.0));
     }
 
     #[test]

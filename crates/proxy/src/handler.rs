@@ -24,9 +24,9 @@ use crate::{
     limits::Limit,
     listener::Listener,
     log::{Record, Tls},
-    routing::{Action, Route, RoutePath, Site, requested_authority},
+    routing::{Action, Route, RoutePath, Site, Terms, requested_authority},
     throttle::Throttle,
-    websocket::Tunnel,
+    websocket::{self, Tunnel},
 };
 
 /// The log for programs such as fail2ban contains requests with this reason.
@@ -44,12 +44,34 @@ pub struct Origin {
     pub deliveries: Deliveries<Body>,
     /// Set when the connection switches to WebSocket.
     pub tunnel: Mutex<Option<Tunnel>>,
+    /// Where that was allowed.
+    pub place: Mutex<Option<Place>>,
+}
+
+/// The route that allowed a WebSocket connection.
+pub struct Place {
+    host: String,
+    path: RoutePath,
+    terms: Terms,
+}
+
+impl Place {
+    pub fn still_exists(&self, listener: &Listener) -> bool {
+        let site = listener.sites.get(&self.host);
+        let route = site.and_then(|site| site.routes.find(&self.path));
+        route.is_some_and(|route| route.terms == self.terms)
+    }
 }
 
 impl Origin {
-    pub fn take_tunnel(&self) -> Option<Tunnel> {
+    pub fn take_tunnel(&self) -> Option<(Tunnel, Place)> {
         let mut tunnel = self.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
-        tunnel.take()
+        let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        Some((tunnel.take()?, place.take()?))
+    }
+
+    fn set_place(&self, place: Place) {
+        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
     }
 }
 
@@ -159,6 +181,13 @@ async fn respond(
         return Err(Refusal::bad_request(
             "backends could read the path differently",
         ));
+    }
+    if websocket::is_requested(&request) {
+        visit.origin.set_place(Place {
+            host: visit.authority.host().to_ascii_lowercase(),
+            path: path.clone(),
+            terms: route.terms.clone(),
+        });
     }
     let identity = match &route.login {
         Some(login) => Some(login.ask(visit, &request).await?),

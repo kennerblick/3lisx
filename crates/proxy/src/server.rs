@@ -1,6 +1,7 @@
 use std::{io, net::SocketAddr, sync::Arc};
 
 use elisx_config::{Config, Health};
+use elisx_tls::LoadedCertificates;
 use socket2::{Domain, Socket, Type};
 use tokio::{net::TcpListener, task::JoinSet};
 
@@ -53,9 +54,13 @@ struct Prepared {
 }
 
 impl Server {
-    /// Expects a configuration that passed all checks. Must be called inside a
-    /// Tokio runtime.
-    pub fn start(config: &Config, limits: Limits) -> Result<Self, String> {
+    /// Expects a configuration that passed all checks, with the certificates that were
+    /// checked. Must be called inside a Tokio runtime.
+    pub fn start(
+        config: &Config,
+        certificates: &LoadedCertificates,
+        limits: Limits,
+    ) -> Result<Self, String> {
         let connections = Clients::default();
         let metrics = Metrics::new(connections.clone());
         let gate = Gate::new(limits.connections, connections, metrics.clone());
@@ -70,14 +75,18 @@ impl Server {
             logs: Arc::default(),
             tasks: JoinSet::new(),
         };
-        server.activate(config)?;
+        server.activate(config, certificates)?;
         Ok(server)
     }
 
     /// Replaces the running configuration. Running requests finish with the old
     /// one. After an error, the old configuration stays in force unchanged.
-    pub fn activate(&mut self, config: &Config) -> Result<(), String> {
-        let prepared = self.prepare(config)?;
+    pub fn activate(
+        &mut self,
+        config: &Config,
+        certificates: &LoadedCertificates,
+    ) -> Result<(), String> {
+        let prepared = self.prepare(config, certificates)?;
         self.switch_to(prepared);
         Ok(())
     }
@@ -118,11 +127,16 @@ impl Server {
         self.logs.flush();
     }
 
-    fn prepare(&self, config: &Config) -> Result<Prepared, String> {
+    fn prepare(
+        &self,
+        config: &Config,
+        certificates: &LoadedCertificates,
+    ) -> Result<Prepared, String> {
         let cache = Arc::default();
         let logs = Arc::new(Logs::open(&config.logs, &self.logs)?);
         let (listeners, configured) = listener::build(
             config,
+            certificates,
             &self.limits,
             &self.challenges,
             &self.metrics,

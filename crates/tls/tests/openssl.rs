@@ -189,6 +189,46 @@ fn tls12_only_in_compatibility() {
 }
 
 #[test]
+fn server_chooses_the_cipher() {
+    let client = [
+        "-ciphersuites",
+        "TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384",
+    ];
+    let result = handshake(&config(Modern, &p384()), &client).unwrap();
+    assert!(result.contains("AES_256"), "{result}");
+    let client = [
+        "-tls1_2",
+        "-cipher",
+        "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384",
+    ];
+    let result = handshake(&config(Compatibility, &p384()), &client).unwrap();
+    assert!(result.contains("AES_256"), "{result}");
+}
+
+/// Without this extension, the triple handshake attack (CVE-2015-6112) is possible.
+#[test]
+fn tls12_needs_the_extended_master_secret() {
+    let config = config(Compatibility, &p384());
+    assert!(handshake(&config, &["-tls1_2"]).is_some());
+    assert_eq!(handshake(&config, &["-tls1_2", "-no_ems"]), None);
+}
+
+#[test]
+fn nothing_is_sent_early_and_no_session_leaves_the_server() {
+    let all = PROFILES.map(|profile| config(profile, &p384()));
+    for config in &all {
+        assert_eq!(config.max_early_data_size, 0);
+        assert!(!config.send_half_rtt_data);
+        assert!(!config.ticketer.enabled());
+        assert!(config.session_storage.can_cache());
+    }
+    // Each listener has its own sessions.
+    all[0].session_storage.put(vec![1], vec![2]);
+    assert!(all[0].session_storage.get(&[1]).is_some());
+    assert!(all[1].session_storage.get(&[1]).is_none());
+}
+
+#[test]
 fn old_protocols_are_refused() {
     // Security level 0 makes OpenSSL offer them at all.
     for version in ["-tls1", "-tls1_1"] {

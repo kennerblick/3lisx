@@ -19,7 +19,37 @@ pub enum Action {
     Run(Scripts),
 }
 
+/// What a route promised when it was asked. An open WebSocket connection ends when this
+/// changes, for example because the route needs a login now.
+#[derive(Clone, PartialEq, Default)]
+pub struct Terms {
+    route: Option<elisx_config::Route>,
+    login: Option<elisx_config::Login>,
+    upstream: Option<elisx_config::Upstream>,
+}
+
+impl Terms {
+    pub fn of(
+        config: &elisx_config::Config,
+        site: &elisx_config::Site,
+        route: &elisx_config::Route,
+    ) -> Self {
+        let login = site.login_of(route);
+        let upstream = route.upstream.as_deref();
+        let mut logins = config.logins.iter();
+        let mut upstreams = config.upstreams.iter();
+        Self {
+            route: Some(route.clone()),
+            login: logins.find(|l| Some(l.name.as_str()) == login).cloned(),
+            upstream: upstreams
+                .find(|u| Some(u.name.as_str()) == upstream)
+                .cloned(),
+        }
+    }
+}
+
 pub struct Route {
+    pub terms: Terms,
     pub scope: Scope,
     /// In addition to the one of the site.
     pub throttle: Option<Throttle>,
@@ -100,7 +130,7 @@ const ENCODED_SLASH: u8 = 0;
 
 /// A request path in the form that routes are compared with: decoded and without
 /// repeated slashes.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RoutePath(Vec<u8>);
 
 impl RoutePath {
@@ -200,6 +230,7 @@ route = [
         let routes = config.sites[0].routes.iter().map(|route| {
             let action = Action::Redirect(route.title());
             Route {
+                terms: Terms::default(),
                 scope: Scope::of(route),
                 throttle: None,
                 min_rate: MinRate::default(),

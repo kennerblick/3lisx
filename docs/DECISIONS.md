@@ -3,7 +3,7 @@
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
 0035 on 2026-12-16, 0036 on 2026-12-18, 0037 to
-0041 on 2026-12-19.
+0043 on 2026-12-19.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -50,6 +50,8 @@ not rewritten; a new one replaces them.
 | [0039](#adr-0039-fastcgi) | Own code for FastCGI, only existing scripts, no `PATH_INFO` | Accepted |
 | [0040](#adr-0040-limits-against-overload) | Limits for requests at a time, slow clients and handshakes, on by default | Accepted |
 | [0041](#adr-0041-only-administrators-activate) | Only administrators activate configurations and learn about files | Accepted |
+| [0042](#adr-0042-certificates-in-force) | Certificates are used as they were checked, expired automatic ones not at all | Accepted |
+| [0043](#adr-0043-no-tls-alpn-01-for-now) | Automatic certificates only with HTTP-01, not with TLS-ALPN-01 | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1127,3 +1129,63 @@ An administrator of the management can still publish every file that the server 
 management process itself cannot read private keys
 ([ADR-0015](#adr-0015-rights-of-the-management-process)), but that does not protect them from its
 administrators.
+
+## ADR-0042: Certificates in force
+
+**Context.** Files of certificates were read for the check and again for the activation, so somebody
+could exchange them in between. A new automatic certificate replaced the old one after a look at its
+key and names only. An automatic certificate that had expired was still used after a start.
+
+**Decision.** A certificate is read once. The check returns what it has read, and the server accepts
+nothing else.
+
+When 3lisx starts or reloads and the stored automatic certificate has expired:
+
+| Option | Assessment |
+| --- | --- |
+| Refuse handshakes for its hosts until there is a new one | The same as without a certificate ([ADR-0013](#adr-0013-proof-of-domain-control)). Visitors see an error that they cannot click away, programs fail clearly. |
+| Use it | Visitors who ignore the warning reach the site. They learn to ignore warnings, and cannot tell an attacker from a server that was not looked after. |
+| Do not start | HTTP-01 needs a running server, and all other sites would be gone as well. |
+
+The first one. It also applies to a certificate that does not fit the TLS profile. A host that a
+valid certificate does not cover is refused, the others go on. A certificate from files with a
+mistake still stops the activation as a whole, because only a person can replace it.
+
+A certificate that expires while 3lisx runs stays in use until the next activation. The renewal has
+failed for weeks then, and the log and the metrics show it.
+
+When a new automatic certificate is ready, only automatic certificates are read again. One with a
+mistake does not replace its predecessor. Certificates from files change with a reload, because only a
+person decides when.
+
+**When to renew.** The suggestion of the authority (ARI) can be in the past, because it is about to
+revoke the certificate. RFC 9773 asks for an immediate renewal then. An authority that always says so
+would cause one order after another.
+
+| Option | Assessment |
+| --- | --- |
+| Never before a third of the lifetime | Simple. After a suggestion because of a revocation, the site would keep a revoked certificate for up to a third of the lifetime. |
+| Once at any time, then not again before a third of the new lifetime | Follows a revocation at once and limits the orders to three during a lifetime. |
+
+The second one. A restart forgets the last renewal, so it allows one more.
+
+**Consequence.** Whoever exchanges a file has to reload, as before. After a start with an expired
+certificate, HTTPS fails for some seconds up to the time until the authority answers.
+
+## ADR-0043: No TLS-ALPN-01 for now
+
+**Context.** With TLS-ALPN-01, an authority checks a domain during a TLS handshake on port 443. That
+helps servers without port 80.
+
+| Option | Assessment |
+| --- | --- |
+| Only HTTP-01 | Port 80 is needed. Most sites have it anyway, for the redirect to HTTPS. |
+| TLS-ALPN-01 as a choice in `[acme]` | Works without port 80. Each handshake then has a second way to a certificate, which anybody on the internet can ask for. It needs a new field, and tests for names, protocols and leftovers of old orders. |
+| TLS-ALPN-01 if HTTP-01 fails | No new field. It would hide a mistake on port 80, and each failure would count twice for the limits of the authority. |
+
+**Decision.** Only HTTP-01. No known installation lacks port 80, and the choice of the certificate is
+the part of the handshake that must stay simple. The second option can be added later without a change
+to existing configurations.
+
+**Consequence.** Servers that cannot offer port 80 need certificates from files. The check warns if
+there is no HTTP listener on port 80, and since now also if it only listens on a loopback address.

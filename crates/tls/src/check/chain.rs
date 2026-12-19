@@ -15,36 +15,50 @@ use super::{Finding, Uses, error, key::check_key, names::check_names, warning};
 /// does not suit lifetimes between 6 days and several years.
 const EXPIRY_WARNING_DIVISOR: i64 = 5;
 
+pub(super) struct Found {
+    pub chain: Vec<Finding>,
+    /// Hosts that are not covered. The certificate still serves the others.
+    pub names: Vec<Finding>,
+}
+
 pub(super) fn check_chain(
     chain: &[CertificateDer<'_>],
     uses: &Uses,
     roots: &RootCertStore,
     now: Duration,
-) -> Vec<Finding> {
+) -> Found {
+    let broken = |message: String| Found {
+        chain: vec![error(message)],
+        names: Vec::new(),
+    };
     let mut parsed = Vec::new();
     for (i, der) in chain.iter().enumerate() {
         match parse_x509_certificate(der) {
             Ok((_, certificate)) => parsed.push(certificate),
-            Err(e) => return vec![error(format!("certificate {} is invalid: {e}", i + 1))],
+            Err(e) => return broken(format!("certificate {} is invalid: {e}", i + 1)),
         }
     }
     let Some(leaf) = parsed.first() else {
-        return vec![error("the chain is empty")];
+        return broken("the chain is empty".into());
     };
 
     let mut findings = Vec::new();
     for (i, certificate) in parsed.iter().enumerate() {
         findings.extend(check_validity(i, certificate, now));
     }
-    findings.extend(check_names(leaf, &uses.hosts));
+    let names = check_names(leaf, &uses.hosts);
     findings.extend(check_key(leaf, &uses.listeners));
     findings.extend(check_order(&parsed));
 
     // A broken or expired chain fails here too; one message for it is enough.
     if !findings.iter().any(|f| f.0 == Severity::Error) {
-        findings.extend(check_signatures(chain, roots, now));
+        let found = check_signatures(chain, roots, now);
+        findings.extend(found.filter(|f| f.0 == Severity::Error || names.is_empty()));
     }
-    findings
+    Found {
+        chain: findings,
+        names,
+    }
 }
 
 fn check_order(chain: &[X509Certificate]) -> Vec<Finding> {

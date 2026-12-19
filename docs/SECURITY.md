@@ -116,8 +116,8 @@ RSA key exchange, SHA-1 signatures, 0-RTT data, and renegotiation.
 Notes:
 
 - `modern` prefers hybrid groups but accepts classical ones. Such connections are
-  not protected against later decryption. A metric counts the negotiated groups,
-  which shows whether a switch to `strict` is realistic.
+  not protected against later decryption. The metric
+  `elisx_tls_handshakes_total` counts the negotiated groups, which shows whether a switch to `strict` is realistic.
 - `SecP384r1MLKEM1024` is for environments with high requirements. Of the hybrid
   groups, [RFC 10024](https://datatracker.ietf.org/doc/rfc10024/) marks only
   `X25519MLKEM768` as recommended.
@@ -126,8 +126,12 @@ Notes:
 - Hybrid key exchange adds about 1.2 kB to the first client message. Some old
   network devices fail on this. The documentation must cover that case.
 - Connections to HTTPS backends use the algorithms of `modern`.
-- Session resumption stays in server memory. Stateless tickets remain off until
-  automatic key rotation exists.
+- Session resumption stays in server memory, 4,096 sessions for each listener. Each activation
+  starts without any. Stateless tickets remain off until automatic key rotation exists.
+- The server chooses the cipher, in the order of the table. Data before the end of the handshake
+  (0-RTT) is neither accepted nor sent.
+- TLS 1.2 in `compatibility` needs the extended master secret (RFC 7627). OpenSSL has it since
+  version 1.1.0 of 2016, older clients are refused.
 
 The table is implemented in `crates/tls`. Tests negotiate every group and cipher in
 it with OpenSSL and make sure that others are refused.
@@ -141,6 +145,8 @@ it with OpenSSL and make sure that others are refused.
 - The chain is complete and in the right order.
 - All certificates of the chain are valid now. A warning is given when less than a
   fifth of the lifetime is left.
+- The files are read once. What was checked is what is used, even if somebody exchanges the files
+  a moment later.
 - Every host name of the site is covered by a subject alternative name. The
   common name is ignored, as in browsers.
 - Key type and size of the server certificate fit the profile. Keys of CA
@@ -153,8 +159,18 @@ a missing intermediate certificate. Revocation is not checked.
 ML-DSA certificates also produce a warning, because most clients do not accept them
 yet.
 
-Problems of an automatic certificate are only warnings, because a new one is requested.
-Its files must be accessible to their owner only. Certificate authorities are contacted
+Problems of an automatic certificate are only warnings, because a new one is requested. Until
+then, it is not used if it has expired or does not fit the profile: handshakes for its hosts are
+refused ([ADR-0042](DECISIONS.md#adr-0042-certificates-in-force)). A new one has to pass the same
+checks before it replaces the old one.
+
+The directories and files of automatic certificates must belong to the user that runs 3lisx, must
+not be links, and others must not have access. Private keys are erased from memory after they were
+read or written, as far as the libraries allow it: the TLS library keeps the keys in use, and the
+ACME library its account key. The systemd units switch off dumps of the memory (`LimitCORE=0`).
+Messages about mistakes in the configuration name the line, but do not repeat it.
+
+Certificate authorities are contacted
 with the same algorithms as backends, and answers to their challenges are only given for
 tokens that are expected at that moment.
 

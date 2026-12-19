@@ -5,7 +5,7 @@ use std::{
 };
 
 use elisx_proxy::Limits;
-use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
+use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384, date_time_ymd};
 use tokio::process::Command;
 
 use super::Proxy;
@@ -82,11 +82,24 @@ impl Https {
 
 /// Replaces existing files.
 pub fn create_certificate(directory: &Path, host: &str) -> (PathBuf, PathBuf) {
+    write_certificate(directory, host, |_| {})
+}
+
+pub fn create_expired_certificate(directory: &Path, host: &str) {
+    write_certificate(directory, host, |params| {
+        params.not_after = date_time_ymd(2020, 1, 1);
+    });
+}
+
+fn write_certificate(
+    directory: &Path,
+    host: &str,
+    change: impl FnOnce(&mut CertificateParams),
+) -> (PathBuf, PathBuf) {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
-    let certificate = CertificateParams::new(vec![host.into()])
-        .unwrap()
-        .self_signed(&key)
-        .unwrap();
+    let mut params = CertificateParams::new(vec![host.into()]).unwrap();
+    change(&mut params);
+    let certificate = params.self_signed(&key).unwrap();
     let (chain_file, key_file) = (
         directory.join(host),
         directory.join(format!("{host}.private")),

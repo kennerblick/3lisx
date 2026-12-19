@@ -9,6 +9,7 @@ mod files;
 mod host_map;
 mod log;
 mod model;
+mod parse;
 mod problem;
 mod protection;
 mod routing;
@@ -16,10 +17,11 @@ mod validate;
 mod write;
 
 pub use acme::Acme;
-pub use files::{check_files, is_private};
+pub use files::{check_files, read_private};
 pub use host_map::HostMap;
 pub use log::{Log, LogFormat};
 pub use model::*;
+pub use parse::parse;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;
 use routing::MOST_COMPARISONS;
@@ -27,13 +29,7 @@ pub use routing::{Scope, find_route, is_program};
 pub use validate::{
     check_host, check_login_page, check_path, check_server, check_start_page, validate,
 };
-pub use write::{new_file, rename_file, replace_file, write_file};
+pub use write::{create_file, new_file, rename_file, replace_file, write_file};
 
 /// The configuration schema version this build understands.
 pub const SCHEMA_VERSION: u32 = 1;
-
-/// Parses TOML into the model. Unknown keys are errors. The message contains
-/// line, column and the offending line.
-pub fn parse(text: &str) -> Result<Config, String> {
-    toml::from_str(text).map_err(|e| e.to_string())
-}

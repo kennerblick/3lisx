@@ -3,10 +3,12 @@
 mod certificate;
 mod check;
 mod examine;
+mod loaded;
 mod policy;
 
-pub use certificate::{covers, load_certificate, system_roots, validity};
-pub use check::check_certificates;
-pub use examine::examine;
+pub use certificate::{covers, parse_certificate, system_roots, validity};
+pub use check::{Uses, check_certificate, check_certificates};
+pub use examine::{Checked, examine};
+pub use loaded::LoadedCertificates;
 pub use policy::{client_config, management_config, server_config};
 pub use rustls::sign::CertifiedKey;

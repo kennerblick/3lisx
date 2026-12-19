@@ -165,7 +165,7 @@ curl --cacert management.pem --header "Authorization: Bearer <token>" \
 If a program shows a warning instead, compare the fingerprint with the one in
 `sudo journalctl --unit 3lisx-admin`. To use another certificate, replace
 `certificate.pem` and `key.pem` in `/var/lib/3lisx-admin`, owned by `elisx-admin` and the
-key with mode 600, then restart the service.
+key with mode 600, then restart the service. The key must not be a link.
 
 People can also get a name and a password. The command prints the password once:
 
@@ -248,7 +248,7 @@ longer need them.
 ```console
 docker build --file packaging/Dockerfile --tag 3lisx .
 docker run --detach --name 3lisx --restart unless-stopped \
-  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit core=0 \
   --tmpfs /run/3lisx:uid=65532,mode=0700 \
   --volume /etc/3lisx:/etc/3lisx:ro \
   --volume 3lisx-state:/var/lib/3lisx \
@@ -308,7 +308,7 @@ directory of the control socket and the configuration.
    ```console
    docker run --detach --name 3lisx-admin --restart unless-stopped \
      --user 65533:65533 \
-     --read-only --cap-drop ALL --security-opt no-new-privileges \
+     --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit core=0 \
      --volume 3lisx-run:/run/3lisx \
      --volume /etc/3lisx:/etc/3lisx \
      --volume 3lisx-admin-state:/var/lib/3lisx-admin \

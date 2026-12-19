@@ -225,6 +225,61 @@ async fn connections_survive_a_reload_but_not_a_shutdown() {
     assert_eq!(read_all(&mut stream).await, "");
 }
 
+/// Somebody took the site away or protected it, so nobody may go on using it.
+#[tokio::test]
+async fn connections_end_with_the_route_that_allowed_them() {
+    let (address, _received) = backend(ACCEPT).await;
+    let plain = plain_config(address);
+    let (other, _received_too) = backend(ACCEPT).await;
+    let login = r#"
+        [[login]]
+        name = "people"
+        upstream = "app"
+        path = "/verify"
+        "#;
+    for (name, changed) in [
+        ("other host", plain.replace("example.com", "other.example")),
+        (
+            "other path",
+            plain.replace("path = \"/\"", "path = \"/elsewhere\""),
+        ),
+        (
+            "other backend",
+            plain.replace(&address.to_string(), &other.to_string()),
+        ),
+        (
+            "login of the site",
+            plain.replace("listeners = [", "login = \"people\"\nlisteners = [") + login,
+        ),
+        (
+            "login of the route",
+            plain.replace("path = \"/\"", "path = \"/\"\nlogin = \"people\"") + login,
+        ),
+    ] {
+        assert_ne!(plain, changed, "{name}");
+        let mut proxy = Proxy::plain(address, Limits::default());
+        let mut stream = open(&proxy).await;
+        proxy.activate(&changed).unwrap();
+        assert_eq!(read_all(&mut stream).await, "", "{name}");
+    }
+}
+
+/// The first request asks for another route and is refused.
+#[tokio::test]
+async fn connection_belongs_to_the_last_request() {
+    let (address, _received) = backend(ACCEPT).await;
+    let mut proxy = Proxy::plain(address, Limits::default());
+    let mut stream = proxy.connect().await;
+    let refused = handshake("example.com").replace("/chat", "/old");
+    stream.write_all(refused.as_bytes()).await.unwrap();
+    assert_eq!(status(&read_head(&mut stream).await), "307");
+    switch(&mut stream, "example.com").await;
+
+    proxy.activate(&plain_config(address)).unwrap();
+    stream.write_all(b"still here").await.unwrap();
+    expect(&mut stream, "still here").await;
+}
+
 #[tokio::test]
 async fn websocket_counts_as_a_connection() {
     let (address, _received) = backend(ACCEPT).await;

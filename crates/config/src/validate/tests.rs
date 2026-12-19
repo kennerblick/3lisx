@@ -142,6 +142,8 @@ fn automatic_certificates() {
         ("acme = true", "", "needs either"),
         ("\"example.com\"", "\"*.example.com\"", "wildcards"),
         (":80\"", ":8080\"", "port 80"),
+        ("0.0.0.0:80\"", "127.0.0.1:80\"", "port 80 of a public"),
+        ("0.0.0.0:80\"", "[::1]:80\"", "port 80 of a public"),
     ] {
         let text = automatic();
         assert!(text.contains(from), "{from}");

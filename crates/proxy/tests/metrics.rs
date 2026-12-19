@@ -76,13 +76,27 @@ async fn figures_are_only_public_on_request() {
 }
 
 #[tokio::test]
-async fn end_of_certificates_is_shown() {
+async fn certificates_and_key_exchange_are_shown() {
     let backend = Backend::start().await;
     let mut https = Https::start(backend.address, Limits::default());
     https
         .proxy
         .activate(&(https.config.clone() + PUBLIC))
         .unwrap();
+
+    let figures = metrics(&https.proxy).await;
+    assert!(
+        !figures.contains("elisx_tls_handshakes_total{"),
+        "{figures}"
+    );
+    for (group, name) in [("X25519", "X25519"), ("X25519MLKEM768", "X25519MLKEM768")] {
+        let (success, _) = https
+            .curl("a.example", "a.example", &["--curves", group])
+            .await;
+        assert!(success, "{group}");
+        let line = format!("elisx_tls_handshakes_total{{version=\"TLSv1_3\",group=\"{name}\"}} 1");
+        assert_line(&metrics(&https.proxy).await, &line);
+    }
 
     // The certificates of rcgen end with the year 4095.
     let line = "elisx_certificate_expiry_timestamp_seconds{certificate=\"a.example\"} 67090118400";

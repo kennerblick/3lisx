@@ -22,11 +22,11 @@ const DEFAULT_STATE: &str = "/var/lib/3lisx-admin";
 /// Serves the management API.
 pub fn run(path: &str) -> ExitCode {
     // This process may not read all files that the configuration names.
-    let (config, _) = match load(path, false) {
+    let (checked, _) = match load(path, false) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let Some(admin) = config.admin else {
+    let Some(admin) = checked.config.admin else {
         return finish(Err(format!("{path} has no section [admin]")));
     };
     let serve = || {

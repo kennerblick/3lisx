@@ -10,6 +10,8 @@ User=elisx-admin
 ExecStart=/usr/local/bin/3lisx admin /etc/3lisx/config.toml
 Restart=on-failure
 RestartSec=2
+# A dump of the memory would contain private keys.
+LimitCORE=0
 
 CapabilityBoundingSet=
 NoNewPrivileges=yes

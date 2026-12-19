@@ -43,6 +43,13 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit | `throttle.rs` |
 | Unusual orders of frames (HTTP/2) | CVE-2026-123007, CVE-2026-138782, CVE-2026-141404 | Other clients are not affected | `http2_attacks.rs` |
 | TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
+| Exchanging the files of a certificate between its check and its use, or before a renewal | | **Was possible**, now each file is read once, and only automatic certificates change at a renewal | `https.rs`, `tls/tests/certificates.rs` |
+| A certificate from the authority that is expired, for other hosts or with a weak key | | **Was possible except for other hosts**, now the old one stays | `certs/src/store.rs` |
+| Reading or exchanging stored keys through a link or a directory of somebody else | | **Was possible for links and directories**, now refused | `certs/src/store.rs`, `acme.rs`, `config/src/files.rs` |
+| An authority that always suggests to renew at once | | **Was possible**, up to 100 orders during a lifetime, now 3 | `schedule.rs`, `acme.rs` |
+| Impersonating a client of TLS 1.2 with the triple handshake | CVE-2015-6112 | Clients without the extended master secret are refused | `tls/tests/openssl.rs` |
+| Keeping a WebSocket connection after the site was removed or got a login | | **Was possible**, now the connection ends | `websocket.rs` |
+| Finding a secret in the log after a mistake in the configuration | | **Was possible**, now messages contain no values | `config/src/parse.rs` |
 | Endless attempts to renew a certificate | CVE-2025-55753 | Pauses grow to 6 hours and stay there | `schedule.rs` |
 | Unlimited answers of a certificate authority | CVE-2026-29168 (OCSP) | **Was possible for ACME**, now limited to 1 MiB and 30 seconds | `authority/client.rs` |
 | Invented lines or fields in the log | CVE-2024-47252 | Quotes and control characters are escaped in every format | `log/tests.rs` |
@@ -76,4 +83,6 @@ lists belong in the tests.
   is only limited if a site or route has a limit.
 - A client that is just fast enough (500 bytes per second) can keep an upload open until
   `max_body_mib` is reached.
+- A download or a stream of events that is running goes on after its site was removed, until it ends
+  or the address is closed. Only WebSocket connections end at once.
 - Memory use under attack is not measured.

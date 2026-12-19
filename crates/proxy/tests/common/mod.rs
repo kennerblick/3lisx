@@ -10,10 +10,12 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
+use elisx_config::Config;
 use elisx_proxy::{Limits, Server};
+use elisx_tls::{LoadedCertificates, check_certificates, system_roots};
 use http_body_util::{BodyExt, Full};
 use hyper::{
     Request, Response, body::Bytes, body::Incoming, server::conn::http1, service::service_fn,
@@ -100,6 +102,13 @@ async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Inf
     Ok(response.body(Full::from(text)).unwrap())
 }
 
+/// Reads the certificates of a configuration as well.
+pub fn load(config: &str) -> (Config, LoadedCertificates) {
+    let config = elisx_config::parse(config).unwrap();
+    let certificates = check_certificates(&config, &system_roots(), SystemTime::now()).0;
+    (config, certificates)
+}
+
 /// A running 3lisx.
 pub struct Proxy {
     pub addresses: Vec<SocketAddr>,
@@ -108,14 +117,23 @@ pub struct Proxy {
 
 impl Proxy {
     pub fn start(config: &str, limits: Limits) -> Self {
-        let config = elisx_config::parse(config).unwrap();
-        let server = Server::start(&config, limits).unwrap();
+        let (config, certificates) = load(config);
+        let server = Server::start(&config, &certificates, limits).unwrap();
         let addresses = server.addresses().unwrap();
         Self { addresses, server }
     }
 
     pub fn activate(&mut self, config: &str) -> Result<(), String> {
-        let result = self.server.activate(&elisx_config::parse(config).unwrap());
+        let (config, certificates) = load(config);
+        self.activate_loaded(&config, &certificates)
+    }
+
+    pub fn activate_loaded(
+        &mut self,
+        config: &Config,
+        certificates: &LoadedCertificates,
+    ) -> Result<(), String> {
+        let result = self.server.activate(config, certificates);
         self.addresses = self.server.addresses().unwrap();
         result
     }
