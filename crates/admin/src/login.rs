@@ -248,7 +248,7 @@ mod tests {
             let start = Instant::now();
             assert!(
                 !login
-                    .check(address(host), "kim", "wrong")
+                    .check(address(host), "kim", &password[1..])
                     .await
                     .ok()
                     .unwrap()
@@ -285,13 +285,15 @@ mod tests {
     #[tokio::test]
     async fn few_passwords_wait_to_be_checked() {
         let directory = Directory::new("waiting");
-        let login = Arc::new(Login::new(Arc::new(Database::open(&directory.0).unwrap())));
+        let database = Arc::new(Database::open(&directory.0).unwrap());
+        let password = database.create_user("kim", Role::Operator).unwrap();
+        let login = Arc::new(Login::new(database));
         let mut checks = JoinSet::new();
         for host in 0..40 {
-            let login = login.clone();
+            let (login, password) = (login.clone(), password.clone());
             // Names of their own, so that nobody is slowed down.
             let name = format!("user-{host}");
-            checks.spawn(async move { login.check(address(host), &name, "wrong").await });
+            checks.spawn(async move { login.check(address(host), &name, &password).await });
         }
         let results = checks.join_all().await;
         let refused = results.into_iter().filter_map(Result::err);

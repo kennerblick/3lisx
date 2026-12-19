@@ -17,9 +17,12 @@ function codeOf(secret: string, ahead = 0): string {
 }
 
 async function prove(page: Page, password: string, code: string, action: string) {
+  const button = page.getByRole("button", { name: action });
+  // The previous page can have the same fields.
+  await expect(button).toBeVisible();
   await page.getByLabel("Current password").fill(password);
   await page.getByLabel("Code", { exact: true }).fill(code);
-  await page.getByRole("button", { name: action }).click();
+  await button.click();
 }
 
 test("asks for a code after the second factor was set up", async ({ page, server }) => {
