@@ -3,10 +3,11 @@
 //! A request passes through the modules in this order: `endpoint` accepts the connection if
 //! `gate` allows it, `connection` speaks TLS and HTTP, `handler` finds the site with
 //! `routing` and limits the requests of a client with `clients` (at a time) and `throttle`
-//! (per second). `login` asks whether the request may pass. Then `files` reads from disk, or `forward` asks `cache` and `backend` and prepares both
-//! directions with `headers` and `compression`. `scripts` finds the file that a FastCGI
-//! backend may run. `upload` and `delivery` carry the bodies, and `pace` measures whether
-//! the client is too slow.
+//! (per second). `login` asks whether the request may pass. Then `files` reads from disk, or
+//! `forward` asks `cache` and `backend` and prepares both directions with `headers` and
+//! `compression`. `scripts` finds the file that a FastCGI backend may run. `blocking` keeps
+//! work with the disk away from everything else. `upload` and `delivery` carry the bodies,
+//! and `pace` measures whether the client is too slow.
 //!
 //! `answer` holds what every answer needs, also refusals. `websocket` takes over a
 //! connection after its switch. `health` answers on its own address. `server` opens the
@@ -15,7 +16,9 @@
 mod activity;
 mod answer;
 mod backend;
+mod blocking;
 mod cache;
+mod cache_control;
 mod challenges;
 mod clients;
 mod compression;
@@ -32,6 +35,7 @@ mod limits;
 mod listener;
 mod log;
 mod login;
+mod lru;
 mod metrics;
 mod pace;
 mod routing;

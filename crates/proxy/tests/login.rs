@@ -127,6 +127,7 @@ fn config(auth: SocketAddr, backend: SocketAddr, root: &str) -> String {
         hosts = ["example.com"]
         listeners = ["http"]
         cache = true
+        compress_backend = true
         [[site.route]]
         path = "/"
         upstream = "app"
@@ -418,6 +419,18 @@ async fn protected_answers_are_not_cached() {
         let answer = proxy.exchange(&office(path)).await;
         assert_eq!(status(&answer), "200");
         assert_eq!(backend.requests(), expected, "{path}");
+    }
+}
+
+/// Its size could reveal what it contains (BREACH).
+#[tokio::test]
+async fn protected_answers_are_not_compressed() {
+    let (_auth, _backend, proxy) = start().await;
+    for (path, expected) in [("/page", true), ("/besucher/page", false)] {
+        let request = request(path, "X-Office: yes\r\nAccept-Encoding: br\r\n");
+        let answer = proxy.exchange(&request).await;
+        assert_eq!(status(&answer), "200", "{path}");
+        assert_eq!(answer.contains("content-encoding: br"), expected, "{path}");
     }
 }
 

@@ -56,6 +56,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - TLS: the server chooses the cipher, and the profile `compatibility` refuses clients without the
   extended master secret (OpenSSL before 1.1.0).
 - A reload no longer interrupts an order for a certificate.
+- Files are compressed once and then kept in memory until they change. `HEAD` and requests for a known
+  version no longer compress anything; `HEAD` then has no `Content-Length`.
+- The [cache](docs/ARCHITECTURE.md#cache) keeps the answers that visitors ask for, and sends one
+  request to the backend when many ask for the same page at once
+  ([ADR-0044](docs/DECISIONS.md#adr-0044-memory-and-order-of-the-cache)).
+- With `compress_backend`, answers for one visitor are no longer compressed: with `private`,
+  `no-store` or `Set-Cookie`, or behind a login.
 - The check warns if port 80 for automatic certificates only listens on a loopback address.
 - **The log now contains queries.** Values of parameters with names such as `token` are
   hidden. `log_query = false` in a site leaves out every query.
@@ -82,6 +89,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and after a renewal all certificates were read without a check.
 - A new automatic certificate that is not valid, or does not fit the TLS profile, no longer replaces
   the old one.
+- **Sites with `cache = true`:** an answer with `Cache-Control: Private` or `No-Store` in capital
+  letters was kept and given to other visitors. Requests with a body could put a wrong answer into the
+  cache, and `no-transform` was overlooked in capital letters.
+- The cache now counts headers and answers that are still arriving. Before, it could need much more
+  memory than 64 MiB.
+- Kept answers have all headers. Before, only the last one of several with the same name was left,
+  for example of two `Content-Security-Policy`.
 - An authority can no longer cause one order after another with its suggestions to renew.
 - Messages about mistakes in the configuration no longer repeat the line, which could contain a secret
   and end up in the log.

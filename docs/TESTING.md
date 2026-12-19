@@ -70,7 +70,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
 | Metrics | Figures after known requests, no labels from clients | now |
 | Logs | Every format with hostile texts, read with the expressions of attack-monitor and fail2ban; secrets in queries, limits, failed handshakes, renamed files, an output that blocks | now |
-| Cache | Kept and expired answers, personal requests and answers, codings, emptying, oldest answers make room | now |
+| Cache | Kept and expired answers, personal requests and answers, codings, emptying, unused answers make room; many requests at once, the memory that the process really needs; compressed files | now |
 | Backends | Servers fail and return, also under load; no request is sent twice | now |
 | Certificates | Obtaining, renewing and failing against Pebble | now |
 | Migration assistant | Units, commands and listening programs are read correctly; a site of a real NGINX is taken over, nothing is written without a yes, an existing configuration stays; a trial next to NGINX that answers the same and leaves nothing behind; the switch to 3lisx and back, with the services exactly as before; answers before and after are compared | now |

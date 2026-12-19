@@ -1,10 +1,12 @@
 mod body;
 mod conditions;
+mod identity;
 mod open;
 mod variant;
 
 use std::{
-    fs::File,
+    fs::{File, Metadata},
+    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -18,9 +20,8 @@ use hyper::{
         HeaderName, LAST_MODIFIED, LOCATION, RANGE, VARY, X_CONTENT_TYPE_OPTIONS,
     },
 };
-use tokio::task::spawn_blocking;
 
-pub use self::{body::FileBody, open::is_file};
+pub use self::{body::FileBody, open::is_file, variant::Compressor};
 use self::{
     conditions::{Selection, Version, is_unmodified, select},
     open::{Found, open},
@@ -28,6 +29,7 @@ use self::{
 };
 use crate::{
     answer::{Body, Refusal, error_page, header_value},
+    blocking::blocking,
     compression,
     routing::RoutePath,
 };
@@ -42,14 +44,21 @@ pub struct Files {
     index: Vec<String>,
     /// Endings of files that are never delivered.
     programs: Arc<[String]>,
+    compressor: Arc<Compressor>,
 }
 
 impl Files {
-    pub fn new(root: &str, index: &[String], programs: Arc<[String]>) -> Self {
+    pub fn new(
+        root: &str,
+        index: &[String],
+        programs: Arc<[String]>,
+        compressor: Arc<Compressor>,
+    ) -> Self {
         Self {
             root: root.into(),
             index: index.into(),
             programs,
+            compressor,
         }
     }
 
@@ -63,12 +72,11 @@ impl Files {
             return Ok(None);
         };
         let (root, index) = (self.root.clone(), self.index.clone());
-        let found = spawn_blocking(move || {
+        let found = blocking(move || {
             let exists = |name: &String| is_file(&root, &format!("{directory}{name}"));
             index.into_iter().find(exists)
         });
-        let found = found.await.map_err(|e| failure(e.to_string()))?;
-        Ok(found.filter(is_program))
+        Ok(found.await?.filter(is_program))
     }
 
     /// The files that can be meant, the preferred first.
@@ -96,18 +104,21 @@ impl Files {
         let name = file_name(path).ok_or_else(|| not_found("not a public name"))?;
         let (names, programs) = (self.candidates(name), self.programs.clone());
         let root = self.root.clone();
-        let is_head = request.method() == Method::HEAD;
-        let headers = request.headers().clone();
+        let question = Question {
+            is_head: request.method() == Method::HEAD,
+            headers: request.headers().clone(),
+            compressor: self.compressor.clone(),
+        };
         // One task for everything, because each change of the thread costs more than
         // reading a small file.
-        let response = spawn_blocking(move || {
+        let response = blocking(move || {
             let (name, found) = open_first(&root, names, &programs)?;
             match found {
-                Found::File(file) => answer(&root, is_head, &headers, &name, file).map(Some),
+                Found::File(file) => question.answer(&root, &name, file).map(Some),
                 Found::Directory => Ok(None),
             }
         });
-        match response.await.map_err(|e| failure(e.to_string()))?? {
+        match response.await?? {
             Some(response) => Ok(response),
             None if request.uri().path().ends_with('/') => {
                 Err(not_found("the index is a directory"))
@@ -154,104 +165,129 @@ pub fn is_hidden(path: &str) -> bool {
     names.any(|(i, name)| name.starts_with('.') && !(i == 0 && name == WELL_KNOWN))
 }
 
-fn answer(
-    root: &Path,
+/// What the answer depends on besides the file.
+struct Question {
     is_head: bool,
-    headers: &HeaderMap,
-    name: &str,
-    file: File,
-) -> Result<Response<Body>, Refusal> {
-    let metadata = file.metadata().map_err(|e| failure(e.to_string()))?;
-    let kind = content_type(name);
-    let is_worth_it = compression::is_worth_it(&kind);
-    // Parts are counted in the original, so they stay uncompressed.
-    if is_worth_it
-        && !headers.contains_key(RANGE)
-        && let Some(variant) = variant::find(root, headers, name, &file, &metadata)?
-    {
-        return answer_compressed(is_head, headers, &kind, variant);
+    headers: HeaderMap,
+    compressor: Arc<Compressor>,
+}
+
+impl Question {
+    fn answer(&self, root: &Path, name: &str, file: File) -> Result<Response<Body>, Refusal> {
+        let metadata = file.metadata().map_err(|e| failure(e.to_string()))?;
+        let kind = content_type(name);
+        let is_worth_it = compression::is_worth_it(&kind);
+        // Parts are counted in the original, so they stay uncompressed.
+        if is_worth_it
+            && !self.headers.contains_key(RANGE)
+            && let Some(variant) = variant::find(root, &self.headers, name, &metadata)
+            && let Some(response) = self.answer_compressed(&kind, variant, &file, &metadata)?
+        {
+            return Ok(response);
+        }
+
+        let version = Version::of(&metadata);
+        let mut response = with_version(&version, is_worth_it)?;
+        if is_unmodified(&self.headers, &version) {
+            *response.status_mut() = StatusCode::NOT_MODIFIED;
+            return Ok(response);
+        }
+
+        let size = metadata.len();
+        let selection = if self.is_head {
+            Selection::Everything
+        } else {
+            select(&self.headers, &version, size)
+        };
+        let part = match selection {
+            Selection::Everything => 0..size,
+            Selection::Part(part) => {
+                let last = part.end - 1;
+                *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+                let range = format!("bytes {}-{last}/{size}", part.start);
+                set(&mut response, CONTENT_RANGE, &range)?;
+                part
+            }
+            Selection::Nothing => {
+                let mut response = error_page(StatusCode::RANGE_NOT_SATISFIABLE, false);
+                set(&mut response, CONTENT_RANGE, &format!("bytes */{size}"))?;
+                return Ok(response);
+            }
+        };
+        set(&mut response, ACCEPT_RANGES, "bytes")?;
+        set(
+            &mut response,
+            CONTENT_LENGTH,
+            &(part.end - part.start).to_string(),
+        )?;
+        set(&mut response, CONTENT_TYPE, &kind)?;
+        set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
+        if !self.is_head {
+            let body = FileBody::new(file, part).map_err(|e| failure(e.to_string()))?;
+            *response.body_mut() = Either::Right(Either::Right(body));
+        }
+        Ok(response)
     }
 
-    let version = Version::of(&metadata);
-    let mut response = Response::new(Either::Left(Full::default()));
-    if is_worth_it {
+    /// `None` if the file cannot be compressed right now. Compressing comes last, because it
+    /// costs the most.
+    fn answer_compressed(
+        &self,
+        kind: &str,
+        variant: Variant,
+        file: &File,
+        metadata: &Metadata,
+    ) -> Result<Option<Response<Body>>, Refusal> {
+        let mut response = with_version(&variant.version, true)?;
+        if is_unmodified(&self.headers, &variant.version) {
+            *response.status_mut() = StatusCode::NOT_MODIFIED;
+            return Ok(Some(response));
+        }
+        let problem = |e: io::Error| failure(e.to_string());
+        let (coding, compressor) = (variant.coding, &self.compressor);
+        let (size, body) = match variant.content {
+            Content::Stored(file, size) => {
+                let body = FileBody::new(file, 0..size).map_err(problem)?;
+                (Some(size), Either::Right(Either::Right(body)))
+            }
+            Content::OnDemand if self.is_head => {
+                let size = compressor.kept(metadata, coding);
+                (size.map(|data| data.len() as u64), nothing())
+            }
+            Content::OnDemand => {
+                let data = compressor.compress(file, metadata, coding);
+                let Some(data) = data.map_err(problem)? else {
+                    return Ok(None);
+                };
+                (Some(data.len() as u64), Either::Left(Full::new(data)))
+            }
+        };
+        set(&mut response, CONTENT_ENCODING, coding.name())?;
+        set(&mut response, CONTENT_TYPE, kind)?;
+        set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
+        if let Some(size) = size {
+            set(&mut response, CONTENT_LENGTH, &size.to_string())?;
+        }
+        if !self.is_head {
+            *response.body_mut() = body;
+        }
+        Ok(Some(response))
+    }
+}
+
+/// Everything that also belongs to status 304.
+fn with_version(version: &Version, varies: bool) -> Result<Response<Body>, Refusal> {
+    let mut response = Response::new(nothing());
+    if varies {
         set(&mut response, VARY, "accept-encoding")?;
     }
     set(&mut response, ETAG, &version.tag)?;
     set(&mut response, LAST_MODIFIED, &version.modified())?;
-    if is_unmodified(headers, &version) {
-        *response.status_mut() = StatusCode::NOT_MODIFIED;
-        return Ok(response);
-    }
-
-    let size = metadata.len();
-    let selection = if is_head {
-        Selection::Everything
-    } else {
-        select(headers, &version, size)
-    };
-    let part = match selection {
-        Selection::Everything => 0..size,
-        Selection::Part(part) => {
-            let last = part.end - 1;
-            *response.status_mut() = StatusCode::PARTIAL_CONTENT;
-            let range = format!("bytes {}-{last}/{size}", part.start);
-            set(&mut response, CONTENT_RANGE, &range)?;
-            part
-        }
-        Selection::Nothing => {
-            let mut response = error_page(StatusCode::RANGE_NOT_SATISFIABLE, false);
-            set(&mut response, CONTENT_RANGE, &format!("bytes */{size}"))?;
-            return Ok(response);
-        }
-    };
-    set(&mut response, ACCEPT_RANGES, "bytes")?;
-    set(
-        &mut response,
-        CONTENT_LENGTH,
-        &(part.end - part.start).to_string(),
-    )?;
-    set(&mut response, CONTENT_TYPE, &kind)?;
-    set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
-    if !is_head {
-        let body = FileBody::new(file, part).map_err(|e| failure(e.to_string()))?;
-        *response.body_mut() = Either::Right(Either::Right(body));
-    }
     Ok(response)
 }
 
-fn answer_compressed(
-    is_head: bool,
-    headers: &HeaderMap,
-    kind: &str,
-    variant: Variant,
-) -> Result<Response<Body>, Refusal> {
-    let mut response = Response::new(Either::Left(Full::default()));
-    set(&mut response, VARY, "accept-encoding")?;
-    set(&mut response, ETAG, &variant.version.tag)?;
-    set(&mut response, LAST_MODIFIED, &variant.version.modified())?;
-    if is_unmodified(headers, &variant.version) {
-        *response.status_mut() = StatusCode::NOT_MODIFIED;
-        return Ok(response);
-    }
-    set(&mut response, CONTENT_ENCODING, variant.coding.name())?;
-    set(
-        &mut response,
-        CONTENT_LENGTH,
-        &variant.content.size().to_string(),
-    )?;
-    set(&mut response, CONTENT_TYPE, kind)?;
-    set(&mut response, X_CONTENT_TYPE_OPTIONS, "nosniff")?;
-    if !is_head {
-        *response.body_mut() = match variant.content {
-            Content::Memory(data) => Either::Left(Full::new(data.into())),
-            Content::Stored(file, size) => {
-                let body = FileBody::new(file, 0..size).map_err(|e| failure(e.to_string()))?;
-                Either::Right(Either::Right(body))
-            }
-        };
-    }
-    Ok(response)
+fn nothing() -> Body {
+    Either::Left(Full::default())
 }
 
 fn content_type(name: &str) -> String {
@@ -270,7 +306,7 @@ fn content_type(name: &str) -> String {
 fn add_slash(uri: &Uri) -> Result<Response<Body>, Refusal> {
     let name = uri.path().rsplit('/').next().unwrap_or_default();
     let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-    let mut response = Response::new(Either::Left(Full::default()));
+    let mut response = Response::new(nothing());
     *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
     set(&mut response, LOCATION, &format!("./{name}/{query}"))?;
     Ok(response)
@@ -291,7 +327,12 @@ fn failure(reason: impl Into<String>) -> Refusal {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
+    use hyper::header::{ACCEPT_ENCODING, HeaderValue, IF_NONE_MATCH};
+
     use super::*;
+    use crate::compression::Coding;
 
     #[test]
     fn names_of_files() {
@@ -314,6 +355,142 @@ mod tests {
             "/%ff",
         ] {
             assert_eq!(name(path), None, "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    mod compressed {
+        use std::{
+            fs,
+            thread::sleep,
+            time::{Duration, SystemTime},
+        };
+
+        use http_body_util::BodyExt;
+
+        use super::*;
+
+        /// After it, a change is old enough to keep the result.
+        const LATER: Duration = Duration::from_millis(3100);
+        const NAME: &str = "a.css";
+
+        struct Disk {
+            root: PathBuf,
+            compressor: Arc<Compressor>,
+        }
+
+        impl Disk {
+            fn new(name: &str) -> Self {
+                let id = std::process::id();
+                let root = std::env::temp_dir().join(format!("elisx-variants-{name}-{id}"));
+                fs::create_dir_all(&root).unwrap();
+                Self {
+                    root,
+                    compressor: Arc::default(),
+                }
+            }
+
+            fn write(&self, name: &str, letter: &str, modified: SystemTime) {
+                fs::write(self.root.join(name), letter.repeat(100_000)).unwrap();
+                let file = File::options().write(true).open(self.root.join(name));
+                file.unwrap().set_modified(modified).unwrap();
+            }
+
+            fn ask(&self, is_head: bool, known: Option<&HeaderValue>) -> Response<Body> {
+                let mut headers = HeaderMap::new();
+                headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("br"));
+                if let Some(tag) = known {
+                    headers.insert(IF_NONE_MATCH, tag.clone());
+                }
+                let question = Question {
+                    is_head,
+                    headers,
+                    compressor: self.compressor.clone(),
+                };
+                let file = File::open(self.root.join(NAME)).unwrap();
+                question.answer(&self.root, NAME, file).ok().unwrap()
+            }
+
+            fn kept(&self) -> Option<hyper::body::Bytes> {
+                let metadata = fs::metadata(self.root.join(NAME)).unwrap();
+                self.compressor.kept(&metadata, Coding::Brotli)
+            }
+        }
+
+        impl Drop for Disk {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.root);
+            }
+        }
+
+        async fn content(response: Response<Body>) -> String {
+            assert_eq!(response.headers()[CONTENT_ENCODING], "br");
+            let body = response
+                .into_body()
+                .collect()
+                .await
+                .ok()
+                .unwrap()
+                .to_bytes();
+            let mut text = String::new();
+            brotli::Decompressor::new(&body[..], 4096)
+                .read_to_string(&mut text)
+                .unwrap();
+            text
+        }
+
+        #[tokio::test]
+        async fn files_are_compressed_once_and_only_if_needed() {
+            let disk = Disk::new("once");
+            let now = SystemTime::now();
+            disk.write(NAME, "a", now);
+            sleep(LATER);
+
+            let head = disk.ask(true, None);
+            assert_eq!(head.status(), StatusCode::OK);
+            let same = disk.ask(false, Some(&head.headers()[ETAG]));
+            assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+            assert!(disk.kept().is_none(), "compressed without need");
+
+            assert_eq!(content(disk.ask(false, None)).await, "a".repeat(100_000));
+            let first = disk.kept().unwrap();
+            assert_eq!(content(disk.ask(false, None)).await, "a".repeat(100_000));
+            assert_eq!(
+                disk.kept().unwrap().as_ptr(),
+                first.as_ptr(),
+                "compressed again"
+            );
+            let head = disk.ask(true, None);
+            assert_eq!(head.headers()[CONTENT_LENGTH], first.len().to_string());
+
+            // A change that leaves size and time, also by exchanging the file.
+            disk.write(NAME, "b", now);
+            assert_eq!(content(disk.ask(false, None)).await, "b".repeat(100_000));
+            disk.write("new", "c", now);
+            fs::rename(disk.root.join("new"), disk.root.join(NAME)).unwrap();
+            sleep(LATER);
+            assert_eq!(content(disk.ask(false, None)).await, "c".repeat(100_000));
+        }
+
+        /// Another change at the same moment would not be noticed.
+        #[tokio::test]
+        async fn a_file_that_has_just_changed_is_not_kept() {
+            let disk = Disk::new("fresh");
+            disk.write(NAME, "a", SystemTime::now());
+            assert_eq!(content(disk.ask(false, None)).await, "a".repeat(100_000));
+            assert!(disk.kept().is_none());
+        }
+
+        #[test]
+        fn without_time_to_compress_the_original_is_sent() {
+            let disk = Disk::new("busy");
+            disk.write(NAME, "a", SystemTime::now());
+            let _places = disk.compressor.all_places();
+            let response = disk.ask(false, None);
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(!response.headers().contains_key(CONTENT_ENCODING));
+            assert_eq!(response.headers()[CONTENT_LENGTH], "100000");
+            assert_eq!(response.headers()[VARY], "accept-encoding");
         }
     }
 

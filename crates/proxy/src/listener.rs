@@ -9,7 +9,7 @@ use crate::{
     backend::{Clients, Upstream},
     cache::Cache,
     challenges::Challenges,
-    files::Files,
+    files::{Compressor, Files},
     headers::HeaderRules,
     limits::Limits,
     log::Logs,
@@ -48,6 +48,16 @@ impl Listener {
 type Upstreams = HashMap<String, Arc<Upstream>>;
 type Logins = HashMap<String, Arc<Login>>;
 
+/// What all sites have in common.
+struct Shared<'a> {
+    upstreams: &'a Upstreams,
+    logins: &'a Logins,
+    identity: Arc<[HeaderName]>,
+    cache: &'a Arc<Cache>,
+    compressor: Arc<Compressor>,
+    limits: &'a Limits,
+}
+
 /// The listeners of a checked configuration, in its order, and what to look at for
 /// the metrics.
 pub fn build(
@@ -71,10 +81,18 @@ pub fn build(
         .map(|login| Ok((login.name.clone(), Arc::new(new_login(login, &upstreams)?))))
         .collect::<Result<Logins, String>>()?;
     let identity: Arc<[HeaderName]> = logins.values().flat_map(|l| l.headers()).cloned().collect();
+    let shared = Shared {
+        upstreams: &upstreams,
+        logins: &logins,
+        identity,
+        cache,
+        compressor: Arc::default(),
+        limits,
+    };
     let sites = config
         .sites
         .iter()
-        .map(|s| site(config, s, &upstreams, &logins, &identity, cache, limits).map(Arc::new))
+        .map(|s| site(config, s, &shared).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -127,22 +145,14 @@ fn sites_of<'a>(
         .filter(move |(_, site)| site.listeners.iter().any(|name| name == listener))
 }
 
-fn site(
-    config: &Config,
-    site: &elisx_config::Site,
-    upstreams: &Upstreams,
-    logins: &Logins,
-    identity: &Arc<[HeaderName]>,
-    cache: &Arc<Cache>,
-    limits: &Limits,
-) -> Result<Site, String> {
+fn site(config: &Config, site: &elisx_config::Site, shared: &Shared<'_>) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let programs: Arc<[String]> = site.program_endings().into();
     let routes = site.routes.iter().map(|route| {
-        let action = action(route, upstreams, &programs)
+        let action = action(route, shared, &programs)
             .map_err(|e| in_site(format!("route {:?}: {e}", route.title())))?;
         let login = site.login_of(route).map(|name| {
-            let login = logins.get(name).cloned();
+            let login = shared.logins.get(name).cloned();
             login.ok_or_else(|| in_site(format!("unknown login {name:?}")))
         });
         Ok(Route {
@@ -151,7 +161,7 @@ fn site(
             throttle: route.limit.as_ref().map(Throttle::new),
             min_rate: MinRate {
                 bytes_per_second: site.min_client_rate_of(route),
-                patience: limits.client_patience,
+                patience: shared.limits.client_patience,
             },
             login: login.transpose()?,
             action,
@@ -161,10 +171,10 @@ fn site(
         name: site.hosts.first().cloned().unwrap_or_default(),
         log_query: site.log_query,
         throttle: site.limit.as_ref().map(Throttle::new),
-        identity: identity.clone(),
+        identity: shared.identity.clone(),
         max_body: site.max_body_bytes(),
         compress_backend: site.compress_backend,
-        cache: site.cache.then(|| cache.clone()),
+        cache: site.cache.then(|| shared.cache.clone()),
         headers: HeaderRules::new(&site.headers).map_err(in_site)?,
         routes: Routes::new(routes.collect::<Result<_, String>>()?),
     })
@@ -179,7 +189,7 @@ fn new_login(login: &elisx_config::Login, upstreams: &Upstreams) -> Result<Login
 
 fn action(
     route: &elisx_config::Route,
-    upstreams: &Upstreams,
+    shared: &Shared<'_>,
     programs: &Arc<[String]>,
 ) -> Result<Action, String> {
     if let Some(root) = &route.root {
@@ -187,13 +197,14 @@ fn action(
             root,
             &route.index_files(),
             programs.clone(),
+            shared.compressor.clone(),
         )));
     }
     if let Some(target) = &route.redirect {
         return Ok(Action::Redirect(target.clone()));
     }
     let name = route.upstream.as_deref().unwrap_or_default();
-    let upstream = find_upstream(name, upstreams)?;
+    let upstream = find_upstream(name, shared.upstreams)?;
     Ok(match &route.script_root {
         Some(root) => Action::Run(Scripts::new(upstream, root, route.ending.clone())),
         None => Action::Forward(upstream),

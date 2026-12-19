@@ -41,6 +41,13 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Sending or reading a few bytes now and then (Slowloris, R.U.D.Y., slow read), also next to other requests on an HTTP/2 connection | CVE-2007-6750 | **Was possible for bodies**, now the client needs 500 bytes per second on average | `overload.rs`, `pace.rs` |
 | Starting TLS handshakes without end | | **Was possible**, now limited for each client before any cryptography | `overload.rs` |
 | Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit | `throttle.rs` |
+| Using up memory with large headers, many small answers or many answers at a time in the cache | | **Was possible**, now everything counts | `cache_memory.rs`, `cache/recording.rs` |
+| Overloading a backend at the moment when a popular page expires, or delaying others by going first and reading slowly | | **Was possible**, now one request goes to the backend, and others wait for 2 seconds at most | `cache.rs` |
+| Getting the answer for another visitor from the cache, because the backend writes `Private` or `No-Store` | | **Was possible**, now in any spelling | `cache.rs`, `cache_control.rs` |
+| Putting an answer into the cache with a body that is not part of the key ("fat GET") | | **Was possible**, now requests with a body never use the cache | `cache.rs` |
+| Giving others a compressed answer that they cannot read, with strange bytes in `Accept-Encoding` | | **Was possible**, now the key contains the exact bytes | `cache.rs` |
+| Using up processors by asking for large files again and again, also with `HEAD` or `If-None-Match` | | **Was possible**, now each file is compressed once, and half of the processors stay free | `files.rs` |
+| Finding a secret through the size of compressed answers | CVE-2013-3587 (BREACH) | Off by default, and never for answers to one visitor | `compression.rs`, `login.rs` |
 | Unusual orders of frames (HTTP/2) | CVE-2026-123007, CVE-2026-138782, CVE-2026-141404 | Other clients are not affected | `http2_attacks.rs` |
 | TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
 | Exchanging the files of a certificate between its check and its use, or before a renewal | | **Was possible**, now each file is read once, and only automatic certificates change at a renewal | `https.rs`, `tls/tests/certificates.rs` |

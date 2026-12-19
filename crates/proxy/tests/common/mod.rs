@@ -80,6 +80,10 @@ async fn answer(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Inf
         "/silent" => std::future::pending().await,
         "/slow" => tokio::time::sleep(Duration::from_millis(500)).await,
         "/big" => return Ok(Response::new(Full::from(vec![b'x'; BIG]))),
+        path if path.ends_with("/page") => {
+            let page = Response::builder().header("content-type", "text/html");
+            return Ok(page.body(Full::from("<p>text</p>\n".repeat(500))).unwrap());
+        }
         _ => {}
     }
     let mut text = format!("{} {}\n", request.method(), request.uri());

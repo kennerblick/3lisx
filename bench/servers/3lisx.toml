@@ -37,3 +37,13 @@ root = "/tmp/3lisx-bench/www"
 [[site.route]]
 path = "/proxy"
 upstream = "backend"
+
+# Only for bench/compare.sh.
+[[site]]
+hosts = ["cached.localhost"]
+listeners = ["http"]
+cache = true
+
+[[site.route]]
+path = "/"
+upstream = "backend"
