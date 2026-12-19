@@ -63,6 +63,9 @@ export interface Route {
   login?: string;
   /** Open to everybody, although the site has a login. */
   public?: boolean;
+  /** In addition to the one of the site. */
+  limit?: RequestLimit;
+  min_client_rate?: number;
   upstream?: string;
   root?: string;
   /** Files that stand for a directory, the preferred first. */
@@ -80,6 +83,7 @@ export interface Site {
   /** Protects all routes that have none of their own and are not public. */
   login?: string;
   limit?: RequestLimit;
+  min_client_rate?: number;
   max_body_mib?: number;
   compress_backend?: boolean;
   cache?: boolean;

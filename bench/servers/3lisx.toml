@@ -1,5 +1,10 @@
 version = 1
 
+# The whole load comes from one address.
+[limits]
+handshakes_per_client = 1_000_000
+requests_per_client = 5000
+
 [[listener]]
 name = "http"
 address = "127.0.0.1:8080"
@@ -18,6 +23,7 @@ key = "/tmp/3lisx-bench/key.pem"
 [[upstream]]
 name = "backend"
 servers = ["http://127.0.0.1:9000"]
+max_requests = 1000
 
 [[site]]
 hosts = ["localhost"]

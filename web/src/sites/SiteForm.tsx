@@ -121,6 +121,7 @@ export function SiteForm(properties: Properties) {
         />
       )}
       <LimitFields
+        label={texts.limitRequests}
         limit={draft.limit}
         problems={messages("limit")}
         onChange={(limit) => set({ limit })}
@@ -185,8 +186,9 @@ export function SiteForm(properties: Properties) {
           upstreams={parts.upstreams}
           pathProblems={messages(`${routePlace(index)}.path`)}
           endingProblems={messages(`${routePlace(index)}.ending`)}
+          limitProblems={messages(`${routePlace(index)}.limit`)}
           valueProblems={at(routePlace(index))
-            .filter((one) => !/\.(path|ending)$/.test(one.at))
+            .filter((one) => !/\.(path|ending|limit\..+)$/.test(one.at))
             .map(({ message }) => message)}
           onChange={setRoute}
           onRemove={draft.routes.length > 1 ? () => removeRoute(route.id) : undefined}

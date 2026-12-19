@@ -280,8 +280,8 @@ the backend.
   may be reachable through several.
 - Answers of protected routes are never kept in the [cache](#cache) and get
   `Cache-Control: private` if the backend sets nothing.
-- The questions do not count for the `limit` of a site, but at most 128 per login run at the
-  same time. Others wait, and the wait counts for `timeout_seconds`.
+- The questions do not count for the `limit` of a site, but for `max_requests` of the upstream
+  with the login server ([Limits](#limits)). The wait counts for `timeout_seconds`.
 - The check refuses a login on `http` listeners.
 
 The login only helps if nobody can reach the backend without 3lisx: let it listen on
@@ -459,6 +459,7 @@ metrics = true
 | `elisx_cache_lookups_total` | listener, site, result | Requests on sites with a cache; result is `hit` or `miss` |
 | `elisx_connections` | | Open connections |
 | `elisx_connections_refused_total` | | Connections of clients that had too many |
+| `elisx_limited_total` | limit | What another [limit](#limits) has ended, see the table there |
 | `elisx_log_lines_lost_total` | | Lines that could not be written, or for which too many were waiting |
 | `elisx_backend_up` | upstream, server | 1 if the server is used, 0 if it is skipped |
 | `elisx_certificate_expiry_timestamp_seconds` | certificate | End of validity in Unix time |
@@ -548,32 +549,66 @@ Requests that are not HTTP at all end the connection without a line.
 | --- | --- |
 | Connections, all listeners together | 10,000; further clients wait |
 | Connections per client | 200, configurable; further ones are closed at once |
-| Requests per client and site | Off, configurable; further ones get status 429 |
+| TLS handshakes per client | 20 per second after a burst of 100, configurable; further connections are closed at once |
+| Requests at a time, all clients together | 5,000, configurable; further ones get status 503 |
+| Requests at a time per client | 100, configurable; further ones get status 429 |
+| Requests at a time per upstream | 64, configurable; one client gets at most half of them |
+| Requests that wait for an upstream | 128 for at most 10 seconds, configurable; further ones get status 503 |
+| Requests per second, client and site or route | Off, configurable; further ones get status 429 |
+| Speed of a client | 500 bytes per second on average, configurable for each site and route |
 | Request body that is forwarded | 100 MiB, configurable for each site; larger ones get status 413 |
 | Request header | 64 KiB, 100 fields, 30 seconds |
-| Requests at a time per HTTP/2 connection | 100 |
+| Requests at a time per HTTP/2 connection | 32; clients keep further ones until then |
 | TLS handshake | 10 seconds |
 | Connecting to a backend | 5 seconds |
 | Silence of a backend before its response | 60 seconds, including attempts with other servers |
 | Answer to a backend check | 5 seconds |
 | Answer of a login server | 5 seconds, configurable; then status 503 |
-| Questions to a login server at a time | 128 for each login; further ones wait |
 | Connection without any progress | 75 seconds |
 | WebSocket connection without any message | 10 minutes |
 | Running requests after a stop signal | 30 seconds |
 
-The limit of connections per client applies to all listeners together. IPv6 addresses of the same /64
-network count as one client. If another proxy or a load balancer runs in front of
-3lisx, all connections come from its address, so it needs a higher limit:
+The reasons for the values are in [ADR-0040](DECISIONS.md#adr-0040-limits-against-overload).
+
+**For every client.** These limits apply to all listeners together. IPv6 addresses of the same /64
+network count as one client. The log contains `connections refused` or `handshakes refused` with
+the address, at most once a minute.
+
+If another proxy or a load balancer runs in front of 3lisx, everything comes from its address, so
+it needs higher limits. It also gets only half of `max_requests`:
 
 ```toml
 [limits]
 connections_per_client = 5000
+handshakes_per_client = 1000
+requests = 5000
+requests_per_client = 5000
 ```
 
-The log contains `connections refused` with the address, at most once a minute.
+**For backends.** An upstream gets a limited number of requests at a time, all its servers
+together. This protects a backend that can only do a few things at once, such as a small Python
+program. Further requests wait for up to 10 seconds, then they get status 503 with
+`Retry-After: 1`:
 
-The number of requests can be limited for each site
+```toml
+[[upstream]]
+name = "app"
+servers = ["http://127.0.0.1:8000"]
+max_requests = 64   # the default
+max_waiting = 128   # the default
+```
+
+A request counts until the client has the whole answer. The same holds for PHP, login servers and
+WebSocket connections, which count until they are closed. One client gets at most half of both
+numbers, rounded up, so that it cannot keep others out.
+
+| Backend | A suitable `max_requests` |
+| --- | --- |
+| Python with threads or PHP | As many as it has threads or processes (`pm.max_children`) |
+| Python or Node with `async` | The default, less if its database allows fewer connections |
+| Server-sent events, long polling or WebSocket | More than the visitors who have such a page open |
+
+**Requests per second** can be limited for each site
 ([ADR-0021](DECISIONS.md#adr-0021-limit-for-requests)):
 
 ```toml
@@ -588,8 +623,47 @@ access log with the reason. Files, redirects and refused paths count as well, an
 certificate authorities do not. A WebSocket connection is one request. The counters start
 again when a configuration is activated.
 
+A route can have a limit of its own, for example for a page that checks passwords. It counts in
+addition to the one of the site:
+
+```toml
+[[site.route]]
+path = "/login"
+upstream = "app"
+limit = { requests_per_second = 1, burst = 10 }
+```
+
 Do not set this limit for a site that is only reached through another proxy, because all
-its visitors would share it. Neither limit helps against an attack from many addresses.
+its visitors would share it. 3lisx remembers at most 100,000 clients for each limit. With more,
+it forgets the oldest first.
+
+**Slow clients.** A client has to send its request and accept the answer with 500 bytes per second
+on average, and may fall behind by 45 seconds. A client that accepts nothing more is noticed after
+77 seconds at the latest. Slower uploads get status 408, slower downloads end. The time in which
+3lisx waits for the backend does not count, so server-sent events and long polling work as before:
+for them, only the silence of the backend matters. `min_client_rate` changes the value for a site
+or a route, and 0 allows any speed:
+
+```toml
+[[site.route]]
+path = "/upload-from-sensors"
+upstream = "app"
+min_client_rate = 0
+```
+
+**Metrics.** `elisx_limited_total` counts how often a limit had an effect. Its label `limit`:
+
+| Value | Reached |
+| --- | --- |
+| `handshakes_per_client` | TLS handshakes of one client |
+| `request_rate` | `limit` of a site or route |
+| `requests_per_client`, `requests` | Requests at a time |
+| `backend_full` | Too many requests wait for an upstream, all or those of one client |
+| `backend_wait` | A request has waited for 10 seconds |
+| `slow_upload`, `slow_download` | `min_client_rate` |
+
+None of these limits stops an attack from many addresses. It still cannot give a backend more than
+`max_requests`, but others may have to wait or get status 503.
 
 The other values are fixed for now and defined in
 [`limits.rs`](../crates/proxy/src/limits.rs). Bodies are streamed.

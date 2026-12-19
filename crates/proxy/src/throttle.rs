@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    mem,
     net::IpAddr,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -9,10 +10,10 @@ use elisx_config::RequestLimit;
 
 use crate::clients::client;
 
-pub const TOO_MANY_REQUESTS: &str = "too many requests from this client";
-const SMALL: usize = 1024;
+/// Needs about 3 MB, twice for each throttle.
+const MOST_CLIENTS: usize = 50_000;
 
-/// Limits the requests of every client to one site.
+/// Limits how often every client may do something.
 ///
 /// Each client has a supply of `burst` requests that refills at a steady rate. Only
 /// the time when it is full again has to be known.
@@ -22,9 +23,14 @@ pub struct Throttle {
     supplies: Mutex<Supplies>,
 }
 
+/// Clients are forgotten all at once, which takes no longer with more of them. After
+/// `refill_all`, the supplies of all old ones are full again, so nothing is lost. With too
+/// many clients it happens earlier: somebody with that many addresses gains little by it, and
+/// others must neither be refused nor use up the memory.
 struct Supplies {
-    full_at: HashMap<IpAddr, Instant>,
-    clean_up_at: usize,
+    new: HashMap<IpAddr, Instant>,
+    old: HashMap<IpAddr, Instant>,
+    forget_at: Instant,
 }
 
 impl Throttle {
@@ -34,8 +40,9 @@ impl Throttle {
             refill_one,
             refill_all: refill_one * limit.burst,
             supplies: Mutex::new(Supplies {
-                full_at: HashMap::new(),
-                clean_up_at: SMALL,
+                new: HashMap::new(),
+                old: HashMap::new(),
+                forget_at: Instant::now(),
             }),
         }
     }
@@ -48,25 +55,22 @@ impl Throttle {
     fn admit_at(&self, address: IpAddr, now: Instant) -> bool {
         let client = client(address);
         let mut supplies = self.supplies.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = supplies.full_at.get(&client).copied();
-        let full_at = before.unwrap_or(now).max(now) + self.refill_one;
+        if now >= supplies.forget_at || supplies.new.len() >= MOST_CLIENTS {
+            supplies.old = mem::take(&mut supplies.new);
+            supplies.forget_at = now + self.refill_all;
+        }
+        let full_at = supplies.full_at(client).unwrap_or(now).max(now) + self.refill_one;
         if full_at > now + self.refill_all {
             return false;
         }
-        supplies.full_at.insert(client, full_at);
-        supplies.clean_up(now);
+        supplies.new.insert(client, full_at);
         true
     }
 }
 
 impl Supplies {
-    /// Forgets clients with a full supply, but not on every request, because it
-    /// takes longer the more clients there are.
-    fn clean_up(&mut self, now: Instant) {
-        if self.full_at.len() >= self.clean_up_at {
-            self.full_at.retain(|_, full_at| *full_at > now);
-            self.clean_up_at = SMALL.max(self.full_at.len() * 2);
-        }
+    fn full_at(&self, client: IpAddr) -> Option<Instant> {
+        self.new.get(&client).or(self.old.get(&client)).copied()
     }
 }
 
@@ -89,6 +93,19 @@ mod tests {
         (0..100).filter(|_| throttle.admit_at(CLIENT, now)).count()
     }
 
+    fn known(throttle: &Throttle) -> usize {
+        let supplies = throttle.supplies.lock().unwrap();
+        supplies.new.len() + supplies.old.len()
+    }
+
+    /// Lets `count` other clients send a request.
+    fn crowd(throttle: &Throttle, first: u32, count: usize, now: Instant) {
+        let addresses = (first..).map(|bits| Ipv4Addr::from_bits(bits).into());
+        for address in addresses.take(count) {
+            assert!(throttle.admit_at(address, now));
+        }
+    }
+
     #[test]
     fn supply_is_used_up_and_refills() {
         let throttle = throttle(10, 5);
@@ -100,13 +117,43 @@ mod tests {
     }
 
     #[test]
+    fn forgetting_gives_no_additional_requests() {
+        let throttle = throttle(10, 5);
+        let start = Instant::now();
+        let steps = (0..200).map(|step| start + Duration::from_millis(50) * step);
+        let total: usize = steps.map(|now| admitted(&throttle, now)).sum();
+        assert_eq!(total, 5 + 99);
+    }
+
+    #[test]
+    fn used_supply_is_not_forgotten_while_others_come() {
+        let throttle = throttle(1, 100);
+        let start = Instant::now();
+        assert_eq!(admitted(&throttle, start), 100);
+        for seconds in (10..=90).step_by(10) {
+            crowd(&throttle, 0, 1, start + Duration::from_secs(seconds));
+        }
+        assert_eq!(admitted(&throttle, start + Duration::from_secs(91)), 91);
+    }
+
+    #[test]
     fn clients_are_forgotten_when_their_supply_is_full() {
         let throttle = throttle(1, 10);
         let start = Instant::now();
-        let clients = |from: u32| (from..from + 5000).map(|bits| Ipv4Addr::from_bits(bits).into());
-        assert!(clients(0).all(|client| throttle.admit_at(client, start)));
-        let later = start + Duration::from_secs(1);
-        assert!(clients(5000).all(|client| throttle.admit_at(client, later)));
-        assert!(throttle.supplies.lock().unwrap().full_at.len() <= 8192);
+        crowd(&throttle, 0, 5000, start);
+        let later = start + Duration::from_secs(11);
+        crowd(&throttle, 5000, 1, later);
+        assert_eq!(known(&throttle), 5001);
+        crowd(&throttle, 5000, 1, later + Duration::from_secs(11));
+        assert_eq!(known(&throttle), 2);
+    }
+
+    #[test]
+    fn many_clients_need_limited_memory_and_lock_nobody_out() {
+        let throttle = throttle(1, 100);
+        let now = Instant::now();
+        crowd(&throttle, 0, 3 * MOST_CLIENTS, now);
+        assert!(known(&throttle) <= 2 * MOST_CLIENTS);
+        assert_eq!(admitted(&throttle, now), 100);
     }
 }

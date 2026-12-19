@@ -9,7 +9,7 @@ use super::*;
 const IPV4: &str = r"(?:\d{1,3}\.){3}\d{1,3}";
 
 /// A usual record after this change.
-fn record(change: impl FnOnce(&mut Record)) -> Record {
+pub fn record(change: impl FnOnce(&mut Record)) -> Record {
     let mut record = Record {
         time: "2026-12-18T08:05:00Z".into(),
         client: [192, 0, 2, 1].into(),
@@ -31,6 +31,9 @@ fn record(change: impl FnOnce(&mut Record)) -> Record {
         referer: None,
         user_agent: None,
         log_query: true,
+        min_rate: crate::pace::MinRate::default(),
+        admission: None,
+        slot: None,
         started: Instant::now(),
         metrics: Metrics::new(crate::clients::Clients::default()),
         logs: Arc::default(),

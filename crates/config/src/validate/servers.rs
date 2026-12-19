@@ -11,6 +11,9 @@ const LONGEST_SOCKET: usize = 107;
 
 pub(super) fn check_upstream(report: &mut Report, at: &str, upstream: &Upstream) {
     check_servers(report, &format!("{at}.servers"), &upstream.servers);
+    if upstream.max_requests == Some(0) {
+        report.error(format!("{at}.max_requests"), "must be at least 1");
+    }
     if let Some(check) = &upstream.check {
         check_check(report, &format!("{at}.check"), check);
         if upstream.speaks_fastcgi() {

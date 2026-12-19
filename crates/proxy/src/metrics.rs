@@ -10,7 +10,7 @@ use prometheus_client::{
     registry::{Registry, Unit},
 };
 
-use crate::{backend::Upstream, clients::Clients, log::lost_lines};
+use crate::{backend::Upstream, clients::Clients, limits::Limit, log::lost_lines};
 
 const DURATIONS: [f64; 13] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
@@ -31,6 +31,8 @@ struct Inner {
     sent: Family<SiteLabels, Counter>,
     cache: Family<CacheLabels, Counter>,
     connections: Gauge,
+    connections_refused: Counter,
+    limited: Family<LimitLabels, Counter>,
     backends: Family<BackendLabels, Gauge>,
     certificates: Family<CertificateLabels, Gauge>,
 }
@@ -84,6 +86,19 @@ struct CacheLabels {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, EncodeLabelSet)]
+struct LimitLabels {
+    limit: &'static str,
+}
+
+impl LimitLabels {
+    fn of(limit: Limit) -> Self {
+        Self {
+            limit: limit.name(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, EncodeLabelSet)]
 struct BackendLabels {
     upstream: String,
     server: String,
@@ -104,6 +119,8 @@ impl Metrics {
             sent: Family::default(),
             cache: Family::default(),
             connections: Gauge::default(),
+            connections_refused: Counter::default(),
+            limited: Family::default(),
             backends: Family::default(),
             certificates: Family::default(),
             clients,
@@ -131,7 +148,15 @@ impl Metrics {
         registry.register(
             "connections_refused",
             "Connections of clients that had too many",
-            inner.clients.refused(),
+            inner.connections_refused.clone(),
+        );
+        for limit in Limit::ALL {
+            let _ = inner.limited.get_or_create(&LimitLabels::of(limit));
+        }
+        registry.register(
+            "limited",
+            "Requests and connections that a limit has ended",
+            inner.limited.clone(),
         );
         registry.register(
             "log_lines_lost",
@@ -161,6 +186,14 @@ impl Metrics {
         let current = self.0.configured.lock();
         let current = current.unwrap_or_else(PoisonError::into_inner);
         current.certificates.clone()
+    }
+
+    pub fn connection_refused(&self) {
+        self.0.connections_refused.inc();
+    }
+
+    pub fn limited(&self, limit: Limit) {
+        self.0.limited.get_or_create(&LimitLabels::of(limit)).inc();
     }
 
     pub fn count(&self, request: &Finished) {

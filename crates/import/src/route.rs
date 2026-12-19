@@ -51,6 +51,8 @@ impl Action {
             ending: None,
             login: None,
             public: false,
+            limit: None,
+            min_client_rate: None,
             upstream: None,
             root: None,
             index: None,

@@ -15,24 +15,33 @@ use hyper::{
 use crate::{
     activity::Activity,
     answer::{Body, Refusal, header_value},
+    clients::{Admission, TooMany},
+    delivery::{DeliveredBody, Deliveries},
     endpoint::Current,
     forward::forward,
+    gate::Gate,
     headers::remove_forged,
+    limits::Limit,
     listener::Listener,
-    log::{LoggedBody, Record, Tls},
+    log::{Record, Tls},
     routing::{Action, Route, RoutePath, Site, requested_authority},
-    throttle::TOO_MANY_REQUESTS,
+    throttle::Throttle,
     websocket::Tunnel,
 };
+
+/// The log for programs such as fail2ban contains requests with this reason.
+pub const TOO_MANY_REQUESTS: &str = "too many requests from this client";
 
 /// What is known about a request from its connection.
 pub struct Origin {
     pub current: Current,
+    pub gate: Arc<Gate>,
     pub client: IpAddr,
     /// The name the client asked for in the TLS handshake.
     pub server_name: Option<String>,
     pub tls: Option<Tls>,
     pub activity: Arc<Activity>,
+    pub deliveries: Deliveries<Body>,
     /// Set when the connection switches to WebSocket.
     pub tunnel: Mutex<Option<Tunnel>>,
 }
@@ -56,7 +65,7 @@ pub struct Visit<'a> {
 pub async fn handle(
     origin: Arc<Origin>,
     request: Request<Incoming>,
-) -> Result<Response<LoggedBody<Body>>, Infallible> {
+) -> Result<Response<DeliveredBody<Body>>, Infallible> {
     let activity = Activity::new(Some(origin.activity.clone()));
     let listener = origin.current.get();
     let mut record = Record::new(&request, &origin, &listener);
@@ -88,7 +97,7 @@ pub async fn handle(
         let close = HeaderValue::from_static("close");
         response.headers_mut().insert(CONNECTION, close);
     }
-    Ok(response.map(|body| LoggedBody::new(body, activity, record)))
+    Ok(response.map(|body| origin.deliveries.start(body, activity, record)))
 }
 
 enum Target<'a> {
@@ -139,17 +148,13 @@ async fn respond(
     record: &mut Record,
 ) -> Result<Response<Body>, Refusal> {
     remove_forged(request.headers_mut(), &visit.site.identity);
-    if let Some(throttle) = &visit.site.throttle
-        && !throttle.admit(visit.origin.client)
-    {
-        return Err(Refusal::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            TOO_MANY_REQUESTS,
-        ));
-    }
+    check_rate(visit.site.throttle.as_ref(), visit.origin.client)?;
+    record.admission = Some(admit(visit.origin)?);
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
     let (route, path) = find_route(visit.site, path).await?;
+    check_rate(route.throttle.as_ref(), visit.origin.client)?;
+    record.min_rate = route.min_rate;
     if matches!(route.action, Action::Forward(_) | Action::Run(_)) && !path.is_unambiguous() {
         return Err(Refusal::bad_request(
             "backends could read the path differently",
@@ -178,6 +183,30 @@ async fn respond(
         headers.or_insert(HeaderValue::from_static("private"));
     }
     Ok(response)
+}
+
+fn check_rate(throttle: Option<&Throttle>, client: IpAddr) -> Result<(), Refusal> {
+    match throttle {
+        Some(throttle) if !throttle.admit(client) => {
+            Err(Refusal::too_many(Limit::RequestRate, TOO_MANY_REQUESTS))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Counts the request until its answer is delivered.
+fn admit(origin: &Origin) -> Result<Admission, Refusal> {
+    let admission = origin.gate.requests.admit(origin.client);
+    admission.map_err(|too_many| match too_many {
+        TooMany::OfClient(_) => Refusal::too_many(
+            Limit::RequestsOfClient,
+            "too many requests at a time, see requests_per_client",
+        ),
+        TooMany::OfAll => Refusal::busy(
+            Limit::Requests,
+            "too many requests of all clients at a time, see requests",
+        ),
+    })
 }
 
 /// The route for a path. For a directory whose start page is a program, it is the route for

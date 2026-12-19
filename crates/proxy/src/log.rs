@@ -6,20 +6,13 @@ mod format;
 mod logs;
 mod redact;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 mod writer;
 
-use std::{
-    error::Error,
-    net::IpAddr,
-    pin::Pin,
-    sync::Arc,
-    task::{Context, Poll, ready},
-};
+use std::{error::Error, net::IpAddr, sync::Arc};
 
 use hyper::{
     Request,
-    body::{Body, Buf, Frame, SizeHint},
     header::{REFERER, USER_AGENT},
 };
 use serde::Serialize;
@@ -27,11 +20,13 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::time::Instant;
 
 use crate::{
-    activity::Activity,
-    handler::Origin,
+    backend::Slot,
+    clients::Admission,
+    handler::{Origin, TOO_MANY_REQUESTS},
+    limits::Limit,
     listener::Listener,
     metrics::{Finished, Metrics},
-    throttle::TOO_MANY_REQUESTS,
+    pace::MinRate,
 };
 
 pub use logs::{HandshakeFailure, Logs, Tls};
@@ -96,10 +91,10 @@ pub struct Record {
     /// `hit` or `miss` on sites with a cache.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache: Option<&'static str>,
-    bytes: u64,
+    pub bytes: u64,
     duration_ms: u64,
     /// False if the response did not reach its end.
-    complete: bool,
+    pub complete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -108,6 +103,14 @@ pub struct Record {
     user_agent: Option<String>,
     #[serde(skip)]
     pub log_query: bool,
+    /// How fast the client has to be.
+    #[serde(skip)]
+    pub min_rate: MinRate,
+    /// What the request takes up until it ends.
+    #[serde(skip)]
+    pub admission: Option<Admission>,
+    #[serde(skip)]
+    pub slot: Option<Slot>,
     #[serde(skip)]
     started: Instant,
     #[serde(skip)]
@@ -145,10 +148,17 @@ impl Record {
             referer: header(REFERER),
             user_agent: header(USER_AGENT),
             log_query: true,
+            min_rate: MinRate::default(),
+            admission: None,
+            slot: None,
             started: Instant::now(),
             metrics: listener.metrics.clone(),
             logs: listener.logs.clone(),
         }
+    }
+
+    pub fn limited(&self, limit: Limit) {
+        self.metrics.limited(limit);
     }
 
     /// Queries can contain secrets, also the one of the page before.
@@ -196,60 +206,6 @@ impl Drop for Record {
             bytes: self.bytes,
             duration,
         });
-    }
-}
-
-/// A response body that completes the record of its request.
-pub struct LoggedBody<B: Body> {
-    body: B,
-    activity: Arc<Activity>,
-    record: Record,
-}
-
-impl<B: Body> LoggedBody<B> {
-    pub fn new(body: B, activity: Arc<Activity>, record: Record) -> Self {
-        activity.touch();
-        Self {
-            body,
-            activity,
-            record,
-        }
-    }
-}
-
-impl<B: Body + Unpin> Body for LoggedBody<B> {
-    type Data = B::Data;
-    type Error = B::Error;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<B::Data>, B::Error>>> {
-        let frame = ready!(Pin::new(&mut self.body).poll_frame(cx));
-        self.activity.touch();
-        match &frame {
-            Some(Ok(frame)) => {
-                let bytes = frame.data_ref().map_or(0, Buf::remaining);
-                self.record.bytes += u64::try_from(bytes).unwrap_or(u64::MAX);
-            }
-            Some(Err(_)) => {}
-            None => self.record.complete = true,
-        }
-        Poll::Ready(frame)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
-    }
-}
-
-impl<B: Body> Drop for LoggedBody<B> {
-    fn drop(&mut self) {
-        self.record.complete |= self.body.is_end_stream();
     }
 }
 

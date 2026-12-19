@@ -33,7 +33,7 @@ access and the backends.
 | Attacker | Attack | Measures |
 | --- | --- | --- |
 | Anyone on the internet | Request smuggling | `hyper` as the only parser; malformed lengths are refused; requests are rebuilt for the backend, never copied through; a connection is closed after every request with `Transfer-Encoding` |
-| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, also per client, headers, bodies and streams, all active by default, and an optional limit for requests per client and site ([values](ARCHITECTURE.md#limits)) |
+| | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, TLS handshakes and requests at a time, each also per client, for the requests that a backend gets at a time, for headers, bodies and streams, and for the speed of clients, all active by default; optional limits for requests per second, client and site or route ([values](ARCHITECTURE.md#limits), [ADR-0040](DECISIONS.md#adr-0040-limits-against-overload)) |
 | | Running files that are no scripts | Only existing files whose whole path fits, no `PATH_INFO` ([rules](ARCHITECTURE.md#php)) |
 | | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no source code of PHP, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
@@ -168,7 +168,7 @@ by itself. Every finding states what was observed and how to fix it.
 
 | Source | Findings |
 | --- | --- |
-| Settings | Content without encryption, TLS profile `compatibility`, no limit for requests |
+| Settings | Content without encryption, TLS profile `compatibility`, no limit for requests per second |
 | Start page over HTTPS | Not reachable, certificate not accepted, server error, missing `Strict-Transport-Security`, `X-Content-Type-Options` or protection against embedding, software version in a header, cookies without `Secure` |
 | Start page over HTTP | Not reachable, no redirect to HTTPS |
 

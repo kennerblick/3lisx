@@ -81,6 +81,7 @@ pub fn convert(context: &mut Context, server: &Directive, outer: &Scope) -> Opti
         name: Some(name),
         certificate: certificate(context, server, &listeners, &hosts, &mut scope),
         limit: scope.limit.clone(),
+        min_client_rate: None,
         max_body_mib: scope.max_body_mib.filter(|_| has_backend),
         compress_backend: false,
         cache: false,

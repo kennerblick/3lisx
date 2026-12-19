@@ -2,13 +2,14 @@ use std::{io, net::SocketAddr, sync::Arc};
 
 use elisx_config::{Config, Health};
 use socket2::{Domain, Socket, Type};
-use tokio::{net::TcpListener, sync::Semaphore, task::JoinSet};
+use tokio::{net::TcpListener, task::JoinSet};
 
 use crate::{
     cache::Cache,
     challenges::Challenges,
     clients::Clients,
     endpoint::Endpoint,
+    gate::Gate,
     health,
     limits::Limits,
     listener::{self, Listener},
@@ -23,8 +24,7 @@ const BACKLOG: i32 = 1024;
 pub struct Server {
     limits: Arc<Limits>,
     challenges: Challenges,
-    slots: Arc<Semaphore>,
-    clients: Clients,
+    gate: Arc<Gate>,
     metrics: Metrics,
     endpoints: Vec<Endpoint>,
     health: Option<HealthEndpoint>,
@@ -44,7 +44,7 @@ struct HealthEndpoint {
 
 /// Everything a configuration needs, ready to be switched to.
 struct Prepared {
-    connections_per_client: usize,
+    limits: elisx_config::Limits,
     configured: Configured,
     cache: Arc<Cache>,
     logs: Arc<Logs>,
@@ -56,11 +56,12 @@ impl Server {
     /// Expects a configuration that passed all checks. Must be called inside a
     /// Tokio runtime.
     pub fn start(config: &Config, limits: Limits) -> Result<Self, String> {
-        let clients = Clients::default();
+        let connections = Clients::default();
+        let metrics = Metrics::new(connections.clone());
+        let gate = Gate::new(limits.connections, connections, metrics.clone());
         let mut server = Self {
-            slots: Arc::new(Semaphore::new(limits.connections)),
-            metrics: Metrics::new(clients.clone()),
-            clients,
+            gate: Arc::new(gate),
+            metrics,
             limits: Arc::new(limits),
             challenges: Challenges::default(),
             endpoints: Vec::new(),
@@ -138,7 +139,7 @@ impl Server {
             None => None,
         };
         Ok(Prepared {
-            connections_per_client: config.limits.connections_per_client,
+            limits: config.limits.clone(),
             configured,
             cache,
             logs,
@@ -149,7 +150,7 @@ impl Server {
 
     /// Must not fail, because there is no way back.
     fn switch_to(&mut self, prepared: Prepared) {
-        self.clients.set_limit(prepared.connections_per_client);
+        self.gate.set_limits(&prepared.limits);
         self.metrics.set_configured(prepared.configured);
         self.cache = prepared.cache;
         self.logs = prepared.logs;
@@ -166,8 +167,7 @@ impl Server {
                     listener,
                     socket,
                     self.limits.clone(),
-                    self.slots.clone(),
-                    self.clients.clone(),
+                    self.gate.clone(),
                 );
                 self.tasks.spawn(acceptor.run());
                 endpoint

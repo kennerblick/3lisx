@@ -1,11 +1,12 @@
 //! HTTP server and reverse proxy.
 //!
-//! A request passes through the modules in this order: `endpoint` accepts the connection,
-//! `connection` speaks TLS and HTTP, `handler` finds the site with `routing` and limits the
-//! requests of a client with `throttle`. `login` asks whether the request may pass. Then
-//! `files` reads from disk, or `forward` asks `cache` and `backend` and prepares both
+//! A request passes through the modules in this order: `endpoint` accepts the connection if
+//! `gate` allows it, `connection` speaks TLS and HTTP, `handler` finds the site with
+//! `routing` and limits the requests of a client with `clients` (at a time) and `throttle`
+//! (per second). `login` asks whether the request may pass. Then `files` reads from disk, or `forward` asks `cache` and `backend` and prepares both
 //! directions with `headers` and `compression`. `scripts` finds the file that a FastCGI
-//! backend may run.
+//! backend may run. `upload` and `delivery` carry the bodies, and `pace` measures whether
+//! the client is too slow.
 //!
 //! `answer` holds what every answer needs, also refusals. `websocket` takes over a
 //! connection after its switch. `health` answers on its own address. `server` opens the
@@ -19,9 +20,11 @@ mod challenges;
 mod clients;
 mod compression;
 mod connection;
+mod delivery;
 mod endpoint;
 mod files;
 mod forward;
+mod gate;
 mod handler;
 mod headers;
 mod health;
@@ -30,10 +33,12 @@ mod listener;
 mod log;
 mod login;
 mod metrics;
+mod pace;
 mod routing;
 mod scripts;
 mod server;
 mod throttle;
+mod upload;
 mod websocket;
 
 pub use challenges::{Challenges, PublishedAnswer};

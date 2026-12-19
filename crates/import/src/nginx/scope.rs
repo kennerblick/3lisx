@@ -12,7 +12,7 @@ use crate::{
 /// Without an entry, NGINX accepts bodies of 1 MiB.
 const DEFAULT_MAX_BODY_MIB: u32 = 1;
 
-/// 3lisx only has them for whole sites.
+/// Only taken over for whole sites.
 const FOR_SITES: [&str; 4] = [
     "add_header",
     "client_max_body_size",
@@ -145,7 +145,10 @@ impl Scope {
         let name = setting.name.as_str();
         let value = setting.argument(0);
         if place == Place::Location && FOR_SITES.contains(&name) {
-            let message = "only possible for a whole site, so it is missing here";
+            let message = match name {
+                "limit_req" => "missing here, add a limit to the route by hand if it is needed",
+                _ => "only possible for a whole site, so it is missing here",
+            };
             context.notes.add(Differs, setting, message);
             return;
         }

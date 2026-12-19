@@ -161,14 +161,11 @@ fn config(auth: SocketAddr, backend: SocketAddr, root: &str) -> String {
     )
 }
 
-async fn start_with(limits: Limits) -> (Auth, Backend, Proxy) {
-    let (auth, backend) = (Auth::start().await, Backend::start().await);
-    let proxy = Proxy::start(&config(auth.address, backend.address, "/nowhere"), limits);
-    (auth, backend, proxy)
-}
-
 async fn start() -> (Auth, Backend, Proxy) {
-    start_with(Limits::default()).await
+    let (auth, backend) = (Auth::start().await, Backend::start().await);
+    let config = config(auth.address, backend.address, "/nowhere");
+    let proxy = Proxy::start(&config, Limits::default());
+    (auth, backend, proxy)
 }
 
 fn request(path: &str, headers: &str) -> String {
@@ -380,11 +377,14 @@ async fn failing_login_lets_nobody_pass() {
 
 #[tokio::test]
 async fn slow_login_server_gets_few_questions_and_blocks_nothing_else() {
-    let limits = Limits {
-        login_questions: 2,
-        ..Limits::default()
-    };
-    let (auth, backend, proxy) = start_with(limits).await;
+    let (auth, backend) = (Auth::start().await, Backend::start().await);
+    let config = config(auth.address, backend.address, "/nowhere");
+    // One client gets half of it.
+    let config = config.replace(
+        "name = \"auth\"\n        servers",
+        "name = \"auth\"\n        max_requests = 4\n        servers",
+    );
+    let proxy = Proxy::start(&config, Limits::default());
     let silent = with_session("/besucher/", "silent");
     let mut waiting = Vec::new();
     for _ in 0..8 {

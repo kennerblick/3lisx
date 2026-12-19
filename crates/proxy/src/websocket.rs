@@ -7,7 +7,7 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, Result, split};
 
-use crate::activity::Activity;
+use crate::{activity::Activity, backend::Slot};
 
 const WEBSOCKET: &str = "websocket";
 const BUFFER: usize = 16 * 1024;
@@ -54,12 +54,19 @@ fn names_websocket(headers: &HeaderMap) -> bool {
 pub struct Tunnel {
     pub client: OnUpgrade,
     pub backend: OnUpgrade,
+    /// The backend is busy with it.
+    pub slot: Option<Slot>,
 }
 
 impl Tunnel {
     /// Runs until both sides are finished or one of them fails.
     pub async fn run(self, activity: &Activity) {
-        let (Ok(client), Ok(backend)) = tokio::join!(self.client, self.backend) else {
+        let Self {
+            client,
+            backend,
+            slot: _slot,
+        } = self;
+        let (Ok(client), Ok(backend)) = tokio::join!(client, backend) else {
             return;
         };
         let (from_client, to_client) = split(TokioIo::new(client));

@@ -50,9 +50,12 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     expect(await ask(server.port, "shop.example")).toBe("200 from the backend");
     await page.getByLabel("Target").selectOption("redirect to");
     await page.getByLabel("Address").fill("https://new.example{uri}");
-    await page.getByLabel("Limit the requests").check();
+    await page.getByLabel("Limit the requests of every client", { exact: true }).check();
     await page.getByLabel("Requests per second").fill("1");
     await page.getByLabel("At once").fill("1");
+    await page.getByLabel("to this route in addition").check();
+    await page.getByLabel("Requests per second").nth(1).fill("3");
+    await page.getByLabel("At once").nth(1).fill("4");
     await page.getByLabel("Largest upload").fill("2000");
     await page.getByLabel("Compress answers of backends").check();
     await page.getByLabel("Keep answers of backends").check();
@@ -67,6 +70,7 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     await page.getByRole("button", { name: "Check and compare" }).click();
     await expect(comparison).toContainText('- upstream = "shop"');
     await expect(comparison).toContainText("+ limit = { requests_per_second = 1, burst = 1 }");
+    await expect(comparison).toContainText("+ limit = { requests_per_second = 3, burst = 4 }");
     await expect(comparison).toContainText("+ max_body_mib = 2000");
     await expect(comparison).toContainText("+ compress_backend = true");
     await expect(comparison).toContainText("+ cache = true");
@@ -82,7 +86,8 @@ test("a site is created, changed and removed", async ({ page, server }) => {
     await expect(page.getByLabel("Log queries")).not.toBeChecked();
     await expect(frames).toHaveValue("SAMEORIGIN");
     await expect(page.getByLabel("Server", { exact: true })).toBeChecked();
-    await expect(page.getByLabel("At once")).toHaveValue("1");
+    await expect(page.getByLabel("At once").first()).toHaveValue("1");
+    await expect(page.getByLabel("At once").nth(1)).toHaveValue("4");
     expect(await ask(server.port, "shop.example")).toMatch(/^30/);
     expect(await ask(server.port, "shop.example")).toMatch(/^429/);
 

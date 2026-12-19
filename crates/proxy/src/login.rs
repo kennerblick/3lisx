@@ -7,7 +7,7 @@ use hyper::{
     header::{HeaderName, HeaderValue},
     http::uri::PathAndQuery,
 };
-use tokio::{sync::Semaphore, time::timeout};
+use tokio::time::timeout;
 
 use crate::{
     answer::{Refusal, header_value},
@@ -27,16 +27,10 @@ pub struct Login {
     timeout: Duration,
     headers: Vec<HeaderName>,
     redirect: Option<String>,
-    /// So that a slow server does not collect requests without end.
-    questions: Semaphore,
 }
 
 impl Login {
-    pub fn new(
-        config: &elisx_config::Login,
-        upstream: Arc<Upstream>,
-        questions: usize,
-    ) -> Result<Self, String> {
+    pub fn new(config: &elisx_config::Login, upstream: Arc<Upstream>) -> Result<Self, String> {
         let headers = config.headers.iter().map(|name| name.parse());
         Ok(Self {
             upstream,
@@ -46,7 +40,6 @@ impl Login {
                 .collect::<Result<_, _>>()
                 .map_err(|e| format!("headers: {e}"))?,
             redirect: config.redirect.clone(),
-            questions: Semaphore::new(questions),
         })
     }
 
@@ -86,10 +79,11 @@ impl Login {
         visit: &Visit<'_>,
         question: Request<Empty<Bytes>>,
     ) -> Result<Response<Incoming>, Refusal> {
-        let permit = self.questions.acquire().await;
-        let _permit = permit.map_err(|_| unavailable("is closed"))?;
-        let answer = self.upstream.ask(question, visit.activity).await;
-        answer.map_err(|refusal| refusal.during("login"))
+        let answer = async {
+            let _slot = self.upstream.slot(visit.origin.client).await?;
+            self.upstream.ask(question, visit.activity).await
+        };
+        answer.await.map_err(|refusal| refusal.during("login"))
     }
 
     /// Describes the request without its body. All its headers are included, because the

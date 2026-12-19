@@ -27,7 +27,8 @@ pub fn check(config: &Config, site: &Site) -> Vec<Finding> {
             add(&OLD_CLIENTS, format!("listener {name}"));
         }
     }
-    if site.limit.is_none() && site.routes.iter().any(|route| route.upstream.is_some()) {
+    let is_unlimited = |route: &Route| route.upstream.is_some() && route.limit.is_none();
+    if site.limit.is_none() && site.routes.iter().any(is_unlimited) {
         add(&NO_REQUEST_LIMIT, "no entry \"limit\"".into());
     }
     findings
@@ -87,6 +88,12 @@ mod tests {
     #[test]
     fn settings_are_judged() {
         assert_eq!(found(SECURE), []);
+        let limit = "limit = { requests_per_second = 1, burst = 1 }";
+        let for_route = SECURE.replace(limit, "").replace(
+            "upstream = \"app\"",
+            &format!("upstream = \"app\"\n{limit}"),
+        );
+        assert_eq!(found(&for_route), []);
         for (from, to, id, observed) in [
             (
                 r#"redirect = "https://{host}{uri}""#,

@@ -267,7 +267,7 @@ docker run --detach --name 3lisx --restart unless-stopped \
   accepted. Mount the directory as shown, not the single file: editors often replace a
   file, and the container would keep the old one.
 - 3lisx may see the address of the container network instead of that of the client. Then all
-  clients share one [limit for connections](ARCHITECTURE.md#limits). Raise it, or use
+  clients share the [limits for one client](ARCHITECTURE.md#limits). Raise them, or use
   `--network host`.
 - Docker allows ports below 1024 without special rights. Other platforms may not. Then
   use higher ports in the configuration.

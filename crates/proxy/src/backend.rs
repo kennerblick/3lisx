@@ -3,10 +3,11 @@ mod check;
 mod client;
 mod fastcgi;
 mod servers;
+mod slots;
 
-use std::{error::Error, iter, sync::Arc, time::Duration};
+use std::{error::Error, iter, net::IpAddr, sync::Arc, time::Duration};
 
-use http_body_util::{Empty, LengthLimitError, Limited};
+use http_body_util::{Empty, LengthLimitError};
 use hyper::{
     Request, Response, StatusCode, Uri, Version,
     body::{Body, Bytes, Incoming},
@@ -21,10 +22,12 @@ use self::{
     check::Check,
     client::Client,
     servers::{Address, Server, Servers},
+    slots::Slots,
 };
 pub use self::{
     client::Clients,
     fastcgi::{ScriptBody, remove_ambiguous, request_head},
+    slots::Slot,
 };
 use crate::{
     activity::{ActiveBody, Activity},
@@ -32,6 +35,8 @@ use crate::{
     headers::remove_hop_by_hop,
     limits::Limits,
     log::with_causes,
+    pace::TooSlow,
+    upload::Upload,
     websocket,
 };
 
@@ -39,6 +44,7 @@ use crate::{
 pub struct Upstream {
     name: String,
     servers: Servers,
+    slots: Arc<Slots>,
     clients: Clients,
     connect_timeout: Duration,
     response_timeout: Duration,
@@ -64,6 +70,11 @@ impl Upstream {
         Ok(Arc::new(Self {
             name: config.name.clone(),
             servers,
+            slots: Slots::new(
+                config.most_requests(),
+                config.most_waiting(),
+                limits.backend_wait,
+            ),
             clients,
             connect_timeout: limits.backend_connect,
             response_timeout: limits.backend_response,
@@ -79,10 +90,16 @@ impl Upstream {
         self.servers.iter().map(Arc::as_ref)
     }
 
+    /// Waits until the servers have time for another request of this client. They are busy
+    /// with it until the slot is dropped.
+    pub async fn slot(&self, client: IpAddr) -> Result<Slot, Refusal> {
+        self.slots.take(client).await
+    }
+
     /// Expects headers that are already prepared for a backend.
     pub async fn forward(
         &self,
-        request: Request<Limited<Incoming>>,
+        request: Request<Upload>,
         activity: &Arc<Activity>,
     ) -> Result<Response<Incoming>, Refusal> {
         let request = request.map(|body| SharedBody::new(ActiveBody::new(body, activity.clone())));
@@ -175,9 +192,13 @@ fn prepare_for_client(
 }
 
 fn refusal(error: &legacy::Error) -> Refusal {
-    let mut causes = iter::successors(error.source(), |cause| (*cause).source());
-    if causes.any(|cause| cause.is::<LengthLimitError>()) {
-        return Refusal::body_too_large();
+    for cause in iter::successors(error.source(), |cause| (*cause).source()) {
+        if cause.is::<LengthLimitError>() {
+            return Refusal::body_too_large();
+        }
+        if cause.is::<TooSlow>() {
+            return Refusal::slow_upload();
+        }
     }
     let request_is_broken = error
         .source()

@@ -263,6 +263,8 @@ pub fn upstream_for(
     known.push(Upstream {
         name: name.clone(),
         servers,
+        max_requests: None,
+        max_waiting: None,
         check,
     });
     name

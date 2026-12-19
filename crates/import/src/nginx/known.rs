@@ -111,7 +111,8 @@ const GROUPS: &[Group] = &[
     ),
     (
         Differs,
-        "there is a limit per client, see connections_per_client in docs/ARCHITECTURE.md#limits",
+        "there are limits for every client, see connections_per_client and requests_per_client in \
+         docs/ARCHITECTURE.md#limits",
         "limit_conn limit_conn_status limit_conn_zone",
     ),
     (

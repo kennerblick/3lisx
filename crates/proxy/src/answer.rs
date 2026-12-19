@@ -5,7 +5,10 @@ use hyper::{
     header::{CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER},
 };
 
-use crate::{cache::Recorded, compression::BackendBody, files::FileBody, log::Record};
+use crate::{
+    cache::Recorded, compression::BackendBody, files::FileBody, limits::Limit, log::Record,
+    pace::TooSlow,
+};
 
 pub type Body = Either<Full<Bytes>, Either<Recorded<BackendBody>, FileBody>>;
 
@@ -15,6 +18,7 @@ pub struct Refusal {
     reason: String,
     /// Where the client should go instead.
     location: Option<HeaderValue>,
+    limit: Option<Limit>,
 }
 
 impl Refusal {
@@ -23,7 +27,27 @@ impl Refusal {
             status,
             reason: reason.into(),
             location: None,
+            limit: None,
         }
+    }
+
+    /// The client did too much.
+    pub fn too_many(limit: Limit, reason: &str) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, reason).because_of(limit)
+    }
+
+    /// All clients together did too much.
+    pub fn busy(limit: Limit, reason: &str) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, reason).because_of(limit)
+    }
+
+    pub fn slow_upload() -> Self {
+        Self::new(StatusCode::REQUEST_TIMEOUT, TooSlow.to_string()).because_of(Limit::SlowUpload)
+    }
+
+    fn because_of(mut self, limit: Limit) -> Self {
+        self.limit = Some(limit);
+        self
     }
 
     /// The client asks for the other address with `GET`, whatever it sent here.
@@ -60,6 +84,9 @@ impl Refusal {
     }
 
     pub fn answer(self, record: &mut Record, is_head: bool) -> Response<Body> {
+        if let Some(limit) = self.limit {
+            record.limited(limit);
+        }
         record.error = Some(self.reason);
         let mut response = error_page(self.status, is_head);
         if let Some(location) = self.location {
@@ -81,7 +108,10 @@ pub fn error_page(status: StatusCode, is_head: bool) -> Response<Body> {
         CONTENT_TYPE,
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
-    if status == StatusCode::TOO_MANY_REQUESTS {
+    if matches!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+    ) {
         // Every limit allows at least one request per second.
         let seconds = HeaderValue::from_static("1");
         response.headers_mut().insert(RETRY_AFTER, seconds);
