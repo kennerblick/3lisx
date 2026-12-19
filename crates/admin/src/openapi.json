@@ -1047,6 +1047,16 @@
         "required": ["path"],
         "properties": {
           "path": { "type": "string", "description": "Beginning of the path, whole segments." },
+          "exact": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the path itself, nothing below it. Not together with ending."
+          },
+          "ending": {
+            "type": "string",
+            "pattern": "^\\.[a-z0-9]+$",
+            "description": "Only paths with a segment that ends like this, for example `.php`."
+          },
           "login": { "type": "string", "description": "Name of the [[login]] that protects it." },
           "public": {
             "type": "boolean",

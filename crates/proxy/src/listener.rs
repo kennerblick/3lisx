@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use elisx_config::{Config, HostMap, Protocol, TlsProfile};
+use elisx_config::{Config, HostMap, Protocol, Scope, TlsProfile};
 use elisx_tls::{covers, load_certificate, server_config, validity};
 use hyper::header::HeaderName;
 use tokio_rustls::TlsAcceptor;
@@ -138,14 +138,15 @@ fn site(
     cache: &Arc<Cache>,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
+    let programs = endings_of_programs(site);
     let routes = site.routes.iter().map(|route| {
-        let action = action(route, upstreams)
-            .map_err(|e| in_site(format!("route {:?}: {e}", route.path)))?;
+        let action = action(route, upstreams, &programs)
+            .map_err(|e| in_site(format!("route {:?}: {e}", route.title())))?;
         let login = site.login_of(route).map(|name| {
             let login = logins.get(name).cloned();
             login.ok_or_else(|| in_site(format!("unknown login {name:?}")))
         });
-        Ok(Route::new(&route.path, login.transpose()?, action))
+        Ok(Route::new(Scope::of(route), login.transpose()?, action))
     });
     Ok(Site {
         name: site.hosts.first().cloned().unwrap_or_default(),
@@ -171,9 +172,19 @@ fn new_login(
         .map_err(|e| format!("login {:?}: {e}", login.name))
 }
 
-fn action(route: &elisx_config::Route, upstreams: &Upstreams) -> Result<Action, String> {
+/// Files with these endings are meant for a backend, so nobody may see their content.
+fn endings_of_programs(site: &elisx_config::Site) -> Arc<[String]> {
+    let routes = site.routes.iter().filter(|route| route.root.is_none());
+    routes.filter_map(|route| route.ending.clone()).collect()
+}
+
+fn action(
+    route: &elisx_config::Route,
+    upstreams: &Upstreams,
+    programs: &Arc<[String]>,
+) -> Result<Action, String> {
     if let Some(root) = &route.root {
-        return Ok(Action::Serve(Files::new(root)));
+        return Ok(Action::Serve(Files::new(root, programs.clone())));
     }
     if let Some(target) = &route.redirect {
         return Ok(Action::Redirect(target.clone()));

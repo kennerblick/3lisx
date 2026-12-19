@@ -1,6 +1,6 @@
 import { getSites, type Site } from "../api.ts";
 import { Loading } from "../Loading.tsx";
-import { targetOf } from "../sites/draft.ts";
+import { targetOf, titleOf } from "../sites/draft.ts";
 import { texts } from "../texts.ts";
 import { useLoad } from "../useLoad.ts";
 
@@ -52,8 +52,8 @@ function Card({ site, mayChange }: { site: Site; mayChange: boolean }) {
         {site.route.map((route) => {
           const { target, value } = targetOf(route);
           return (
-            <li key={route.path}>
-              <code>{route.path}</code> → {texts.targets[target]} <code>{value}</code>
+            <li key={titleOf(route)}>
+              <code>{titleOf(route)}</code> → {texts.targets[target]} <code>{value}</code>
             </li>
           );
         })}

@@ -12,9 +12,14 @@ export interface Parts {
 /** `server` becomes a new upstream with one server. */
 export type Target = "server" | "upstream" | "root" | "redirect";
 
+/** What a route answers: everything below its path, only the path, or one ending. */
+export type Kind = "below" | "exact" | "ending";
+
 export interface DraftRoute {
   id: number;
   path: string;
+  kind: Kind;
+  ending: string;
   /** Empty for the one of the site, `PUBLIC` for none although the site has one. */
   login: string;
   target: Target;
@@ -56,7 +61,15 @@ let lastId = 0;
 
 export function newRoute(): DraftRoute {
   lastId += 1;
-  return { id: lastId, path: "/", login: "", target: "server", value: "" };
+  return {
+    id: lastId,
+    path: "/",
+    kind: "below",
+    ending: "",
+    login: "",
+    target: "server",
+    value: "",
+  };
 }
 
 export function newDraft(): Draft {
@@ -94,10 +107,26 @@ export function draftOf(site: Site): Draft {
     routes: site.route.map((route) => ({
       ...newRoute(),
       path: route.path,
+      ...kindOf(route),
       login: route.public ? PUBLIC : (route.login ?? ""),
       ...targetOf(route),
     })),
   };
+}
+
+function kindOf({ exact, ending }: Route): { kind: Kind; ending: string } {
+  if (ending !== undefined) {
+    return { kind: "ending", ending };
+  }
+  return { kind: exact ? "exact" : "below", ending: "" };
+}
+
+/** For people, such as `/app`, `/app/*.php` or `= /app/a.php`. */
+export function titleOf({ path, exact, ending }: Route): string {
+  if (ending !== undefined) {
+    return `${path.replace(/\/+$/, "")}/*${ending}`;
+  }
+  return exact ? `= ${path}` : path;
 }
 
 export function targetOf(route: Route): { target: Target; value: string } {
@@ -116,6 +145,13 @@ export function needsCertificate(draft: Draft, { listeners }: Parts): boolean {
   );
 }
 
+function scopeOf({ path, kind, ending }: DraftRoute): Pick<Route, "path" | "exact" | "ending"> {
+  if (kind === "ending") {
+    return { path, ending };
+  }
+  return kind === "exact" ? { path, exact: true } : { path };
+}
+
 /** The entries of a route for its login. */
 function protectionOf(login: string, ofSite: string): Pick<Route, "login" | "public"> {
   if (login === PUBLIC) {
@@ -127,8 +163,9 @@ function protectionOf(login: string, ofSite: string): Pick<Route, "login" | "pub
 /** The site together with the upstreams and the certificate that it needs in addition. */
 export function editOf(draft: Draft, parts: Parts): Edit {
   const upstreams = new Map<string, Upstream>();
-  const route = draft.routes.map(({ path, login, target, value }) => {
-    const start = { path, ...protectionOf(login, draft.login) };
+  const route = draft.routes.map((one) => {
+    const { login, target, value } = one;
+    const start = { ...scopeOf(one), ...protectionOf(login, draft.login) };
     if (target !== "server") {
       return { ...start, [target]: value };
     }

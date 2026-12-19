@@ -34,7 +34,7 @@ access and the backends.
 | --- | --- | --- |
 | Anyone on the internet | Request smuggling | `hyper` as the only parser; malformed lengths are refused; requests are rebuilt for the backend, never copied through; a connection is closed after every request with `Transfer-Encoding` |
 | | Resource exhaustion: slow requests, many connections, HTTP/2 resets | Timeouts and limits for connections, also per client, headers, bodies and streams, all active by default, and an optional limit for requests per client and site ([values](ARCHITECTURE.md#limits)) |
-| | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
+| | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no source code of PHP, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
 | | Forged `X-Forwarded-*` headers | Always removed and set anew; there are no trusted proxies |
 | | Getting around a [login](ARCHITECTURE.md#login) | Only a clear yes of the login server lets a request pass; paths that a backend could read differently are refused; names of users from clients are removed on every site, in every spelling; headers that name another path are removed ([ADR-0036](DECISIONS.md#adr-0036-login)) |

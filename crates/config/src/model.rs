@@ -268,6 +268,12 @@ pub struct RequestLimit {
 pub struct Route {
     /// Path prefix, matched on segment boundaries.
     pub path: String,
+    /// Only `path` itself, nothing below it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
+    /// Only paths with a segment that ends like this, for example `.php`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ending: Option<String>,
     /// Name of the login that protects this route.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub login: Option<String>,
@@ -283,4 +289,15 @@ pub struct Route {
     /// host and the requested path with query.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect: Option<String>,
+}
+
+impl Route {
+    /// For people, such as `/app`, `/app/*.php` or `/app/a.php (exact)`.
+    pub fn title(&self) -> String {
+        match &self.ending {
+            Some(ending) => format!("{}/*{ending}", self.path.trim_end_matches('/')),
+            None if self.exact => format!("{} (exact)", self.path),
+            None => self.path.clone(),
+        }
+    }
 }

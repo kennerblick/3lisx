@@ -26,6 +26,8 @@ impl Action {
     pub fn route(&self, path: String) -> Route {
         let mut route = Route {
             path,
+            exact: false,
+            ending: None,
             login: None,
             public: false,
             upstream: None,

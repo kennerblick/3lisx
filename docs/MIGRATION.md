@@ -366,7 +366,7 @@ has a note. A site is also commented out if its directory contains
 
 - a `.htaccess` that Apache would read. Move its settings to the main configuration and import
   again, or translate them by hand.
-- programs such as `index.php`. 3lisx would show their source code.
+- programs such as `index.php`. 3lisx cannot run them yet.
 - files or directories that Apache protects.
 - something that the import may not read.
 

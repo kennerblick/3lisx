@@ -22,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Failed TLS handshakes appear with the address of the client and the reason.
 - Backends get `X-Real-IP` with the address of the visitor.
 - `3lisx-migrate import nginx` translates `access_log` and `error_log`.
+- Routes for a single path (`exact = true`) and for an ending (`ending = ".php"`)
+  ([Single paths and endings](docs/ARCHITECTURE.md#single-paths-and-endings),
+  [ADR-0038](docs/DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes)).
 
 ### Changed
 
@@ -36,6 +39,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double
   encoding with status 400. Before, such a path could belong to another route than the one
   that the backend saw. **Applications that need such paths do not work behind 3lisx any more.**
+- Routes with `root` no longer deliver PHP files, nor copies such as `config.php.bak`. Before,
+  visitors could read their source code. **PHP files can no longer be offered for download** under
+  their own name; pack them into an archive.
 - `X-Original-URL`, `X-Rewrite-URL` and similar headers from clients are removed.
 
 ### Update

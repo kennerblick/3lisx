@@ -55,6 +55,10 @@ export interface Login {
 
 export interface Route {
   path: string;
+  /** Only the path itself, nothing below it. */
+  exact?: boolean;
+  /** Only paths with a segment that ends like this, for example `.php`. */
+  ending?: string;
   /** Protects this route. */
   login?: string;
   /** Open to everybody, although the site has a login. */

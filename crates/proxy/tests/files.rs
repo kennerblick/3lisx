@@ -6,7 +6,7 @@ mod common;
 
 use std::{fs, os::unix::fs::symlink, path::PathBuf, process::Command, sync::Arc, time::Duration};
 
-use common::{BIG, Proxy, get, plain_config, read_all, status};
+use common::{BIG, Backend, Proxy, get, plain_config, read_all, status};
 use elisx_proxy::Limits;
 use tokio::{io::AsyncWriteExt, task::JoinSet, time::timeout};
 
@@ -327,4 +327,101 @@ async fn file_that_becomes_shorter_ends_the_connection() {
     let response = read_all(&mut stream).await;
     assert_eq!(header(&response, "content-length"), BIG.to_string());
     assert!(body(&response).len() < BIG);
+}
+
+#[tokio::test]
+async fn source_code_is_never_delivered() {
+    let site = Site::start("programs");
+    for name in [
+        "config.php",
+        "a.PHP",
+        "a.phtml",
+        "config.php.bak",
+        "config.php~",
+        "static/b.php5",
+    ] {
+        fs::write(site.public(name), SECRET).unwrap();
+    }
+    for path in [
+        "/config.php",
+        "/config.%70hp",
+        "/config%2ephp",
+        "/a.PHP",
+        "/a.phtml",
+        "/config.php.bak",
+        "/config.php~",
+        "/static/b.php5",
+        "/config.php/",
+        "/config.php/x.css",
+    ] {
+        for method in ["GET", "HEAD"] {
+            let response = site.ask(method, path, "").await;
+            assert_eq!(status(&response), "404", "{method} {path}");
+            assert!(!response.contains(SECRET), "{path}");
+        }
+    }
+}
+
+/// The routes of 3lis.de, with other programs than PHP, too.
+#[tokio::test]
+async fn programs_reach_their_backend_and_nothing_else_does() {
+    let mut site = Site::start("endings");
+    let backend = Backend::start().await;
+    for folder in ["lernen", "docs", "portsentry"] {
+        fs::create_dir_all(site.public(folder)).unwrap();
+    }
+    for name in [
+        "wp-login.php",
+        "a.cgi",
+        "a.cgi.bak",
+        "lernen/index.php",
+        "docs/a.php",
+        "docs/a.cgi",
+    ] {
+        fs::write(site.public(name), SECRET).unwrap();
+    }
+    let root = site.public("");
+    let config = plain_config(backend.address).replace(
+        "upstream = \"app\"",
+        &format!(
+            "root = {root:?}\n\
+             [[site.route]]\npath = \"/\"\nending = \".php\"\nupstream = \"app\"\n\
+             [[site.route]]\npath = \"/\"\nending = \".cgi\"\nupstream = \"app\"\n\
+             [[site.route]]\npath = \"/docs\"\nroot = {root:?}\n\
+             [[site.route]]\npath = \"/lernen/index.php\"\nexact = true\n\
+             redirect = \"https://example.com/real\"\n"
+        ),
+    );
+    site.proxy.activate(&config).unwrap();
+
+    for path in [
+        "/wp-login.php",
+        "/WP-LOGIN.PHP",
+        "/x.php/y",
+        "/%61.cgi",
+        "/lernen/index.php/x",
+    ] {
+        let before = backend.requests();
+        assert_eq!(status(&site.proxy.get(path).await), "200", "{path}");
+        assert_eq!(backend.requests(), before + 1, "{path}");
+    }
+    let asked = backend.requests();
+    assert_eq!(status(&site.proxy.get("/lernen/index.php").await), "307");
+    assert_eq!(body(&site.proxy.get("/static/a.txt").await), "0123456789");
+    for path in [
+        "/docs/a.php",
+        "/docs/a.cgi",
+        "/docs/A.CGI",
+        "/a.cgi.bak",
+        "/wp-login.php%2fx",
+        "/wp-login%252ephp",
+    ] {
+        let response = site.proxy.get(path).await;
+        assert!(
+            ["400", "404"].contains(&status(&response)),
+            "{path}: {response}"
+        );
+        assert!(!response.contains(SECRET), "{path}");
+    }
+    assert_eq!(backend.requests(), asked);
 }
