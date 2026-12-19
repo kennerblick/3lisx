@@ -28,13 +28,15 @@ pub fn check_files(config: &Config) -> Vec<Problem> {
     }
     for (i, site) in config.sites.iter().enumerate() {
         for (j, route) in site.routes.iter().enumerate() {
-            if let Some(root) = &route.root
-                && !Path::new(root).is_dir()
-            {
-                report.error(
-                    format!("site[{i}].route[{j}].root"),
-                    format!("{root:?} is not an accessible directory"),
-                );
+            for (name, root) in [("root", &route.root), ("script_root", &route.script_root)] {
+                if let Some(root) = root
+                    && !Path::new(root).is_dir()
+                {
+                    report.error(
+                        format!("site[{i}].route[{j}].{name}"),
+                        format!("{root:?} is not an accessible directory"),
+                    );
+                }
             }
         }
     }

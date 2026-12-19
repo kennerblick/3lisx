@@ -32,7 +32,18 @@ const RESERVED: [&str; 23] = [
     "x-rewrite-url",
 ];
 
-pub(super) fn check_login(report: &mut Report, at: &str, login: &Login, upstreams: &Names) {
+pub(super) fn check_login(
+    report: &mut Report,
+    at: &str,
+    login: &Login,
+    config: &Config,
+    upstreams: &Names,
+) {
+    let index = upstreams.get(login.upstream.as_str());
+    if index.is_some_and(|i| config.upstreams[*i].speaks_fastcgi()) {
+        let message = "a login needs an upstream that speaks HTTP";
+        report.error(format!("{at}.upstream"), message);
+    }
     if !upstreams.contains_key(login.upstream.as_str()) {
         report.error(
             format!("{at}.upstream"),

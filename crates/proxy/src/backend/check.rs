@@ -3,7 +3,11 @@ use std::{sync::Arc, time::Duration};
 use hyper::http::uri::PathAndQuery;
 use tokio::time::{sleep, timeout};
 
-use super::{address, client::CheckClient, servers::Server};
+use super::{
+    address,
+    client::CheckClient,
+    servers::{Address, Server},
+};
 use crate::log::with_causes;
 
 /// Asks a server regularly whether it is able to work.
@@ -33,7 +37,10 @@ impl Check {
     }
 
     async fn ask(&self, server: &Server, client: &CheckClient) -> Result<(), String> {
-        let uri = address(&server.uri, Some(&self.path)).map_err(|e| e.to_string())?;
+        let Address::Http(uri) = &server.address else {
+            return Err("check: only possible over HTTP".into());
+        };
+        let uri = address(uri, Some(&self.path)).map_err(|e| e.to_string())?;
         let response = timeout(self.timeout, client.get(uri))
             .await
             .map_err(|_| "check: no answer in time".to_owned())?

@@ -7,20 +7,20 @@ use std::{
 };
 
 use flate2::{Compression, write::GzEncoder};
-use hyper::body::{Body, Bytes, Frame, Incoming};
+use hyper::body::{Body, Bytes, Frame};
 
-use super::Coding;
+use super::{AnswerBody, Coding};
 
 /// The answer of a backend, compressed while it arrives.
 pub struct CompressedBody {
-    inner: Incoming,
+    inner: AnswerBody,
     encoder: Option<Encoder>,
     /// Trailers wait until the end of the compressed data has been sent.
     trailers: Option<Frame<Bytes>>,
 }
 
 impl CompressedBody {
-    pub fn new(inner: Incoming, coding: Coding) -> Self {
+    pub fn new(inner: AnswerBody, coding: Coding) -> Self {
         Self {
             inner,
             encoder: Some(Encoder::new(coding)),
@@ -48,7 +48,7 @@ impl Body for CompressedBody {
             };
             let frame = match ready!(Pin::new(&mut this.inner).poll_frame(context)) {
                 Some(Ok(frame)) => frame,
-                Some(Err(error)) => return Poll::Ready(Some(Err(error.into()))),
+                Some(Err(error)) => return Poll::Ready(Some(Err(error))),
                 None => return Poll::Ready(this.finish().map(data)),
             };
             match frame.into_data() {

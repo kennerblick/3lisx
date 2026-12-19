@@ -22,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Failed TLS handshakes appear with the address of the client and the reason.
 - Backends get `X-Real-IP` with the address of the visitor.
 - `3lisx-migrate import nginx` translates `access_log` and `error_log`.
+- PHP and other scripts through FastCGI: upstreams with `fastcgi://`, and `script_root` and
+  `index` in routes ([PHP](docs/ARCHITECTURE.md#php),
+  [ADR-0039](docs/DECISIONS.md#adr-0039-fastcgi)).
 - Routes for a single path (`exact = true`) and for an ending (`ending = ".php"`)
   ([Single paths and endings](docs/ARCHITECTURE.md#single-paths-and-endings),
   [ADR-0038](docs/DECISIONS.md#adr-0038-exact-paths-and-endings-in-routes)).

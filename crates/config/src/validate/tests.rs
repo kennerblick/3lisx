@@ -509,3 +509,99 @@ fn overlooked_results_of_routes_are_warnings() {
         assert!(found[0].2.contains("never delivers PHP"), "{found:?}");
     }
 }
+
+const PHP: &str = "[[upstream]]\nname = \"php\"\nservers = [\"fastcgi:///run/php.sock\"]\n";
+
+#[test]
+fn addresses_of_fastcgi_servers() {
+    let found = |servers: &str, more: &str| {
+        let upstream = format!("[[upstream]]\nname = \"php\"\nservers = [{servers}]\n{more}");
+        let found = check(&format!("{VALID}{upstream}")).into_iter();
+        found.map(|problem| problem.message).collect::<Vec<_>>()
+    };
+    let long = format!("\"fastcgi:///{}\"", "x".repeat(107));
+    for good in [
+        "\"fastcgi://127.0.0.1:9000\"",
+        "\"fastcgi://[::1]:9000\", \"fastcgi:///run/php/php8.4-fpm.sock\"",
+    ] {
+        assert_eq!(found(good, ""), [""; 0], "{good}");
+    }
+    for bad in [
+        "\"fastcgi://\"",
+        "\"fastcgi://localhost\"",
+        "\"fastcgi://localhost:0\"",
+        "\"fastcgi://localhost:9000/\"",
+        "\"fastcgi://u:p@localhost:9000\"",
+        "\"fastcgi:///run/\"",
+        "\"fastcgi:///run/a b\"",
+        "\"fastcgi:///run/a\", \"http://localhost:1\"",
+        &long,
+    ] {
+        let found = found(bad, "");
+        assert_eq!(found.len(), 1, "{bad}: {found:?}");
+        assert!(!found[0].contains("u:p"), "{found:?}");
+    }
+    let check = "[upstream.check]\npath = \"/\"\n";
+    let found = found("\"fastcgi:///run/a\"", check);
+    assert!(found[0].contains("not possible"), "{found:?}");
+}
+
+#[test]
+fn scripts_need_a_suitable_route() {
+    let found = |routes: &str, login: &str| {
+        let start = VALID.find("[[site]]").unwrap();
+        let site = format!(
+            "{PHP}[[upstream]]\nname = \"auth\"\nservers = [\"http://localhost:1\"]\n\
+             [[login]]\nname = \"auth\"\nupstream = \"{login}\"\npath = \"/x\"\n\
+             [[site]]\nhosts = [\"php.example\"]\nlisteners = [\"https\"]\n\
+             certificate = \"example\"\nroute = [{routes}]\n"
+        );
+        let found = check(&format!("{}{site}{}", &VALID[..start], &VALID[start..]));
+        found.into_iter().map(|p| p.message).collect::<Vec<_>>()
+    };
+    const PAGES: &str = r#"{ path = "/", root = "/w", index = ["index.html", "index.php"] },"#;
+    const APP: &str =
+        r#"{ path = "/app/", ending = ".php", upstream = "php", script_root = "/w" },"#;
+    const ONE: &str =
+        r#"{ path = "/a/index.php", exact = true, upstream = "php", script_root = "/w" },"#;
+    for good in [
+        format!("{PAGES}{APP}"),
+        format!("{PAGES}{ONE}"),
+        format!("{APP}{ONE}"),
+    ] {
+        assert_eq!(found(&good, "auth"), [""; 0], "{good}");
+    }
+    for (routes, message) in [
+        (APP.replace(", script_root = \"/w\"", ""), "required"),
+        (APP.replace("\"/w\"", "\"w\""), "absolute"),
+        (APP.replace("\"/w\"", "\"/\""), "whole file system"),
+        (APP.replace("\"php\"", "\"auth\""), "only possible with"),
+        (APP.replace("ending = \".php\", ", ""), "\"exact\" or"),
+        (ONE.replace("index.php", ""), "name a script"),
+        (PAGES.into(), "no route"),
+        (
+            PAGES.replace("\"/\", root", "\"/b\", root") + APP,
+            "no route",
+        ),
+        (
+            format!("{PAGES}{}", ONE.replace("{ ", "{ login = \"auth\", ")),
+            "same login",
+        ),
+        (PAGES.replace("index.php", "a/b"), "invalid name"),
+        (PAGES.replace("index.php", ".x"), "invalid name"),
+        (PAGES.replace("index.php", "index.html"), "duplicate name"),
+        (
+            PAGES.replace("\"index.html\", \"index.php\"", ""),
+            "at least one",
+        ),
+        (
+            ONE.replace("{ ", "{ index = [\"a\"], "),
+            "only possible with",
+        ),
+    ] {
+        let found = found(&routes, "auth");
+        assert_eq!(found.len(), 1, "{routes}: {found:?}");
+        assert!(found[0].contains(message), "{routes}: {found:?}");
+    }
+    assert!(found(APP, "php")[0].contains("speaks HTTP"));
+}

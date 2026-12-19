@@ -14,8 +14,12 @@ use hyper::{
 
 pub use self::stream::CompressedBody;
 use self::stream::Encoder;
+use crate::backend::ScriptBody;
 
-pub type BackendBody = Either<Incoming, CompressedBody>;
+/// From a server or from a script.
+pub type AnswerBody = Either<Incoming, ScriptBody>;
+
+pub type BackendBody = Either<AnswerBody, CompressedBody>;
 
 /// Smaller files gain too little.
 pub const SMALLEST: u64 = 1024;
@@ -94,7 +98,7 @@ fn offer(text: &str) -> Option<(String, f32)> {
 /// Compresses the answer of a backend with the first of the codings, if it is worth it.
 /// The codings are empty if the site does not want it.
 pub fn backend_answer(
-    mut response: Response<Incoming>,
+    mut response: Response<AnswerBody>,
     codings: &[Coding],
 ) -> Response<BackendBody> {
     let Some(&coding) = codings.first().filter(|_| is_worth_compressing(&response)) else {

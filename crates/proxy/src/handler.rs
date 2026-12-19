@@ -20,7 +20,7 @@ use crate::{
     headers::remove_forged,
     listener::Listener,
     log::{LoggedBody, Record, Tls},
-    routing::{Action, RoutePath, Site, requested_authority},
+    routing::{Action, Route, RoutePath, Site, requested_authority},
     throttle::TOO_MANY_REQUESTS,
     websocket::Tunnel,
 };
@@ -149,12 +149,8 @@ async fn respond(
     }
     let path = RoutePath::parse(request.uri().path())
         .ok_or_else(|| Refusal::bad_request("ambiguous path"))?;
-    let route = visit
-        .site
-        .routes
-        .find(&path)
-        .ok_or_else(|| Refusal::new(StatusCode::NOT_FOUND, "no matching route"))?;
-    if matches!(route.action, Action::Forward(_)) && !path.is_unambiguous() {
+    let (route, path) = find_route(visit.site, path).await?;
+    if matches!(route.action, Action::Forward(_) | Action::Run(_)) && !path.is_unambiguous() {
         return Err(Refusal::bad_request(
             "backends could read the path differently",
         ));
@@ -167,7 +163,13 @@ async fn respond(
         Action::Redirect(target) => redirect(target, &visit.authority, &request)?,
         Action::Serve(files) => files.respond(&request, &path).await?,
         Action::Forward(upstream) => {
-            forward(visit, upstream, request, identity.as_ref(), record).await?
+            forward(visit, upstream, None, request, identity.as_ref(), record).await?
+        }
+        Action::Run(scripts) => {
+            let script = scripts.find(&path).await?;
+            let upstream = &scripts.upstream;
+            let identity = identity.as_ref();
+            forward(visit, upstream, Some(script), request, identity, record).await?
         }
     };
     if identity.is_some() {
@@ -176,6 +178,32 @@ async fn respond(
         headers.or_insert(HeaderValue::from_static("private"));
     }
     Ok(response)
+}
+
+/// The route for a path. For a directory whose start page is a program, it is the route for
+/// this program, together with its path.
+async fn find_route(site: &Site, path: RoutePath) -> Result<(&Route, RoutePath), Refusal> {
+    let not_found = |reason: &str| Refusal::new(StatusCode::NOT_FOUND, reason);
+    let find = |path: &RoutePath| {
+        let route = site.routes.find(path);
+        route.ok_or_else(|| not_found("no matching route"))
+    };
+    let route = find(&path)?;
+    let Action::Serve(files) = &route.action else {
+        return Ok((route, path));
+    };
+    let Some(name) = files.program_for(&path).await? else {
+        return Ok((route, path));
+    };
+    let path = path.with_file(&name);
+    let program = find(&path)?;
+    let login = |route: &Route| route.login.as_ref().map(Arc::as_ptr);
+    match program.action {
+        Action::Run(_) if login(program) == login(route) => Ok((program, path)),
+        _ => Err(not_found(
+            "the start page is a program without a suitable route",
+        )),
+    }
 }
 
 /// Temporary, because browsers keep permanent redirects even after a mistake has

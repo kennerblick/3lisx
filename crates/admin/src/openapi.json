@@ -1065,6 +1065,16 @@
           },
           "upstream": { "type": "string" },
           "root": { "type": "string", "description": "Directory with static files." },
+          "index": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": ["index.html"],
+            "description": "Files in root that stand for a directory, the preferred first."
+          },
+          "script_root": {
+            "type": "string",
+            "description": "Directory of the scripts. Needed if the upstream speaks FastCGI."
+          },
           "redirect": { "type": "string", "description": "May contain `{host}` and `{uri}`." }
         }
       },

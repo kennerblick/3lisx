@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Site } from "../src/api.ts";
 import { draftOf, editOf } from "../src/sites/draft.ts";
 
-const PARTS = { sites: [], listeners: [], certificates: [], upstreams: [], logins: [] };
+const PHP = { name: "php", servers: ["fastcgi:///run/php.sock"] };
+const PARTS = { sites: [], listeners: [], certificates: [], upstreams: [PHP], logins: [] };
 
 test("a form that is not changed keeps all entries of its routes", () => {
   const site: Site = {
@@ -16,6 +17,8 @@ test("a form that is not changed keeps all entries of its routes", () => {
       { path: "/public", public: true, root: "/srv/public" },
       { path: "/public/a.php", exact: true, public: true, upstream: "app" },
       { path: "/", ending: ".php", upstream: "honeypot" },
+      { path: "/real/", ending: ".php", upstream: "php", script_root: "/srv" },
+      { path: "/real/", root: "/srv", index: ["index.html", "index.php"] },
     ],
   };
   const { name, ...content } = site;

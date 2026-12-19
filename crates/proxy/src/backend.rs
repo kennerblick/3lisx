@@ -1,6 +1,7 @@
 mod body;
 mod check;
 mod client;
+mod fastcgi;
 mod servers;
 
 use std::{error::Error, iter, sync::Arc, time::Duration};
@@ -15,12 +16,15 @@ use hyper::{
 use hyper_util::client::legacy;
 use tokio::task::JoinSet;
 
-pub use self::client::Clients;
 use self::{
     body::SharedBody,
     check::Check,
     client::Client,
-    servers::{Server, Servers},
+    servers::{Address, Server, Servers},
+};
+pub use self::{
+    client::Clients,
+    fastcgi::{ScriptBody, remove_ambiguous, request_head},
 };
 use crate::{
     activity::{ActiveBody, Activity},
@@ -36,6 +40,7 @@ pub struct Upstream {
     name: String,
     servers: Servers,
     clients: Clients,
+    connect_timeout: Duration,
     response_timeout: Duration,
     /// End when this is dropped.
     _checks: JoinSet<()>,
@@ -60,6 +65,7 @@ impl Upstream {
             name: config.name.clone(),
             servers,
             clients,
+            connect_timeout: limits.backend_connect,
             response_timeout: limits.backend_response,
             _checks: checks,
         }))
@@ -111,9 +117,12 @@ impl Upstream {
         head.version = Version::HTTP_11;
         let may_switch = head.headers.contains_key(UPGRADE);
 
-        let mut failure = Refusal::new(StatusCode::BAD_GATEWAY, "upstream has no servers");
+        let mut failure = Refusal::new(StatusCode::BAD_GATEWAY, "upstream has no HTTP servers");
         for server in self.servers.candidates() {
-            head.uri = address(&server.uri, head.uri.path_and_query())
+            let Address::Http(uri) = &server.address else {
+                continue;
+            };
+            head.uri = address(uri, head.uri.path_and_query())
                 .map_err(|e| Refusal::bad_request(e.to_string()))?;
             let request = Request::from_parts(head.clone(), body.clone());
             let result = tokio::select! {

@@ -51,6 +51,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Area | Why | Code | Tests |
 | --- | --- | --- | --- |
 | Request parsing and forwarding | Smuggling, header injection, forged addresses; `hyper` parses, 3lisx rebuilds the request | `proxy/src/handler.rs`, `forward.rs`, `headers.rs`, `backend.rs` | `smuggling.rs`, `forwarding.rs`, `hostile_backend.rs`, fuzz `headers`, `authority` |
+| Scripts through FastCGI | Running other files, forged parameters, hostile answers | `proxy/src/scripts.rs`, `proxy/src/backend/fastcgi/` | `fastcgi.rs`, `packaging/test/php.sh` |
 | Paths and static files | Leaving the web root through encodings, links, hidden files | `proxy/src/routing.rs`, `files/` (opened with `cap-std`) | `files.rs`, fuzz `route_path` |
 | Host names and TLS | A site reached with another site's certificate or session; the TLS policy | `proxy/src/listener.rs`, `crates/tls` | `https.rs`, TLS tests against OpenSSL |
 | Login for sites | A request passes without a yes, or with a forged name ([ADR-0036](DECISIONS.md#adr-0036-login)) | `proxy/src/login.rs`, `handler.rs`, `routing.rs`, `config/src/validate/login.rs` | `login.rs` in `proxy/tests`, fuzz `route_path`, `packaging/test/login.sh` against Authelia |

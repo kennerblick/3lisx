@@ -11,6 +11,7 @@ use std::{
 use hyper::Uri;
 use tokio::time::Instant;
 
+use super::fastcgi::Socket;
 use crate::log::event;
 
 pub struct Servers {
@@ -22,7 +23,7 @@ impl Servers {
     pub fn new(config: &elisx_config::Upstream, pause: Duration) -> Result<Self, String> {
         let servers = config.servers.iter().map(|server| {
             Ok(Arc::new(Server {
-                uri: server.parse().map_err(|e| format!("{e}"))?,
+                address: Address::parse(server)?,
                 upstream: config.name.clone(),
                 name: server.clone(),
                 pause,
@@ -57,8 +58,22 @@ impl Servers {
     }
 }
 
+pub enum Address {
+    Http(Uri),
+    FastCgi(Socket),
+}
+
+impl Address {
+    fn parse(server: &str) -> Result<Self, String> {
+        match server.strip_prefix("fastcgi://") {
+            Some(socket) => Ok(Self::FastCgi(Socket::parse(socket))),
+            None => server.parse().map(Self::Http).map_err(|e| format!("{e}")),
+        }
+    }
+}
+
 pub struct Server {
-    pub uri: Uri,
+    pub address: Address,
     /// As in the configuration.
     pub name: String,
     upstream: String,
@@ -157,7 +172,7 @@ mod tests {
     }
 
     fn first_choices(servers: &Servers, count: usize) -> String {
-        let choose = |_| servers.candidates().next().unwrap().uri.host().unwrap();
+        let choose = |_| &servers.candidates().next().unwrap().name[7..8];
         (0..count).map(choose).collect()
     }
 
@@ -173,7 +188,7 @@ mod tests {
     fn every_server_is_a_candidate_once_and_failed_ones_are_last() {
         let servers = servers();
         servers.servers[0].checked(Err("test".into()));
-        let order = servers.candidates().map(|s| s.uri.host().unwrap());
+        let order = servers.candidates().map(|s| &s.name[7..8]);
         assert_eq!(order.collect::<String>(), "bca");
     }
 

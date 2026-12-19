@@ -24,6 +24,10 @@ export interface DraftRoute {
   login: string;
   target: Target;
   value: string;
+  /** File names, only for `root`. Empty for the default. */
+  index: string;
+  /** Only for servers that speak FastCGI. */
+  scriptRoot: string;
 }
 
 export interface DraftLimit {
@@ -69,6 +73,8 @@ export function newRoute(): DraftRoute {
     login: "",
     target: "server",
     value: "",
+    index: "",
+    scriptRoot: "",
   };
 }
 
@@ -110,6 +116,8 @@ export function draftOf(site: Site): Draft {
       ...kindOf(route),
       login: route.public ? PUBLIC : (route.login ?? ""),
       ...targetOf(route),
+      index: route.index?.join(" ") ?? "",
+      scriptRoot: route.script_root ?? "",
     })),
   };
 }
@@ -152,6 +160,25 @@ function scopeOf({ path, kind, ending }: DraftRoute): Pick<Route, "path" | "exac
   return kind === "exact" ? { path, exact: true } : { path };
 }
 
+/** Whether the servers of a route run scripts. */
+export function speaksFastcgi({ target, value }: DraftRoute, upstreams: Upstream[]): boolean {
+  const servers = upstreams.find(({ name }) => name === value)?.servers ?? [];
+  const addresses = target === "upstream" ? servers : [value];
+  return addresses.some((address) => address.startsWith("fastcgi://"));
+}
+
+function filesOf(route: DraftRoute, upstreams: Upstream[]): Pick<Route, "index" | "script_root"> {
+  const index = wordsOf(route.index);
+  if (route.target === "root") {
+    return index.length > 0 ? { index } : {};
+  }
+  return speaksFastcgi(route, upstreams) ? { script_root: route.scriptRoot } : {};
+}
+
+function wordsOf(text: string): string[] {
+  return text.split(/[\s,]+/).filter(Boolean);
+}
+
 /** The entries of a route for its login. */
 function protectionOf(login: string, ofSite: string): Pick<Route, "login" | "public"> {
   if (login === PUBLIC) {
@@ -165,7 +192,11 @@ export function editOf(draft: Draft, parts: Parts): Edit {
   const upstreams = new Map<string, Upstream>();
   const route = draft.routes.map((one) => {
     const { login, target, value } = one;
-    const start = { ...scopeOf(one), ...protectionOf(login, draft.login) };
+    const start = {
+      ...scopeOf(one),
+      ...protectionOf(login, draft.login),
+      ...filesOf(one, parts.upstreams),
+    };
     if (target !== "server") {
       return { ...start, [target]: value };
     }
@@ -179,7 +210,7 @@ export function editOf(draft: Draft, parts: Parts): Edit {
   });
 
   const site: Site = {
-    hosts: draft.hosts.split(/[\s,]+/).filter(Boolean),
+    hosts: wordsOf(draft.hosts),
     listeners: draft.listeners,
     route,
   };

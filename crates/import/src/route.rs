@@ -32,6 +32,8 @@ impl Action {
             public: false,
             upstream: None,
             root: None,
+            index: None,
+            script_root: None,
             redirect: None,
         };
         match self {

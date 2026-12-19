@@ -56,6 +56,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | Protocol | Request smuggling, malformed messages, limits, timeouts | now |
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
 | Static files | Attempts to leave the directory, links, hidden files, parts, large files under load | now |
+| PHP | Paths that could run other files, forged headers, broken, slow and cut off answers of a FastCGI server; a real php-fpm | now |
 | Login | Attempts to get around it: other spellings of a path, forged names and paths, another site with the same backend, a login server that fails, is silent or slow; a real Authelia with login, groups and a forbidden page | now |
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
 | Single sites | Only the difference is written, comments stay, conflicts and mistakes change nothing | now |

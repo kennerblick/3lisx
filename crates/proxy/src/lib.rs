@@ -4,7 +4,8 @@
 //! `connection` speaks TLS and HTTP, `handler` finds the site with `routing` and limits the
 //! requests of a client with `throttle`. `login` asks whether the request may pass. Then
 //! `files` reads from disk, or `forward` asks `cache` and `backend` and prepares both
-//! directions with `headers` and `compression`.
+//! directions with `headers` and `compression`. `scripts` finds the file that a FastCGI
+//! backend may run.
 //!
 //! `answer` holds what every answer needs, also refusals. `websocket` takes over a
 //! connection after its switch. `health` answers on its own address. `server` opens the
@@ -30,6 +31,7 @@ mod log;
 mod login;
 mod metrics;
 mod routing;
+mod scripts;
 mod server;
 mod throttle;
 mod websocket;
