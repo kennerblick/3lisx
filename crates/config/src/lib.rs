@@ -22,6 +22,7 @@ pub use log::{Log, LogFormat};
 pub use model::*;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;
+use routing::MOST_COMPARISONS;
 pub use routing::{Scope, find_route, is_program};
 pub use validate::{
     check_host, check_login_page, check_path, check_server, check_start_page, validate,

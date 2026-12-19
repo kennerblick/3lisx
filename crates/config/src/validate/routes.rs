@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use http::Uri;
 
 use super::{Names, check_absolute, check_request_limit};
-use crate::{Route, Scope, find_route, is_program, problem::Report};
+use crate::{MOST_COMPARISONS, Route, Scope, find_route, is_program, problem::Report};
 
 pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Names) {
     if routes.is_empty() {
@@ -87,6 +87,13 @@ fn check_scope(report: &mut Report, at: &str, route: &Route) {
 /// A route with a longer path also answers for the ending, which is easily overlooked.
 fn warn_about_hidden_endings(report: &mut Report, at: &str, routes: &[Route]) {
     let scopes: Vec<Scope> = routes.iter().map(Scope::of).collect();
+    let endings = routes.iter().filter(|route| route.ending.is_some()).count();
+    let comparisons = endings.saturating_mul(routes.len() - endings);
+    if comparisons.saturating_mul(routes.len()) > MOST_COMPARISONS {
+        let message = "too many to find those that an \"ending\" does not reach";
+        report.warn(format!("{at}.route"), message);
+        return;
+    }
     for (j, route) in routes.iter().enumerate() {
         let Some(ending) = &route.ending else {
             continue;
@@ -96,8 +103,8 @@ fn warn_about_hidden_endings(report: &mut Report, at: &str, routes: &[Route]) {
             let path = other.path.trim_end_matches('/');
             let is_below = format!("{path}/").starts_with(&start);
             let program = format!("{path}/x{ending}");
-            let answers = find_route(&scopes, |scope| scope, program.as_bytes());
-            is_below && answers == Some(&Scope::of(other))
+            let answers = || find_route(&scopes, |scope| scope, program.as_bytes());
+            is_below && answers() == Some(&Scope::of(other))
         };
         let others = routes.iter().filter(|other| other.ending.is_none());
         let hiding: Vec<&str> = others

@@ -4,7 +4,7 @@ import { test } from "./server.ts";
 
 test("shows the state after the login until the logout", async ({ page, server }) => {
   await logIn(page, server);
-  await expect(page.getByText("kim (operator)")).toBeVisible();
+  await expect(page.getByText("kim (administrator)")).toBeVisible();
   const configuration = page.getByRole("region", { name: "Active configuration" });
   await expect(configuration).toContainText("<script>alert(1)</script>");
 

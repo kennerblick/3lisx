@@ -121,6 +121,26 @@ pub struct CertificateFiles {
 }
 
 impl Config {
+    /// Roughly how many entries it has. Long paths count more than once.
+    pub fn size(&self) -> usize {
+        let of_route = |route: &Route| 1 + route.path.len() / 100;
+        let of_site = |site: &Site| {
+            let routes: usize = site.routes.iter().map(of_route).sum();
+            1 + site.hosts.len() + site.listeners.len() + site.headers.len() + routes
+        };
+        let of_upstream = |upstream: &Upstream| 1 + upstream.servers.len();
+        self.listeners.len()
+            + self.certificates.len()
+            + self.logs.len()
+            + self
+                .logins
+                .iter()
+                .map(|l| 1 + l.headers.len())
+                .sum::<usize>()
+            + self.upstreams.iter().map(of_upstream).sum::<usize>()
+            + self.sites.iter().map(of_site).sum::<usize>()
+    }
+
     /// `None` only for a configuration that did not pass [`validate`](crate::validate).
     pub fn files_of(&self, certificate: &Certificate) -> Option<CertificateFiles> {
         if certificate.acme {

@@ -24,9 +24,13 @@ Each role may do everything that the ones before it may do.
 
 | Role | May |
 | --- | --- |
-| `read-only` | See the state, the configuration and its versions, check a configuration |
-| `operator` | Activate configurations, empty the cache |
-| `administrator` | Read the audit log |
+| `read-only` | See the state, the configuration and its versions, check the text of a configuration |
+| `operator` | Empty the cache, start [security checks](SECURITY.md#security-checks-for-users) of sites |
+| `administrator` | Activate configurations, check them with their files and certificates, read the audit log |
+
+An administrator can let the server deliver every file that it can read, also private keys. Give
+this role only to people and programs that may do that
+([ADR-0041](DECISIONS.md#adr-0041-only-administrators-activate)).
 
 ## Log in with a password
 
@@ -45,7 +49,7 @@ jq --null-input --arg name "$NAME" --arg password "$PASSWORD" '$ARGS.named' |
 ```
 
 ```json
-{"name":"kim","role":"operator"}
+{"name":"kim","role":"administrator"}
 ```
 
 Every request that changes something needs the header `Origin` with the address of the
@@ -70,6 +74,8 @@ If the user has a second factor, the login also needs `"code"`. Without it, the 
 
 ## Change the configuration
 
+Activating needs the role `administrator`. The other requests also work with `read-only`.
+
 ```console
 api --dump-header headers --output config.toml $URL/config
 BASE=$(grep -i '^etag:' headers | cut -d' ' -f2 | tr -d '\r')
@@ -82,8 +88,12 @@ api --data-binary @config.toml $URL/config/check
 ```
 
 ```json
-{"problems":[],"valid":true}
+{"files_checked":true,"problems":[],"valid":true}
 ```
+
+`files_checked` is false without the role `administrator`. Then a missing file or an unsuitable
+certificate is only found when an administrator checks or activates the configuration. Each
+account gets 30 checks in a minute, further ones lead to status 429.
 
 Activate it:
 
@@ -145,7 +155,7 @@ jq '.valid, .problems' edited.json
 jq --join-output .configuration edited.json > config.toml
 ```
 
-`null` instead of a content removes a part. Compare the result with the active configuration
+`null` instead of a content removes a part. At most 100 parts change at once. Compare the result with the active configuration
 and activate it as described [above](#change-the-configuration), with the `ETag` of this
 answer as `BASE`.
 

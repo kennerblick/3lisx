@@ -795,9 +795,15 @@ exist, the rest of this section is planned.
 - `PUT /config` is refused with 409 if somebody has edited the configuration file without
   activating it. No edit is lost that way.
 - At most 64 connections, 60 seconds each, 1 MiB per request.
+- Checks (`POST /config/check` and `POST /config/edit`) only look at files and certificates for
+  administrators. For others, `files_checked` is false, and the answer does not depend on which
+  files exist ([ADR-0041](DECISIONS.md#adr-0041-only-administrators-activate)).
+- An account gets 30 checks in a minute, then status 429. The next one waits for the one before.
+  Without the role `administrator`, 256 KiB and about 1,000 entries are possible, then status 413.
+  An edit changes at most 100 parts.
 - Activations accept `?comment=`, one line of up to 200 characters. Returning to an older
   version needs `If-Match` with the active one, like any other change.
-- The audit log contains every activation, every attempt, every request that a role does not
+- The audit log contains every activation, every attempt, every check, every request that a role does not
   allow, every login, and changes of users and tokens. `GET /audit` returns the newest 100
   entries, `?before=<id>` the ones before. Nothing is deleted automatically.
 - Requests without a valid token or session and wrong passwords are not in the audit log,
@@ -814,15 +820,15 @@ exist, the rest of this section is planned.
 | `POST /session/second-factor/remove` | Remove the own second factor | read-only |
 | `GET /status` | Version, start, active configuration | read-only |
 | `GET /config` | Active configuration | read-only |
-| `POST /config/check` | Check a configuration, change nothing | read-only |
-| `PUT /config` | Check and activate; needs `If-Match` with the base version | operator |
+| `POST /config/check` | Check a configuration, change nothing. Files and certificates only for administrators | read-only |
+| `PUT /config` | Check and activate; needs `If-Match` with the base version | administrator |
 | `GET /config/versions`, `GET /config/versions/{id}` | History | read-only |
-| `POST /config/versions/{id}/activate` | Roll back | operator |
+| `POST /config/versions/{id}/activate` | Roll back | administrator |
 | `GET /sites`, `GET /sites/{name}` | Sites of the active configuration | read-only |
-| `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | operator |
+| `PUT /sites/{name}`, `DELETE /sites/{name}` | Edit one site; creates a new configuration version | administrator |
 | `POST /config/edit` | Show the configuration after a change of several parts, activate nothing | read-only |
 | `GET /listeners`, `GET /upstreams`, `GET /logins`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
-| `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | operator |
+| `POST /certificates`, `POST /certificates/{name}/renew` | Import, renew | administrator |
 | `GET /stats` | Figures by site, upstream and period | read-only |
 | `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site | operator |
 | `/users`, `/tokens`, `/audit` | Accounts and audit log | administrator |

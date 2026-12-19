@@ -3,7 +3,7 @@
 One section per decision. The maintainer accepted 0001 to 0013 on 2026-12-12
 0014 to 0024 on 2026-12-13, 0025 to 0030 on 2026-12-14, 0031 on 2026-12-15, 0032 to
 0035 on 2026-12-16, 0036 on 2026-12-18, 0037 to
-0039 on 2026-12-19.
+0041 on 2026-12-19.
 Proposed decisions are not implemented before they are accepted. Accepted decisions are
 not rewritten; a new one replaces them.
 
@@ -48,6 +48,8 @@ not rewritten; a new one replaces them.
 | [0037](#adr-0037-logs) | JSON or the formats of NGINX, queries without known secrets, no waiting for the disk | Accepted |
 | [0038](#adr-0038-exact-paths-and-endings-in-routes) | `exact` and `ending`, the longest path wins, PHP is never delivered as text | Accepted |
 | [0039](#adr-0039-fastcgi) | Own code for FastCGI, only existing scripts, no `PATH_INFO` | Accepted |
+| [0040](#adr-0040-limits-against-overload) | Limits for requests at a time, slow clients and handshakes, on by default | Accepted |
+| [0041](#adr-0041-only-administrators-activate) | Only administrators activate configurations and learn about files | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1088,3 +1090,40 @@ attacker lock out everybody else.
 - The metrics show which limit had an effect, without any label from a client.
 - After an activation, requests that are running still count for the old configuration, so for a
   short time a backend can get more than `max_requests`.
+
+## ADR-0041: Only administrators activate
+
+**Context.** The role `operator` could activate every configuration. Whoever decides what a site
+delivers can let the server publish each file that it can read, also private keys, can forward
+requests to internal systems, remove a login or make the management public. So an operator was an
+administrator under another name. The role `read-only` could check configurations, and the answer
+told for every path whether it exists.
+
+| Option | Assessment |
+| --- | --- |
+| Only administrators activate | Little code, and nothing to get around. Operators lose a right. |
+| Operators activate changes of listed fields, for example limits of an existing site | Small changes do not need an administrator. The comparison must understand every field, a mistake in it opens everything again, and each new field has to be judged. |
+| Leave it, and describe the role honestly | No work. The role promises a limit that does not exist. |
+
+**Decision.** Only administrators activate.
+
+- `PUT /config`, `PUT` and `DELETE /sites/{name}`, and returning to an earlier version need the role
+  `administrator`, whatever the change is.
+- Operators empty the cache and start security checks of sites. Like readers, they can prepare a
+  change and see the comparison. The GUI lets operators save the result for an administrator.
+- Only a check for administrators looks at files and certificates. For others, the management process
+  judges the text alone and does not ask the server, so a mistake in the server cannot give
+  anything away. The answer says which one it was (`files_checked`).
+- Each check is in the audit log. An account gets 30 in a minute, one after the other. Without the
+  role `administrator`, a check is limited to 256 KiB and about 1,000 entries, because some rules
+  compare routes with each other.
+- The command line names the consequence when it creates an operator or administrator.
+
+**Consequence.** Existing accounts with the role `operator` get status 403 when they activate. Whoever
+needs it gets a new account as an administrator. The second option stays possible later, because it
+only adds rights.
+
+An administrator of the management can still publish every file that the server can read. The
+management process itself cannot read private keys
+([ADR-0015](#adr-0015-rights-of-the-management-process)), but that does not protect them from its
+administrators.

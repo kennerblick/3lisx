@@ -36,6 +36,7 @@ pub async fn serve(
     let database = Arc::new(Database::open(state)?);
     let app = App {
         login: Arc::new(Login::new(database.clone())),
+        checks: Arc::default(),
         database,
         file: Arc::new(ConfigFile::new(config.into())),
         scan: Arc::default(),

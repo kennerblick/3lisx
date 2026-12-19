@@ -21,6 +21,17 @@ pub enum Role {
 impl Role {
     pub(crate) const ALL: [Self; 3] = [Self::ReadOnly, Self::Operator, Self::Administrator];
 
+    /// What whoever gives an account to somebody should know (ADR-0041).
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            Self::ReadOnly => None,
+            Self::Operator => Some("cannot activate configurations, only administrators can"),
+            Self::Administrator => {
+                Some("can make the server deliver every file that it can read, also private keys")
+            }
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::ReadOnly => "read-only",

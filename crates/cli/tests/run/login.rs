@@ -50,10 +50,10 @@ fn set_cookie(answer: &Answer) -> String {
 #[test]
 fn session_gives_access_until_it_ends() {
     let management = Management::start("login-session");
-    let password = management.password(&["create", "kim", "operator"]);
+    let password = management.password(&["create", "kim", "administrator"]);
     let answer = management.log_in("kim", &password);
     let account: Value = serde_json::from_str(&answer.body).unwrap();
-    assert_eq!(account, json!({ "name": "kim", "role": "operator" }));
+    assert_eq!(account, json!({ "name": "kim", "role": "administrator" }));
     let cookie = set_cookie(&answer);
     assert!(cookie.ends_with("; path=/; secure; httponly; samesite=strict"));
 
@@ -69,11 +69,6 @@ fn session_gives_access_until_it_ends() {
     assert_eq!(put(&["Origin: null"]), 403);
     assert_eq!(put(&[&origin.replace("https", "http")]), 403);
     assert_eq!(put(&[origin]), 200);
-    assert_eq!(
-        management.ask("GET", "/audit", &[session], "").status,
-        403,
-        "wrong role"
-    );
 
     let log_out = |headers: &[&str]| management.ask("DELETE", "/session", headers, "");
     assert_eq!(log_out(&[session]).status, 403);

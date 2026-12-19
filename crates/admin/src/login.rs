@@ -11,7 +11,7 @@ use tokio::{sync::Semaphore, task::spawn_blocking};
 use crate::{database::Database, problem::Problem, users::LONGEST_PASSWORD};
 
 const ATTEMPTS: u32 = 5;
-pub const PAUSE: Duration = Duration::from_secs(15 * 60);
+const PAUSE: Duration = Duration::from_secs(15 * 60);
 /// Each one needs 19 MiB of memory.
 const CHECKS_AT_A_TIME: usize = 2;
 
@@ -161,7 +161,7 @@ impl Login {
             return Ok(());
         }
         let message = "too many attempts, try again in 15 minutes";
-        Err(Problem::new(StatusCode::TOO_MANY_REQUESTS, message))
+        Err(Problem::too_many(message, PAUSE))
     }
 
     fn forget(&self, source: &Source) {

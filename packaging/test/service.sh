@@ -82,7 +82,7 @@ ask() {
     curl --silent --fail --cacert /var/lib/3lisx-admin/certificate.pem \
         --header "Authorization: Bearer $token" "$@"
 }
-token=$(sudo -u elisx-admin 3lisx token create test operator 1)
+token=$(sudo -u elisx-admin 3lisx token create test administrator 1)
 systemctl start 3lisx-admin
 eventually ask "$api/status"
 ask --output /tmp/page.html https://127.0.0.1:9443/

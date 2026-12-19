@@ -58,7 +58,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
 | Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
 | Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `gate.rs`, `clients.rs`, `throttle.rs`, `backend/slots.rs`, `pace.rs`, `upload.rs`, `delivery.rs`, `connection.rs` | `limits.rs`, `overload.rs`, `http2_attacks.rs` |
-| Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
+| Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `roles.rs`, `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
 | Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` | `crates/migrate` | `migrate.sh` |
@@ -86,6 +86,7 @@ Ordered by what an attacker on the internet reaches without any account.
 - **Log lines get lost** when more than 16 MiB wait for an output. An attack can cause that to
   hide other lines; `elisx_log_lines_lost_total` shows it.
 - **BREACH** for sites with `compress_backend = true`.
+- **Administrators of the management** can publish every file that the server can read.
 - **The management database** holds the secrets of authenticator apps in readable form;
   its backups need the same care as keys.
 - **Guessing passwords** is slowed for each address. Many addresses get more attempts, so

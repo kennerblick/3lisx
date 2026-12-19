@@ -31,7 +31,7 @@ async function load(): Promise<Parts> {
 }
 
 /** Changes the site with this name, or creates one without a name. */
-export function SiteEditor({ name }: { name?: string }) {
+export function SiteEditor({ name, mayActivate }: { name?: string; mayActivate: boolean }) {
   const { content, failure, reload } = useLoad(load);
   const site = content?.sites.find((one) => one.name === name);
   const found = name === undefined || site !== undefined;
@@ -41,14 +41,26 @@ export function SiteEditor({ name }: { name?: string }) {
       {!content && <Loading failure={failure} reload={reload} />}
       {content && !found && <Failure text={texts.noSuchSite} />}
       {content && found && (
-        <Editor parts={content} start={site && name ? draftOf(site) : newDraft()} isNew={!name} />
+        <Editor
+          parts={content}
+          start={site && name ? draftOf(site) : newDraft()}
+          isNew={!name}
+          mayActivate={mayActivate}
+        />
       )}
     </>
   );
 }
 
+interface EditorProperties {
+  parts: Parts;
+  start: Draft;
+  isNew: boolean;
+  mayActivate: boolean;
+}
+
 /** First the form, then the comparison that is activated. */
-function Editor({ parts, start, isNew }: { parts: Parts; start: Draft; isNew: boolean }) {
+function Editor({ parts, start, isNew, mayActivate }: EditorProperties) {
   const [draft, setDraft] = useState(start);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [failure, setFailure] = useState("");
@@ -70,7 +82,14 @@ function Editor({ parts, start, isNew }: { parts: Parts; start: Draft; isNew: bo
   };
 
   if (review) {
-    return <Review {...review} next="sites" onBack={() => setReview(undefined)} />;
+    return (
+      <Review
+        {...review}
+        next="sites"
+        mayActivate={mayActivate}
+        onBack={() => setReview(undefined)}
+      />
+    );
   }
   const known = parts.sites.findIndex((site) => site.name === draft.name);
   return (

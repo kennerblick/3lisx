@@ -50,6 +50,9 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Filling the disk with long addresses and headers | | Texts are cut off in the log | `log/tests.rs` |
 | Stopping the server through a log that nobody reads | | **Was possible**, now lines are lost and counted | `log/writer.rs` |
 | Forged `X-Real-IP` | | Replaced by the address of the connection | `headers.rs`, `forwarding.rs` |
+| Using an account with limited rights to publish private keys, reach internal systems or open the management, through a directory, a link, `..`, a listener, an upstream or an earlier version | | **Was possible for operators**, now status 403 for everybody but administrators | `cli/tests/run/roles.rs` |
+| Finding out which files exist by checking configurations | | **Was possible for every account**, now only for administrators | `cli/tests/run/roles.rs` |
+| Blocking the management with a check of thousands of routes or parts | | **Was possible for every account**, now limited in number, size and comparisons | `cli/tests/run/roles.rs`, `config/src/protection.rs`, `config/src/validate/tests.rs` |
 
 ## Less likely by design, not tested
 

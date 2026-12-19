@@ -5,7 +5,7 @@ use std::{
     process::ExitCode,
 };
 
-use elisx_admin::{Database, serve};
+use elisx_admin::{Database, Role, serve};
 use elisx_proxy::{event, flush};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Runtime;
@@ -46,7 +46,9 @@ pub fn run(path: &str) -> ExitCode {
 pub fn create_token(name: &str, role: &str, days: &str) -> ExitCode {
     with_database(|database| {
         let days = days.parse().map_err(|_| format!("{days:?} is no number"))?;
-        let token = database.create_token(name, role.parse()?, days)?;
+        let role: Role = role.parse()?;
+        let token = database.create_token(name, role, days)?;
+        show_note(role);
         eprintln!("This token is not shown again:");
         println!("{token}");
         let action = format!("create token {name}");
@@ -57,9 +59,12 @@ pub fn create_token(name: &str, role: &str, days: &str) -> ExitCode {
 
 pub fn create_user(name: &str, role: &str) -> ExitCode {
     with_database(|database| {
-        let password = database.create_user(name, role.parse()?)?;
+        let role: Role = role.parse()?;
+        let password = database.create_user(name, role)?;
+        show_note(role);
         show_password(&password);
-        database.record(COMMAND_LINE, &format!("create user {name}"), true, role)
+        let action = format!("create user {name}");
+        database.record(COMMAND_LINE, &action, true, &role.to_string())
     })
 }
 
@@ -98,6 +103,12 @@ pub fn delete_user(name: &str) -> ExitCode {
         }
         database.record(COMMAND_LINE, &format!("delete user {name}"), true, "")
     })
+}
+
+fn show_note(role: Role) {
+    if let Some(note) = role.note() {
+        eprintln!("note: the role {role} {note}");
+    }
 }
 
 fn show_password(password: &str) {

@@ -49,7 +49,7 @@ expect "history" 2 "$(docker exec "$name" 3lisx history | wc -l)"
 start --name "$admin" --user 65533:65533 --volume "$config:/etc/3lisx" \
     --volume /var/lib/3lisx-admin --publish 127.0.0.1:9443:9443 \
     "$image" admin /etc/3lisx/config.toml
-token=$(docker exec "$admin" 3lisx token create test operator 1)
+token=$(docker exec "$admin" 3lisx token create test administrator 1)
 api=https://127.0.0.1:9443/api/v1
 ask() {
     curl --silent --fail --cacert "$config/management.pem" \

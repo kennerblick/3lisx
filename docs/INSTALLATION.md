@@ -147,12 +147,12 @@ address = "127.0.0.1:9443"
 ```console
 sudo systemctl reload 3lisx
 sudo systemctl enable --now 3lisx-admin
-sudo -u elisx-admin 3lisx token create laptop operator 90
+sudo -u elisx-admin 3lisx token create laptop administrator 90
 ```
 
 The last command prints a token, valid for 90 days. Anyone who has it can change the
-configuration, so store it like a password. With the role `read-only` it can only show and
-check configurations.
+configuration and publish every file that 3lisx can read, so store it like a password. The
+roles [`read-only` and `operator`](API.md#roles) cannot change the configuration.
 
 The service creates its own certificate. Programs on the same machine can use a copy of it:
 
@@ -170,7 +170,7 @@ key with mode 600, then restart the service.
 People can also get a name and a password. The command prints the password once:
 
 ```console
-sudo -u elisx-admin 3lisx user create kim operator
+sudo -u elisx-admin 3lisx user create kim administrator
 ```
 
 Then open `https://127.0.0.1:9443` on the same machine and log in. The browser warns at the
@@ -185,12 +185,13 @@ Under "Change password" you can add the code of an authenticator app to your log
 recovery codes that it shows. If both are lost, an administrator of the server helps with
 `sudo -u elisx-admin 3lisx user remove-second-factor kim`.
 
-The GUI shows the state and the configuration. With the role `operator`, sites can be
-created, changed and removed, and earlier versions restored. Every change is shown as a
-comparison before it becomes active.
+The GUI shows the state and the configuration. With the role `administrator`, sites can
+be created, changed and removed, and earlier versions restored. Every change is shown as a
+comparison before it becomes active. With the role `operator`, changes can be prepared and saved
+for an administrator.
 
 `sudo -u elisx-admin 3lisx token list` shows all tokens, `token delete <name>` ends the
-access of one at once. With the role `administrator`, `GET /audit` shows who changed what.
+access of one at once. `GET /audit` shows administrators who changed what.
 
 ### Update
 
@@ -318,7 +319,7 @@ directory of the control socket and the configuration.
 4. Create a token and copy the certificate for programs that use the API:
 
    ```console
-   docker exec 3lisx-admin 3lisx token create laptop operator 90
+   docker exec 3lisx-admin 3lisx token create laptop administrator 90
    docker cp 3lisx-admin:/var/lib/3lisx-admin/certificate.pem management.pem
    ```
 

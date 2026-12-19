@@ -84,9 +84,13 @@ const en = {
   comparison: "Changes",
   noDifference: "Nothing changes.",
   findings: "Notes from the check",
+  filesNotChecked: "Files and certificates were not checked, only administrators can do that.",
   comment: "Comment",
   commentHint: "Optional, appears in the history.",
   activate: "Activate",
+  onlyAdministrators:
+    "Only administrators can activate a configuration. Save it and give it to one of them.",
+  saveConfiguration: "Save configuration",
   back: "Back",
   outdated: "Somebody else has changed the configuration. Go back and compare again.",
   targets: {
@@ -263,9 +267,13 @@ const de: typeof en = {
   comparison: "Änderungen",
   noDifference: "Es ändert sich nichts.",
   findings: "Hinweise der Prüfung",
+  filesNotChecked: "Dateien und Zertifikate wurden nicht geprüft, das kann nur die Administration.",
   comment: "Kommentar",
   commentHint: "Freiwillig, erscheint im Verlauf.",
   activate: "Aktivieren",
+  onlyAdministrators:
+    "Aktivieren kann eine Konfiguration nur die Administration. Speichere sie und gib sie weiter.",
+  saveConfiguration: "Konfiguration speichern",
   back: "Zurück",
   outdated: "Jemand anderes hat die Konfiguration geändert. Geh zurück und vergleiche erneut.",
   targets: {
