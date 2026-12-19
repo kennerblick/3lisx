@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compares builds of 3lisx with each other, see docs/PERFORMANCE.md. They take turns, so that
-# a processor that gets warm slows down all of them.
+# Compares builds of 3lisx with each other, see docs/PERFORMANCE.md. They take turns, and
+# every second round in reverse, so that a processor that gets warm slows down all of them.
 # Usage, from the root of the repository:
 #   bench/compare.sh <directory for the results> <name>=<executable>[=<configuration>]...
 set -eu
@@ -9,15 +9,22 @@ results=$1
 shift
 . bench/common.sh
 duration=${DURATION:-15s}
-rounds=${ROUNDS:-3}
+rounds=${ROUNDS:-4}
 connections=${CONNECTIONS:-64}
+
+# Processor time of the server so far, in hundredths of a second.
+processor_time() {
+    awk '{ print $14 + $15 }' "/proc/$group/stat"
+}
 
 measure() {
     scenario=$1 url=$2
     shift 2
+    before=$(processor_time)
     taskset -c "$load_cpus" oha -z "$duration" -c "$connections" --no-tui \
         --output-format json --cacert "$work/ca.pem" "$@" "$url" \
         > "$results/raw/$name-$scenario-$round.json"
+    echo "$name-$scenario-$round $(($(processor_time) - before))" >> "$results/processor.txt"
 }
 
 prepare
@@ -29,8 +36,12 @@ group=
 trap 'stop "$backend"; [ -z "$group" ] || stop "$group"' EXIT
 wait_for http://127.0.0.1:9000/
 PATH=$work/bin:$PATH
+reverse=
+for build in "$@"; do reverse="$build $reverse"; done
 for round in $(seq "$rounds"); do
-    for build in "$@"; do
+    order=$*
+    [ $((round % 2)) = 1 ] || order=$reverse
+    for build in $order; do
         name=${build%%=*} rest=${build#*=}
         executable=${rest%%=*}
         config=$servers/3lisx.toml

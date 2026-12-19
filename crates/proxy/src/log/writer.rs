@@ -18,6 +18,9 @@ use super::event;
 /// What may wait for a slow disk or a reader that stopped reading.
 const QUEUE_BYTES: usize = 16 << 20;
 const BATCH_BYTES: usize = 64 << 10;
+/// Lines that arrive within this time are written together. Waking the thread for each one
+/// costs more than writing it.
+const GATHERING: Duration = Duration::from_millis(5);
 const PATIENCE_AT_THE_END: Duration = Duration::from_secs(2);
 const PAUSE_BETWEEN_REPORTS: Duration = Duration::from_secs(60);
 
@@ -109,6 +112,9 @@ struct Thread {
 impl Thread {
     fn run(mut self) {
         while let Ok(message) = self.messages.recv() {
+            if matches!(message, Message::Line(_)) {
+                thread::sleep(GATHERING);
+            }
             self.handle(message);
             while let Ok(message) = self.messages.try_recv() {
                 self.handle(message);
