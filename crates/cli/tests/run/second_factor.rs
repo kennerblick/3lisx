@@ -5,7 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aws_lc_rs::hmac::{HMAC_SHA1_FOR_LEGACY_USE_ONLY, Key, sign};
 use serde_json::{Value, json};
 
-use crate::admin::{Answer, Management};
+use crate::{
+    admin::{Answer, Management},
+    login::cookie,
+};
 
 const FACTOR: &str = "/session/second-factor";
 /// `SECRET` in Base32.
@@ -93,9 +96,28 @@ fn login_needs_a_code() {
     assert_eq!(log_in(password, recovery(0)).status, 401);
     assert!(state(session).contains('9'));
 
+    let change = |code: &str| {
+        let content = json!({ "current": password, "new": "another password", "code": code });
+        ask("PUT", "/session/password", session, &content)
+    };
+    let missing = change("");
+    assert_eq!(
+        (missing.status, reason(&missing)),
+        (403, "code-missing".into())
+    );
+    assert_eq!(reason(&change("x")), "wrong-code");
+
+    let elsewhere = log_in(password, recovery(3));
+    assert_eq!(elsewhere.status, 200);
     assert_eq!(remove(session, "wrong", recovery(1)).status, 403);
     assert_eq!(reason(&remove(session, password, "")), "code-missing");
     assert_eq!(remove(session, password, recovery(1)).status, 204);
+    assert_eq!(
+        management.status_with(&cookie(&elsewhere)),
+        401,
+        "other session"
+    );
+    assert_eq!(management.status_with(session), 200);
     assert_eq!(log_in(password, "").status, 200);
 
     assert_eq!(add(session, password, ENCODED, &code(0)).status, 200);

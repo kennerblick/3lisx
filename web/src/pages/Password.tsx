@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, changePassword } from "../api.ts";
 import { Failure } from "../Failure.tsx";
 import { Field } from "../Field.tsx";
+import { CodeField } from "../second-factor/CodeField.tsx";
 import { texts } from "../texts.ts";
 
 interface Properties {
@@ -13,6 +14,8 @@ export function Password({ name, onChanged }: Properties) {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -24,8 +27,12 @@ export function Password({ name, onChanged }: Properties) {
     }
     setBusy(true);
     setFailure("");
-    changePassword(current, password).then(onChanged, (error: unknown) => {
-      setFailure(explain(error));
+    changePassword(current, password, code).then(onChanged, (error: unknown) => {
+      if (error instanceof ApiError && error.reason === "code-missing") {
+        setNeedsCode(true);
+      } else {
+        setFailure(explain(error));
+      }
       setBusy(false);
     });
   };
@@ -59,6 +66,7 @@ export function Password({ name, onChanged }: Properties) {
           onValue={setRepeated}
           autoComplete="new-password"
         />
+        {needsCode && <CodeField hint={texts.codeHint} value={code} onValue={setCode} />}
         {failure && <Failure text={failure} />}
         <button type="submit" disabled={busy}>
           {texts.changePassword}
@@ -66,6 +74,9 @@ export function Password({ name, onChanged }: Properties) {
       </form>
       <p>
         <a href="#second-factor">{texts.secondFactor}</a>
+      </p>
+      <p>
+        <a href="#sessions">{texts.sessions}</a>
       </p>
     </>
   );
@@ -77,7 +88,7 @@ function explain(error: unknown): string {
   }
   switch (error.status) {
     case 403:
-      return texts.wrongPassword;
+      return error.reason ? texts.wrongCode : texts.wrongPassword;
     case 429:
       return texts.tooManyAttempts;
     default:

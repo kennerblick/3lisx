@@ -8,7 +8,7 @@ const en = {
   name: "Name",
   password: "Password",
   wrongCredentials: "Name or password is wrong.",
-  tooManyAttempts: "Too many failed attempts. Try again in 15 minutes.",
+  tooManyAttempts: "Too many attempts. Try again later, after 15 minutes at the latest.",
   firstUser: "Users are created on the server:",
 
   navigation: "Pages",
@@ -17,6 +17,8 @@ const en = {
   started: "Running since",
   activeConfiguration: "Active configuration",
   refresh: "Refresh",
+  managementExposed:
+    "Other machines can reach this management. It is safer to let it listen on 127.0.0.1 and to forward the port with SSH.",
 
   sites: "Sites",
   newSite: "New site",
@@ -108,7 +110,7 @@ const en = {
 
   securityCheck: "Security check",
   securityCheckHint:
-    "Looks at the settings and asks once for the start page of every host name, as a visitor would. The requests come from this server, so the view from the internet can be different.",
+    "Looks at the settings and asks once for the start page of every host name, as a visitor would. The requests go directly to 3lisx, so a wrong DNS entry or a firewall is not noticed.",
   startCheck: "Start check",
   result: "Result",
   checking: "Checking …",
@@ -150,6 +152,15 @@ const en = {
   wrongPassword: "The current password is wrong.",
   passwordChanged: "The password has been changed. Log in with the new one.",
 
+  sessions: "Sessions",
+  sessionsHint:
+    "Where you are logged in. If you do not know one of them, end it and change your password.",
+  loggedIn: "Logged in",
+  lastUsed: "Last used",
+  thisSession: "This session",
+  endSession: "End session",
+  unknownAddress: "Unknown address",
+
   secondFactor: "Second factor",
   secondFactorHint:
     "With a second factor, a stolen password is not enough to log in. An authenticator app on your phone shows a new code every 30 seconds, and the login asks for it.",
@@ -173,7 +184,7 @@ const en = {
   codesLeft: "Unused recovery codes",
   removeFactor: "Switch off or set up anew",
   removeFactorHint:
-    "For a new phone or new recovery codes, switch the second factor off and set it up again.",
+    "For a new phone or new recovery codes, switch the second factor off and set it up again. All your other sessions will end.",
 
   roles: {
     "read-only": "read only",
@@ -192,7 +203,7 @@ const de: typeof en = {
   name: "Name",
   password: "Passwort",
   wrongCredentials: "Name oder Passwort ist falsch.",
-  tooManyAttempts: "Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.",
+  tooManyAttempts: "Zu viele Versuche. Bitte später erneut versuchen, spätestens nach 15 Minuten.",
   firstUser: "Benutzer werden auf dem Server angelegt:",
 
   navigation: "Seiten",
@@ -201,6 +212,8 @@ const de: typeof en = {
   started: "Läuft seit",
   activeConfiguration: "Aktive Konfiguration",
   refresh: "Aktualisieren",
+  managementExposed:
+    "Andere Rechner können diese Verwaltung erreichen. Sicherer ist es, wenn sie auf 127.0.0.1 hört und du den Port mit SSH weiterleitest.",
 
   sites: "Websites",
   newSite: "Neue Website",
@@ -291,7 +304,7 @@ const de: typeof en = {
 
   securityCheck: "Sicherheitsprüfung",
   securityCheckHint:
-    "Sieht sich die Einstellungen an und ruft die Startseite jedes Hostnamens einmal auf wie ein Besucher. Die Anfragen kommen von diesem Server, aus dem Internet kann es anders aussehen.",
+    "Sieht sich die Einstellungen an und ruft die Startseite jedes Hostnamens einmal auf wie ein Besucher. Die Anfragen gehen direkt an 3lisx, ein falscher DNS-Eintrag oder eine Firewall fallen also nicht auf.",
   startCheck: "Prüfung starten",
   result: "Ergebnis",
   checking: "Wird geprüft …",
@@ -314,14 +327,13 @@ const de: typeof en = {
         "Setze eine Begrenzung für die Website, außer sie ist nur über einen anderen Proxy erreichbar.",
     },
     unreachable: {
-      summary: "Die Website ist unter ihrem Namen nicht erreichbar.",
-      advice:
-        "Prüfe den DNS-Eintrag, die Firewall und die Weiterleitung des Ports. Manche Netze lehnen nur Verbindungen von innen ab.",
+      summary: "Die Adresse des Listeners antwortet nicht.",
+      advice: "Sieh in das Protokoll von 3lisx und ob es mit dieser Konfiguration läuft.",
     },
     "tls-failed": {
       summary: "Eine sichere Verbindung ist nicht möglich.",
       advice:
-        "Prüfe, ob das Zertifikat gültig, vollständig und von einer Stelle ist, der Browser vertrauen, und ob der Name zu diesem Server führt.",
+        "Prüfe, ob das Zertifikat gültig, vollständig und von einer Stelle ist, der Browser vertrauen.",
     },
     failing: {
       summary: "Die Startseite kann nicht ausgeliefert werden.",
@@ -330,7 +342,7 @@ const de: typeof en = {
     "no-redirect": {
       summary: "Die unverschlüsselte Adresse führt nicht zur verschlüsselten.",
       advice:
-        "In der Konfiguration steht eine Umleitung, also antwortet vermutlich ein anderer Server. Prüfe den DNS-Eintrag und die Weiterleitung des Ports.",
+        "In der Konfiguration steht eine Umleitung, also antwortet an dieser Adresse vermutlich ein anderes Programm. Sieh nach, welches den Port benutzt.",
     },
     "no-hsts": {
       summary: "Browser können die Website noch unverschlüsselt öffnen.",
@@ -385,6 +397,15 @@ const de: typeof en = {
   wrongPassword: "Das aktuelle Passwort ist falsch.",
   passwordChanged: "Das Passwort wurde geändert. Melde dich mit dem neuen an.",
 
+  sessions: "Sitzungen",
+  sessionsHint:
+    "Wo du angemeldet bist. Kennst du eine davon nicht, dann beende sie und ändere dein Passwort.",
+  loggedIn: "Angemeldet",
+  lastUsed: "Zuletzt benutzt",
+  thisSession: "Diese Sitzung",
+  endSession: "Sitzung beenden",
+  unknownAddress: "Unbekannte Adresse",
+
   secondFactor: "Zweiter Faktor",
   secondFactorHint:
     "Mit einem zweiten Faktor reicht ein gestohlenes Passwort nicht für die Anmeldung. Eine Authenticator-App auf deinem Handy zeigt alle 30 Sekunden einen neuen Code, nach dem die Anmeldung fragt.",
@@ -410,7 +431,7 @@ const de: typeof en = {
   codesLeft: "Unbenutzte Ersatzcodes",
   removeFactor: "Ausschalten oder neu einrichten",
   removeFactorHint:
-    "Für ein neues Handy oder neue Ersatzcodes schalte den zweiten Faktor aus und richte ihn wieder ein.",
+    "Für ein neues Handy oder neue Ersatzcodes schalte den zweiten Faktor aus und richte ihn wieder ein. Alle deine anderen Sitzungen werden beendet.",
 
   roles: {
     "read-only": "nur lesen",

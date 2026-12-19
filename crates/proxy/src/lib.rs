@@ -46,6 +46,7 @@ mod upload;
 mod websocket;
 
 pub use challenges::{Challenges, PublishedAnswer};
+pub use clients::{Clients, client};
 pub use limits::Limits;
 pub use log::{event, flush, with_causes};
 pub use metrics::CertificateInUse;

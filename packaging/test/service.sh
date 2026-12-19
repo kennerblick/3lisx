@@ -37,6 +37,13 @@ expect "control socket" "elisx elisx-control 660" \
 if sudo -u nobody 3lisx status; then
     expect "other users at the control socket" "an error" "success"
 fi
+if setpriv --reuid nobody --regid elisx-control --clear-groups 3lisx status; then
+    expect "a member of the group at the control socket" "an error" "success"
+fi
+# Only whoever got as far as the socket is logged.
+is_refused() { journalctl --unit 3lisx | grep "control socket refused" > /dev/null; }
+eventually is_refused
+echo "ok: the attempt is in the log"
 expect "storage" "elisx 700" "$(stat --format '%U %a' /var/lib/3lisx/acme)"
 systemd-analyze security --no-pager --threshold 20 3lisx.service > /dev/null
 echo "ok: rating of systemd"

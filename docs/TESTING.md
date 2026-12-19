@@ -61,12 +61,13 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | WebSocket | Messages in both directions, refusal, silence, reload, shutdown | now |
 | Single sites | Only the difference is written, comments stay, conflicts and mistakes change nothing | now |
 | OpenAPI document | Valid, same paths, methods and roles as the API, answers fit the schemas | now |
-| Audit log and history in the API | Entries after known actions, return to an older version | now |
+| Audit log and history in the API | Entries after known actions, return to an older version, no activation without an entry, a flood of refusals | now |
 | Management | Activation with all refusals, roles, expired and deleted tokens, edits by others | now |
-| Login | Sessions and their end, requests from other websites, guessing, changed passwords | now |
+| Login | Sessions, their list and their end, requests from other websites, guessing from one and from many addresses, changed passwords | now |
+| Limits of the management | Silent connections, half a request, many passwords at once | now |
 | Second factor | Codes of RFC 6238, used and recovery codes, guessing from many addresses, removal | now |
 | Security check | Every finding, names that are left out, roles, entry in the audit log | now |
-| Control socket | Results of commands, conflicting changes, refused requests, occupied socket | now |
+| Control socket | Results of commands, conflicting changes, refused requests, occupied socket, users that are not listened to, directories of others | now |
 | History | Return to an older version by hand and with `rollback`, refusals, changed files, no place to write | now |
 | Metrics | Figures after known requests, no labels from clients | now |
 | Logs | Every format with hostile texts, read with the expressions of attack-monitor and fail2ban; secrets in queries, limits, failed handshakes, renamed files, an output that blocks | now |

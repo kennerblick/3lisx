@@ -4,6 +4,7 @@ use axum::{
     http::{Response, StatusCode, header},
     response::IntoResponse,
 };
+use elisx_proxy::event;
 use serde_json::{Value, json};
 
 /// An error as described in RFC 9457.
@@ -15,6 +16,8 @@ pub struct Problem {
     /// Mistakes in a configuration.
     pub problems: Option<Value>,
     pub retry_after: Option<Duration>,
+    /// The detail names files or errors of the system. Only the log and the command line get it.
+    pub confidential: bool,
 }
 
 impl Problem {
@@ -25,6 +28,7 @@ impl Problem {
             reason: None,
             problems: None,
             retry_after: None,
+            confidential: false,
         }
     }
 
@@ -36,7 +40,19 @@ impl Problem {
     }
 
     pub fn internal(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, detail)
+        Self::confidential(StatusCode::INTERNAL_SERVER_ERROR, detail)
+    }
+
+    /// The server does not answer.
+    pub fn unavailable(detail: impl Into<String>) -> Self {
+        Self::confidential(StatusCode::SERVICE_UNAVAILABLE, detail)
+    }
+
+    fn confidential(status: StatusCode, detail: impl Into<String>) -> Self {
+        Self {
+            confidential: true,
+            ..Self::new(status, detail)
+        }
     }
 
     /// A refusal by the server.
@@ -45,6 +61,7 @@ impl Problem {
         let detail = content["error"].as_str().unwrap_or_default().to_owned();
         Self {
             problems: content.get_mut("problems").map(Value::take),
+            confidential: response.status().is_server_error(),
             ..Self::new(response.status(), detail)
         }
     }
@@ -52,10 +69,16 @@ impl Problem {
 
 impl IntoResponse for Problem {
     fn into_response(self) -> axum::response::Response {
+        let detail = if self.confidential {
+            event("failed", &self.detail);
+            "this is not possible at the moment, the log of 3lisx admin says why".into()
+        } else {
+            self.detail
+        };
         let mut content = json!({
             "title": self.status.canonical_reason(),
             "status": self.status.as_u16(),
-            "detail": self.detail,
+            "detail": detail,
         });
         if let Some(reason) = self.reason {
             content["reason"] = reason.into();

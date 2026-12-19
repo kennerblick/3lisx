@@ -5,19 +5,20 @@ use std::net::IpAddr;
 
 use axum::{
     Extension,
-    extract::State,
+    extract::{Path, State, rejection::PathRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header::SET_COOKIE},
     response::{IntoResponse, Response},
 };
 use elisx_proxy::event;
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{Answer, App, Body, json_answer, text};
+use super::{Answer, App, Body, json_answer, text, to_text};
 use crate::{
-    caller::{COOKIE_NAME, Caller, must_be_same_origin},
+    caller::{COOKIE_NAME, Caller, must_be_same_origin, session_key},
     login::Proof,
     problem::Problem,
+    sessions::Session,
     tokens::Role,
     users::{LONGEST_PASSWORD, SHORTEST_PASSWORD},
 };
@@ -41,6 +42,9 @@ struct Credentials {
 struct NewPassword {
     current: String,
     new: String,
+    /// Of the second factor.
+    #[serde(default)]
+    code: String,
 }
 
 pub async fn log_in(
@@ -64,11 +68,16 @@ pub async fn log_in(
         event("login refused", format!("{client}: {}", problem.detail));
         return Err(problem);
     }
-    let key = app.database.create_session(&name);
+    // The browser forgets the previous session, so nobody would end it.
+    if let Some(previous) = session_key(&headers) {
+        let ended = app.database.end_session(previous);
+        ended.map_err(Problem::internal)?;
+    }
+    let key = app.database.create_session(&name, &client.to_string());
     let key = key.map_err(Problem::internal)?;
     let found = app.database.find_session(&key).map_err(Problem::internal)?;
     let account = found.ok_or_else(|| Problem::internal("the user was deleted"))?;
-    let caller = Caller::new(account, "POST /session".into(), app.database.clone());
+    let caller = Caller::new(account, "POST /session".into(), app.audit.clone());
     caller.record(true, &format!("logged in from {client}"));
     let mut response = describe(&caller);
     let cookie = cookie(&key, "")?;
@@ -85,6 +94,7 @@ pub async fn log_out(State(app): State<App>, caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
     let key = session_of(&caller)?;
     app.database.end_session(key).map_err(Problem::internal)?;
+    caller.record(true, "logged out");
     let cookie = cookie("", "; Max-Age=0")?;
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
 }
@@ -98,20 +108,64 @@ pub async fn change_password(
 ) -> Answer {
     caller.needs(Role::ReadOnly)?;
     session_of(&caller)?;
-    let NewPassword { current, new } = read(body)?;
+    let NewPassword { current, new, code } = read(body)?;
     if new.chars().count() < SHORTEST_PASSWORD || new.len() > LONGEST_PASSWORD {
         let message = "a password has at least 12 characters and at most 1000 bytes";
         return Err(Problem::new(StatusCode::BAD_REQUEST, message));
     }
     let name = &caller.account.name;
-    if !app.login.check(client, name, &current).await? {
-        let message = "the current password is wrong";
-        caller.record(false, message);
-        return Err(Problem::new(StatusCode::FORBIDDEN, message));
+    let proof = app.login.check_both(client, name, &current, &code).await?;
+    if proof != Proof::Complete {
+        return Err(refuse(&caller, proof));
     }
-    app.login.set_password(name, &new).await?;
-    caller.record(true, "");
+    let entry = caller.begin()?;
+    let result = app.login.set_password(name, &new).await;
+    entry.finish(&result, "changed");
+    result?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The own sessions, so that people notice foreign ones.
+pub async fn list(State(app): State<App>, caller: Caller) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    let key = session_of(&caller)?;
+    let sessions = app.database.sessions(&caller.account.name, key);
+    let sessions = sessions.map_err(Problem::internal)?;
+    let sessions: Vec<_> = sessions.iter().map(describe_session).collect();
+    Ok(json_answer(&json!(sessions)))
+}
+
+pub async fn end(
+    State(app): State<App>,
+    caller: Caller,
+    id: Result<Path<String>, PathRejection>,
+) -> Answer {
+    caller.needs(Role::ReadOnly)?;
+    session_of(&caller)?;
+    let id = id.map(|Path(id)| id).unwrap_or_default();
+    let ended = app.database.end_session_of(&caller.account.name, &id);
+    if !ended.map_err(Problem::internal)? {
+        return Err(Problem::new(StatusCode::NOT_FOUND, "no such session"));
+    }
+    caller.record(true, "ended");
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn describe_session(session: &Session) -> Value {
+    json!({
+        "id": session.id,
+        "client": session.client,
+        "created": to_text(session.created),
+        "used": to_text(session.used),
+        "current": session.current,
+    })
+}
+
+/// Somebody with a session could not prove who they are.
+pub fn refuse(caller: &Caller, proof: Proof) -> Problem {
+    let problem = proof.problem(StatusCode::FORBIDDEN, "the current password is wrong");
+    caller.record(false, &problem.detail);
+    problem
 }
 
 fn describe(caller: &Caller) -> Response {

@@ -41,7 +41,7 @@ Trust boundaries, from the outside in:
 2. **Backends → server.** Answers of backends are not trusted either.
 3. **ACME authority → server.** Its answers and the challenge requests.
 4. **Browsers and programs → management.** Login, sessions, tokens, roles.
-5. **Management → server.** The Unix control socket, group `elisx-control`.
+5. **Management → server.** The Unix control socket, group `elisx-control`, only for root and two users.
 6. **Files → both.** Configuration, keys, foreign configurations given to the importers.
 
 ## Where we would look first
@@ -58,7 +58,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Cache | One visitor's answer served to another; the rules of what is kept ([ADR-0032](DECISIONS.md#adr-0032-cache)) | `proxy/src/cache.rs` | `cache.rs` |
 | Compression | BREACH when a site compresses backend answers ([ADR-0031](DECISIONS.md#adr-0031-compression)) | `proxy/src/compression/` | `compression.rs` |
 | Resource limits | Slow clients, HTTP/2 floods, large bodies, many connections | `limits.rs`, `gate.rs`, `clients.rs`, `throttle.rs`, `backend/slots.rs`, `pace.rs`, `upload.rs`, `delivery.rs`, `connection.rs` | `limits.rs`, `overload.rs`, `http2_attacks.rs` |
-| Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `roles.rs`, `login.rs`, `second_factor.rs`, `admin.rs`, `openapi.rs`, browser tests in `web/tests` |
+| Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `roles.rs`, `login.rs`, `second_factor.rs`, `admin.rs`, `management_limits.rs`, `openapi.rs`, browser tests in `web/tests` |
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
 | Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` | `crates/migrate` | `migrate.sh` |
@@ -89,8 +89,10 @@ Ordered by what an attacker on the internet reaches without any account.
 - **Administrators of the management** can publish every file that the server can read.
 - **The management database** holds the secrets of authenticator apps in readable form;
   its backups need the same care as keys.
-- **Guessing passwords** is slowed for each address. Many addresses get more attempts, so
-  the management should not be public.
+- **Guessing passwords** is slowed for each address and each user. Many addresses still get about two
+  attempts in a second, so the management should not be public.
+- **Users of the same machine** can occupy the connections of `127.0.0.1` to the management. The
+  sites and the command line go on working.
 - **Attacks from many addresses** can use all connections; memory under attack is not
   measured ([KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps)).
 - **Code in C** below Rust: `aws-lc-rs` for all cryptography, and the C library. `unsafe`

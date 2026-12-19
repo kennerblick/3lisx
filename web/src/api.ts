@@ -22,6 +22,18 @@ export interface Status {
   version: string;
   started: string;
   configuration: string;
+  /** Whether other machines can reach the management. */
+  management_exposed: boolean;
+}
+
+export interface Session {
+  id: string;
+  /** The address that logged in, empty if it is not known. */
+  client: string;
+  created: string;
+  used: string;
+  /** Whether it is this one. */
+  current: boolean;
 }
 
 export interface Listener {
@@ -212,8 +224,17 @@ export async function logOut() {
   await request("DELETE", "/session");
 }
 
-export async function changePassword(current: string, password: string) {
-  await request("PUT", "/session/password", { current, new: password });
+/** The code may be empty if the user has no second factor. */
+export async function changePassword(current: string, password: string, code: string) {
+  await request("PUT", "/session/password", { current, new: password, code });
+}
+
+export async function getSessions(): Promise<Session[]> {
+  return (await request("GET", "/sessions")).json();
+}
+
+export async function endSession(id: string) {
+  await request("DELETE", `/sessions/${id}`);
 }
 
 export async function getSecondFactor(): Promise<SecondFactor> {

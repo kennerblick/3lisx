@@ -34,6 +34,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Limits for single routes (`limit` in a route), for example for a page that checks passwords.
 - `elisx_limited_total` shows how often each limit had an effect.
+- The GUI and the API list the own [sessions](docs/API.md#log-in-with-a-password) and end them one by one.
+- `3lisx token list` shows when a token was last used.
+- The GUI and `GET /status` of the API warn if other machines can reach the management.
 - `elisx_tls_handshakes_total` counts TLS handshakes by version and group, for example to see whether
   the profile `strict` is possible.
 
@@ -42,6 +45,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Only administrators can activate configurations** with the API and the GUI
   ([ADR-0041](docs/DECISIONS.md#adr-0041-only-administrators-activate)). Operators still empty the
   cache and start security checks, and can prepare changes and save them for an administrator.
+- **The control socket only listens to root, the user of the server and `elisx-admin`**, no longer to
+  every member of the group `elisx-control`
+  ([ADR-0047](docs/DECISIONS.md#adr-0047-who-may-use-the-control-socket)).
+- **The management does not start if other users have access to its directory**, normally
+  `/var/lib/3lisx-admin`. The commands for users and tokens have to run as `elisx-admin`, also no
+  longer as root.
+- Wrong passwords from the same machine, or for the same user, no longer lock anybody out but make
+  logins slower, up to 30 seconds ([ADR-0045](docs/DECISIONS.md#adr-0045-slower-instead-of-locked-out)).
+- The audit log also contains logouts, read configurations and the results of security checks. Entries
+  are removed after a year or if there are more than 100,000, and an account gets 100 in an hour for
+  everything that changes nothing ([ADR-0046](docs/DECISIONS.md#adr-0046-what-the-audit-log-guarantees)).
+- `3lisx token create` needs no number of days any more and then uses 90. More lead to a warning.
+- A new password needs a code if there is a second factor, and removing the factor ends the other
+  sessions.
+- The security check asks the own listeners and no longer follows DNS, so it does not find wrong DNS
+  entries any more ([ADR-0048](docs/DECISIONS.md#adr-0048-security-checks-stay-on-the-machine)).
 - Checks with the API only look at files and certificates for administrators. The new field
   `files_checked` tells which one it was. An account gets 30 checks in a minute, they appear in the
   audit log, and checks for others are limited in size.
@@ -76,6 +95,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Accounts with the role `operator` could get the rights of an administrator and publish private
   keys, by activating a site with the directory of the keys.
+- Passwords of the management could be guessed from many addresses without a limit, and users of the same
+  machine could lock out the administrator.
+- Configurations could be activated without an entry in the audit log, and every account could fill the
+  disk with refused requests.
+- One client could occupy all connections of the management.
+- The security check could be led to internal services with a DNS entry.
+- Answers of the management no longer contain paths and errors of the system.
 - Every account of the management could find out which files exist on the server, and could block
   the management with a check of many routes. 1,000 routes took almost a minute, now 30 ms.
 - Routes that forward refuse paths with an encoded slash, a backslash, a semicolon or double

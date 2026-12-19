@@ -99,8 +99,35 @@ pub fn read_private(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
     Ok(content)
 }
 
+/// Whoever can write to a directory, or put a link in its place, can exchange the files there.
+/// `forbidden` are the rights that others must not have.
+#[cfg(unix)]
+pub fn check_directory(path: &Path, forbidden: u32) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot access {path:?}: {e}"))?;
+    if !meta.is_dir() {
+        return Err(format!("{path:?} is a link or no directory"));
+    }
+    if owner(&meta) != rustix::process::geteuid().as_raw() {
+        return Err(format!(
+            "{path:?} does not belong to the user that runs 3lisx"
+        ));
+    }
+    if mode(&meta) & forbidden != 0 {
+        return Err(format!(
+            "{path:?} is accessible to other users, run chmod 700 on it"
+        ));
+    }
+    Ok(())
+}
+
+/// Only for development.
+#[cfg(not(unix))]
+pub fn check_directory(_: &Path, _: u32) -> Result<(), String> {
+    Ok(())
+}
+
 /// A file of somebody else in the same directory, or a link to one, is a sign of an attack.
-fn check_private(path: &Path) -> io::Result<Metadata> {
+pub fn check_private(path: &Path) -> io::Result<Metadata> {
     let meta = fs::symlink_metadata(path)?;
     let refuse = |reason| Err(io::Error::new(ErrorKind::PermissionDenied, reason));
     if !meta.is_file() {

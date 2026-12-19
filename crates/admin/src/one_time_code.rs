@@ -42,6 +42,11 @@ impl Secret {
         })
     }
 
+    #[cfg(test)]
+    pub fn code_at(&self, now: i64) -> String {
+        self.code(now.div_euclid(PERIOD))
+    }
+
     fn code(&self, period: i64) -> String {
         let tag = sign(&self.0, &period.to_be_bytes());
         let tag = tag.as_ref();

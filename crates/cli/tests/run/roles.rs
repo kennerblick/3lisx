@@ -225,9 +225,9 @@ fn checks_are_limited_and_logged() {
 
     let log = management.ask("GET", "/audit", &[administrator], "");
     let log = body(&log);
-    let of_reader = |entry: &&Value| entry["who"] == "read-only";
-    let entries: Vec<&Value> = log.as_array().unwrap().iter().filter(of_reader).collect();
-    assert_eq!(entries[0]["action"], "POST /config/check");
+    let is_check =
+        |entry: &&Value| entry["who"] == "read-only" && entry["action"] == "POST /config/check";
+    let entries: Vec<&Value> = log.as_array().unwrap().iter().filter(is_check).collect();
     assert_eq!(entries[0]["detail"], "valid");
     assert!(entries.len() <= 30, "{}", entries.len());
 }

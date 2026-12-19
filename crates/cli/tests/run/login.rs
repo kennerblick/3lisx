@@ -1,6 +1,11 @@
 //! Users with passwords and their sessions.
 
-use std::process::Output;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    process::Output,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 
@@ -31,13 +36,18 @@ impl Management {
     pub fn session(&self, name: &str, password: &str) -> String {
         let answer = self.log_in(name, password);
         assert_eq!(answer.status, 200);
-        let cookie = set_cookie(&answer);
-        format!("Cookie: other=1; {}", cookie.split(';').next().unwrap())
+        cookie(&answer)
     }
 
     pub fn status_with(&self, access: &str) -> u16 {
         self.ask("GET", "/status", &[access], "").status
     }
+}
+
+/// The header with the cookie that an answer sets.
+pub fn cookie(answer: &Answer) -> String {
+    let cookie = set_cookie(answer);
+    format!("Cookie: other=1; {}", cookie.split(';').next().unwrap())
 }
 
 /// `Answer` has the headers in lower case, so the name of the cookie is corrected.
@@ -85,7 +95,13 @@ fn session_gives_access_until_it_ends() {
 
     let access = &management.access("administrator");
     let audit = management.ask("GET", "/audit", &[access], "").body;
-    for entry in ["create user kim", "logged in from 127.0.0.1", "PUT /config"] {
+    for entry in [
+        "create user kim",
+        "logged in from 127.0.0.1",
+        "logged out",
+        "PUT /config",
+        "GET /config",
+    ] {
         assert!(audit.contains(entry), "{entry}: {audit}");
     }
     assert!(!audit.contains(&password));
@@ -121,8 +137,13 @@ fn passwords_are_changed() {
     assert_eq!(management.status_with(session), 401);
     assert_eq!(management.log_in("kim", &third).status, 200);
 
-    let list = String::from_utf8(management.user(&["list"]).stdout).unwrap();
-    assert_eq!(list, "kim  read-only\n");
+    // Scripts read the list, so a warning must not be a part of it.
+    let readable = fs::Permissions::from_mode(0o644);
+    fs::set_permissions(management.state.join("management.db"), readable).unwrap();
+    let list = management.user(&["list"]);
+    let warning = String::from_utf8(list.stderr).unwrap();
+    assert!(warning.contains("other users had access"), "{warning}");
+    assert_eq!(String::from_utf8(list.stdout).unwrap(), "kim  read-only\n");
     for wrong in [
         ["create", "kim", "operator"].as_slice(),
         &["create", "lou", "king"],
@@ -158,8 +179,61 @@ fn guessing_is_stopped() {
     for _ in 0..3 {
         assert_eq!(management.log_in("kim", wrong).status, 401);
     }
-    let stopped = management.log_in("kim", &password);
-    assert_eq!(stopped.status, 429);
-    assert!(stopped.headers.contains("retry-after: 900"));
     assert_eq!(management.status_with(session), 200, "still logged in");
+    // Other users of this machine have the same address, so they must not lock anybody out.
+    let start = Instant::now();
+    assert_eq!(management.log_in("kim", &password).status, 200);
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    let start = Instant::now();
+    assert_eq!(management.log_in("kim", &password).status, 200);
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn own_sessions_are_listed_and_ended() {
+    let management = Management::start("login-sessions");
+    let password = management.password(&["create", "kim", "read-only"]);
+    let other = management.password(&["create", "lou", "read-only"]);
+    let origin = &management.origin();
+    let first = &management.session("kim", &password);
+    let second = &management.session("kim", &password);
+    let foreign = &management.session("lou", &other);
+
+    let list = |access: &str| -> Vec<Value> {
+        let answer = management.ask("GET", "/sessions", &[access], "");
+        assert_eq!(answer.status, 200);
+        serde_json::from_str(&answer.body).unwrap()
+    };
+    let sessions = list(first);
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["client"], "127.0.0.1");
+    assert_eq!(
+        (&sessions[0]["current"], &sessions[1]["current"]),
+        (&json!(false), &json!(true))
+    );
+    let path = format!("/sessions/{}", sessions[0]["id"].as_str().unwrap());
+    let end = |access: &str| {
+        management
+            .ask("DELETE", &path, &[access, origin], "")
+            .status
+    };
+    assert_eq!(end(foreign), 404);
+    assert_eq!(
+        management.ask("DELETE", &path, &[first], "").status,
+        403,
+        "no Origin"
+    );
+    assert_eq!(end(first), 204);
+    assert_eq!(end(first), 404);
+    assert_eq!(management.status_with(second), 401);
+    assert_eq!(management.status_with(first), 200);
+
+    let content = json!({ "name": "kim", "password": password }).to_string();
+    let answer = management.ask("POST", "/session", &[first, origin], &content);
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        management.status_with(first),
+        401,
+        "replaced by the new one"
+    );
 }

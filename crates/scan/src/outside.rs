@@ -1,4 +1,8 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use elisx_config::{Config, Protocol, Site};
 use elisx_tls::{client_config, system_roots};
@@ -44,7 +48,7 @@ pub async fn check(config: &Config, site: &Site, hosts: &[String]) -> Result<Vec
             Protocol::Http => continue,
         };
         for host in hosts {
-            let visit = visit(host.clone(), listener.address.port(), tls.clone());
+            let visit = visit(host.clone(), reachable(listener.address), tls.clone());
             let host = host.clone();
             visits.spawn(async move { (host, visit.await) });
         }
@@ -61,9 +65,22 @@ pub async fn check(config: &Config, site: &Site, hosts: &[String]) -> Result<Vec
     Ok(findings.collect())
 }
 
-async fn visit(host: String, port: u16, tls: Option<TlsConnector>) -> Vec<Found> {
+/// Where this machine reaches a listener. The name of the site is not looked up: it could lead
+/// to an internal service of somebody else.
+fn reachable(mut listener: SocketAddr) -> SocketAddr {
+    if listener.ip().is_unspecified() {
+        listener.set_ip(match listener {
+            SocketAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+            SocketAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    listener
+}
+
+async fn visit(host: String, address: SocketAddr, tls: Option<TlsConnector>) -> Vec<Found> {
+    let port = address.port();
     let answer = async {
-        let stream = in_time(&UNREACHABLE, TcpStream::connect((host.as_str(), port))).await?;
+        let stream = in_time(&UNREACHABLE, TcpStream::connect(address)).await?;
         let Some(tls) = &tls else {
             let request = ask(stream, with_port(&host, port, 80));
             return in_time(&FAILING, request).await;
@@ -147,7 +164,7 @@ mod tests {
         elisx_config::parse(&text).unwrap()
     }
 
-    /// Checks a site whose name leads to a server with this answer.
+    /// Checks a site whose listener is a server with this answer.
     async fn found(protocol: &'static str, answer: &'static str) -> Vec<&'static str> {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = site(protocol, server.local_addr().unwrap().port());
@@ -184,5 +201,31 @@ mod tests {
         let config = site("http", unused.local_addr().unwrap().port());
         drop(unused);
         assert_eq!(ids(&config).await, ["unreachable"]);
+    }
+
+    /// The name leads to another service of this machine, for example after a change of its
+    /// DNS entry.
+    #[tokio::test]
+    async fn internal_services_are_not_asked() {
+        let internal = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = internal.local_addr().unwrap();
+        let mut config = site("http", address.port());
+        config.listeners[0].address.set_ip([127, 0, 0, 2].into());
+        tokio::select! {
+            found = ids(&config) => assert_eq!(found, ["unreachable"]),
+            _ = internal.accept() => panic!("the internal service was asked"),
+        }
+    }
+
+    #[test]
+    fn listeners_on_all_addresses_are_reached_locally() {
+        for (listener, expected) in [
+            ("0.0.0.0:443", "127.0.0.1:443"),
+            ("[::]:443", "[::1]:443"),
+            ("192.0.2.1:80", "192.0.2.1:80"),
+        ] {
+            let expected: SocketAddr = expected.parse().unwrap();
+            assert_eq!(reachable(listener.parse().unwrap()), expected);
+        }
     }
 }

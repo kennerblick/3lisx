@@ -7,8 +7,11 @@ use crate::{
     secret::{hash_key, new_key},
 };
 
+const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 3600;
 const MOST_DAYS: i64 = 3650;
+/// Without another wish. Longer ones get a warning.
+pub const RECOMMENDED_DAYS: i64 = 90;
 
 /// Each role may do everything that the ones before it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,8 +69,10 @@ pub struct Account {
 pub struct Token {
     pub name: String,
     pub role: Role,
-    /// Unix time.
+    /// Unix time, as well as `used`.
     pub expires: i64,
+    /// The last time, exact to a minute.
+    pub used: Option<i64>,
 }
 
 /// Only the hashes of tokens are stored.
@@ -92,7 +97,7 @@ impl Database {
         let database = self.connection();
         let list = || {
             let mut query =
-                database.prepare("SELECT name, role, expires FROM token ORDER BY name")?;
+                database.prepare("SELECT name, role, expires, used FROM token ORDER BY name")?;
             query
                 .query_map((), read)?
                 .collect::<rusqlite::Result<Vec<_>>>()
@@ -110,24 +115,36 @@ impl Database {
 
     /// The owner of a token, if it is known and has not expired.
     pub fn find_token(&self, token: &str) -> Result<Option<Account>, String> {
-        self.connection()
-            .query_row(
-                "SELECT name, role FROM token WHERE hash = ?1 AND expires > ?2",
-                (hash_key(token), now()),
-                read_account,
-            )
-            .optional()
-            .map_err(|e| e.to_string())
+        let find = || {
+            let database = self.connection();
+            let account = database
+                .query_row(
+                    "SELECT name, role FROM token WHERE hash = ?1 AND expires > ?2",
+                    (hash_key(token), now()),
+                    read_account,
+                )
+                .optional()?;
+            if account.is_some() {
+                // Not with every request, because each change is written to disk.
+                database.execute(
+                    "UPDATE token SET used = ?2
+                     WHERE hash = ?1 AND (used IS NULL OR used < ?2 - ?3)",
+                    (hash_key(token), now(), MINUTE),
+                )?;
+            }
+            Ok::<_, rusqlite::Error>(account)
+        };
+        find().map_err(|e| e.to_string())
     }
 }
 
 fn read(row: &Row) -> rusqlite::Result<Token> {
     let Account { name, role } = read_account(row)?;
-    let expires = row.get(2)?;
     Ok(Token {
         name,
         role,
-        expires,
+        expires: row.get(2)?,
+        used: row.get(3)?,
     })
 }
 
@@ -154,10 +171,13 @@ mod tests {
             assert!(database.create_token(name, Role::ReadOnly, days).is_err());
         }
 
+        assert_eq!(database.tokens().unwrap()[0].used, None);
         let again = Database::open(&directory.0).unwrap();
         let found = again.find_token(&token).unwrap().unwrap();
         assert_eq!((found.name.as_str(), found.role), ("ci", Role::Operator));
         assert!(again.find_token("elisx_").unwrap().is_none());
+        let used = database.tokens().unwrap()[0].used.unwrap();
+        assert!((0..MINUTE).contains(&(now() - used)));
         let stored = std::fs::read(directory.0.join("management.db")).unwrap();
         let secret = token.trim_start_matches("elisx_").as_bytes();
         assert!(!stored.windows(secret.len()).any(|part| part == secret));

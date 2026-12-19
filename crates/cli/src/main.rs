@@ -27,8 +27,10 @@ Usage:
   3lisx user reset-password <name>         print a new password, end all sessions
   3lisx user remove-second-factor <name>   let the password be enough again
   3lisx user delete <name>                 end the access of a user
-  3lisx token create <name> <role> <days>  create a token for this API and print it
-  3lisx token list                         list names, roles and expiry of the tokens
+  3lisx token create <name> <role> [<days>]
+                                           create a token for this API and print it,
+                                           valid for 90 days without another number
+  3lisx token list                         list names, roles, expiry and last use
   3lisx token delete <name>                end the access of a token
   3lisx --version
 
@@ -64,7 +66,8 @@ fn main() -> ExitCode {
         ["user", "reset-password", name] => admin::reset_password(name),
         ["user", "remove-second-factor", name] => admin::remove_second_factor(name),
         ["user", "delete", name] => admin::delete_user(name),
-        ["token", "create", name, role, days] => admin::create_token(name, role, days),
+        ["token", "create", name, role] => admin::create_token(name, role, None),
+        ["token", "create", name, role, days] => admin::create_token(name, role, Some(days)),
         ["token", "list"] => admin::list_tokens(),
         ["token", "delete", name] => admin::delete_token(name),
         ["--version"] => {

@@ -56,9 +56,14 @@ Every request that changes something needs the header `Origin` with the address 
 management. Browsers add it by themselves. `DELETE /session` logs out.
 
 `PUT /session/password` with `{"current": "…", "new": "…"}` changes the password and ends
-all sessions of the user. It has at least 12 characters and at most 1000 bytes.
+all sessions of the user. It has at least 12 characters and at most 1000 bytes. With a second factor,
+it also needs `"code"`.
 
-After five failed attempts, the answer is 429 for 15 minutes.
+`GET /sessions` lists where you are logged in, with the address, the start and the last use.
+`DELETE /sessions/{id}` ends one of these sessions.
+
+After five failed attempts, the answer is 429 for 15 minutes. From the same machine, and for the same
+user from anywhere, the answer takes longer instead, up to 30 seconds.
 
 ### Second factor
 
@@ -70,7 +75,7 @@ If the user has a second factor, the login also needs `"code"`. Without it, the 
 | `GET` | Whether it is active and how many recovery codes are left |
 | `POST` | Propose a secret, change nothing |
 | `PUT` with `{"password": "…", "secret": "…", "code": "…"}` | Add it, end the other sessions and get the recovery codes |
-| `POST …/remove` with `{"password": "…", "code": "…"}` | Remove it |
+| `POST …/remove` with `{"password": "…", "code": "…"}` | Remove it and end the other sessions |
 
 ## Change the configuration
 

@@ -124,6 +124,32 @@ fn requests_that_make_no_sense_are_refused() {
     assert_eq!(mode & 0o777, 0o600);
 }
 
+/// Whoever can write to the directory could put another socket in place of the real one.
+#[test]
+fn directory_of_others_is_not_used() {
+    let (front, back) = (free_port(), free_port());
+    let mut other = None;
+    let server = Running::start("exposed", |directory| {
+        let everybody = fs::Permissions::from_mode(0o777);
+        fs::set_permissions(directory, everybody).unwrap();
+        let config = config(directory, front, back);
+        other = Some(directory.join("control.sock"));
+        config
+    });
+    let socket = other.unwrap();
+    assert!(!socket.exists());
+    assert!(
+        request(&server, front).starts_with("307"),
+        "still serves sites"
+    );
+
+    drop(UnixListener::bind(&socket).unwrap());
+    let status = command(&server, "status");
+    assert_eq!(status.status.code(), Some(2));
+    let message = String::from_utf8(status.stderr).unwrap();
+    assert!(message.contains("other users can replace it"), "{message}");
+}
+
 #[test]
 fn socket_of_an_ended_process_is_replaced() {
     let (front, back) = (free_port(), free_port());

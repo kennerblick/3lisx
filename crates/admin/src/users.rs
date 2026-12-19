@@ -40,6 +40,13 @@ impl Database {
         list().map_err(|e| e.to_string())
     }
 
+    pub fn has_user(&self, name: &str) -> Result<bool, String> {
+        let find = "SELECT ?1 IN (SELECT name FROM user)";
+        let database = self.connection();
+        let found = database.query_row(find, [name], |row| row.get(0));
+        found.map_err(|e| e.to_string())
+    }
+
     /// Whether there was such a user. Also ends all sessions.
     pub fn delete_user(&self, name: &str) -> Result<bool, String> {
         let deleted = self

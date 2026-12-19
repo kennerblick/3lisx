@@ -17,9 +17,12 @@ function codeOf(secret: string, ahead = 0): string {
 }
 
 async function prove(page: Page, password: string, code: string, action: string) {
+  const button = page.getByRole("button", { name: action });
+  // The previous page can have the same fields.
+  await expect(button).toBeVisible();
   await page.getByLabel("Current password").fill(password);
   await page.getByLabel("Code", { exact: true }).fill(code);
-  await page.getByRole("button", { name: action }).click();
+  await button.click();
 }
 
 test("asks for a code after the second factor was set up", async ({ page, server }) => {
@@ -58,6 +61,18 @@ test("asks for a code after the second factor was set up", async ({ page, server
   await logInAgain(codeOf(secret, 1));
   await logInAgain(recoveryCodes[0] ?? "");
   await expect(page.getByText("Unused recovery codes: 9")).toBeVisible();
+
+  await page.getByRole("link", { name: "Change password" }).click();
+  // Only this page has the field, the previous one also asks for the current password.
+  await page.getByLabel("New password", { exact: true }).fill(server.password);
+  await page.getByLabel("Current password").fill(server.password);
+  await page.getByLabel("Repeat new password").fill(server.password);
+  const change = page.getByRole("button", { name: "Change password" });
+  await change.click();
+  await page.getByLabel("Code", { exact: true }).fill("x");
+  await change.click();
+  await expect(failure).toContainText("code is wrong");
+  await page.getByRole("link", { name: "Second factor" }).click();
 
   await prove(page, server.password, recoveryCodes[1] ?? "", "Switch off");
   await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();

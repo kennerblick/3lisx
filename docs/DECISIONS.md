@@ -383,7 +383,8 @@ password and no page to create the first user, because a stranger could be faste
 
 **Consequence.** Five wrong passwords block an address for 15 minutes. People who share an
 address, for example behind a proxy, are blocked together. Already open sessions, tokens and
-the command line keep working.
+the command line keep working. [ADR-0045](#adr-0045-slower-instead-of-locked-out) adds a delay for
+each user, and replaces the block for the machine itself.
 
 ## ADR-0021: Limit for requests
 
@@ -457,7 +458,8 @@ are only visible in what visitors receive.
 start page of each name on its listeners. Only names of the active configuration are
 allowed, and there are no attack attempts. The result is shown and not stored.
 
-**Consequence.** The management process now opens connections to the network. Installations
+**Consequence.** The management process now opens connections, since
+[ADR-0048](#adr-0048-security-checks-stay-on-the-machine) only to the own listeners. Installations
 that forbid this to it can still use everything else. Sites without a name in the
 configuration cannot be checked, and wildcards are not asked for.
 
@@ -1239,3 +1241,113 @@ BREACH looks for.
 **Consequence.** The cache holds fewer very small answers than before, about 15,000 to 20,000. No
 setting for the sizes yet. Personal pages of backends are larger on the way to the browser, unless
 the backend compresses them itself.
+
+## ADR-0045: Slower instead of locked out
+
+**Context.** Only the address counted for wrong passwords. Many addresses could guess the password
+of one user without end. And because all users of a machine share `127.0.0.1`, any of them could
+lock out the administrator for 15 minutes, again and again.
+
+| Option | Assessment |
+| --- | --- |
+| Lock the account after some mistakes | Stops guessing. Whoever knows a name locks its owner out, from anywhere. |
+| Delay that grows with every mistake, for the account | Guessing becomes hopeless, the owner waits for seconds. Does not stop an attacker for good. |
+| Remember browsers that have logged in before, and only slow down others | The owner never waits. Another secret in the browser and another table, for a page that few people use. |
+| Show a picture puzzle | Needs another service or is solved by programs. |
+
+**Decision.** Five attempts are free. After that, each further one for the same user waits 1, 2, 4 …
+seconds, at most 30, before its password is checked, no matter where it comes from. The same holds
+for all attempts from the machine itself. Other addresses still get status 429 for 15 minutes after
+five mistakes, and so does a user after five wrong codes: only somebody who knows the password can
+cause that. The right password ends the delay. Names that do not exist are treated alike.
+
+After 20 wrong passwords in a row for a user who exists, and again after 200 and so on, an entry in
+the audit log and in the log of the process raises the alarm.
+
+At most 10 passwords are being checked or wait for it. Further ones get status 429 at once. At most
+10,000 addresses and names are remembered; the ones with the fewest mistakes are given up first, so
+that inventing names does not hide an attack.
+
+**Consequence.** An attacker can have as many attempts waiting as there are connections, 64. That is
+about two per second against one user, and the owner waits for up to 30 seconds while it lasts. A
+user of the same machine can still occupy the 16 connections of its address
+([SECURITY.md](SECURITY.md#management-access)). The command line always works.
+
+## ADR-0046: What the audit log guarantees
+
+**Context.** An activation happened first and was written down afterwards, so a full disk made it
+invisible. On the other hand, every refused request added a line, so an account that may only read
+could fill the disk.
+
+| Option | Assessment |
+| --- | --- |
+| Write after the change | One entry with the result. Missing if the process or the disk fails in between. |
+| Write before the change, then add the result | Nothing changes without an entry. A crash leaves one without a result. |
+| Two entries | Nothing is ever altered. Readers have to find the pairs. |
+
+| For a flood of entries | Assessment |
+| --- | --- |
+| Refuse requests | The disk stays free. A mistake in a program locks its account out. |
+| Combine equal ones | Easy to read. Paths are chosen by the client, so it makes them all different. |
+| A number for each account and hour, the rest is counted | Bounded whatever the requests look like. Details of the rest are only in the log of the process. |
+
+**Decision.**
+
+- Activations, new passwords, second factors and changes on the command line write an entry first,
+  and nothing happens if that fails. The result is added to the same entry.
+- Everything else that the log contains changes no settings: logins, logouts, ended sessions, read
+  configurations, checks, security checks, an emptied cache and refusals. It is written
+  afterwards. Each account gets 100 of these entries in an hour. The rest is counted, and one entry
+  tells the number.
+- Entries are removed after a year, and the oldest ones if there are more than 100,000.
+
+**Consequence.** An account with valid access can hide single requests behind 100 others in an hour,
+but not its activations, and the log of the process contains them. What needs to be kept for longer
+should be collected from there. `3lisx reload` and `3lisx rollback` talk to the server without the
+management, so they are in the [history](ARCHITECTURE.md#control-socket) and not in this log.
+
+## ADR-0047: Who may use the control socket
+
+**Context.** The rights of the file decided who could connect, so every member of the group
+`elisx-control` had full control. Any of them could also name somebody else as the author of a change.
+A program that took the place of the socket would have received the configuration.
+
+| Option | Assessment |
+| --- | --- |
+| Rights of the file only | Simple. Membership in a group is easily given and then forgotten. |
+| The kernel names the user at the other end (`SO_PEERCRED`) | Cannot be forged, needs no secret. Knows the user, not the program. |
+| A shared secret | Also works between machines. Has to be created, stored and protected, for the same users. |
+| Users named in the configuration | Fits every installation. Another setting that can be wrong, and the management could change it. |
+
+**Decision.** In addition to the rights of the file, the server only listens to root, to its own user
+and to the user `elisx-admin`, which it looks up in `/etc/passwd` at the start. Others are
+disconnected at once and appear in the log. The image contains this user as well.
+
+- Only `elisx-admin` and the own user of the server may say who wants a change. From root, it is
+  always `command-line`.
+- The directory has to belong to the user of the server, and others must not be able to write to
+  it. Otherwise there is no control socket, and the sites are served without it.
+- The socket is created without any rights for others and then gets the final ones.
+- Clients refuse a socket in a directory that others can write to, and one whose server is neither
+  root nor the owner of the directory.
+
+**Consequence.** People can no longer join the group to use `3lisx status`; they need `sudo`. A
+management with a user of another name must run as the user of the server, which gives up
+[their separation](#adr-0015-rights-of-the-management-process). Users from a directory service
+such as LDAP are not found.
+
+## ADR-0048: Security checks stay on the machine
+
+**Context.** The [security check](#adr-0024-security-checks) connected to wherever the name of a site
+led. Whoever controls its DNS entry could let the management ask internal services, and read the
+status and the headers of their answers in the report.
+
+| Option | Assessment |
+| --- | --- |
+| Follow the name, as before | Notices wrong DNS entries. Also leads into the internal network. |
+| Look up the name and compare it with the own addresses | Notices them as well. Wrong behind a router or a container, where the public address is another one. |
+| Connect to the address of the listener, with the name for TLS and `Host` | Always reaches 3lisx. DNS, firewall and router are not checked. |
+
+**Decision.** The third one. A listener on all addresses is reached on `127.0.0.1` or `::1`.
+
+**Consequence.** The check no longer finds a wrong DNS entry. The GUI says so.

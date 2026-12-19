@@ -21,9 +21,7 @@ pub async fn version(id: &str) -> Result<Response<String>, Problem> {
 pub async fn send(request: Builder, text: String) -> Result<Response<String>, Problem> {
     let request = request.body(text);
     let request = request.map_err(|e| Problem::internal(e.to_string()))?;
-    let response = ask(request)
-        .await
-        .map_err(|message| Problem::new(StatusCode::SERVICE_UNAVAILABLE, message))?;
+    let response = ask(request).await.map_err(Problem::unavailable)?;
     match response.status() {
         StatusCode::OK => Ok(response),
         _ => Err(Problem::from_core(&response)),

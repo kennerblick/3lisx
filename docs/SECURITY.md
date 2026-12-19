@@ -59,12 +59,22 @@ and volumetric attacks that saturate the network link.
 ### Management access
 
 - Listens on `127.0.0.1` by default and only speaks HTTPS.
-- Listening on another address must be configured and produces a warning.
+- Listening on another address must be configured and produces a warning in the check, in the API and
+  in the GUI.
+- Under a name of its own it sends `Strict-Transport-Security` for a year. Browsers then use HTTPS for
+  every port of this name, so do not choose one that also serves pages over HTTP.
 - There is no default password. [Users and tokens](ARCHITECTURE.md#api) are created on the
   command line.
-- Passwords are stored with Argon2id, and wrong ones block an address for some time
-  ([ADR-0020](DECISIONS.md#adr-0020-passwords-and-sessions)). An attacker with many
-  addresses gets more attempts, so do not make the management public.
+- Passwords are stored with Argon2id ([ADR-0020](DECISIONS.md#adr-0020-passwords-and-sessions)). Wrong
+  ones block an address for some time and slow down all attempts for the same user, with an alarm in
+  the audit log ([ADR-0045](DECISIONS.md#adr-0045-slower-instead-of-locked-out)). An attacker with many
+  addresses still gets about two attempts in a second, so do not make the management public.
+- On `127.0.0.1`, all users of the machine look alike. One of them can occupy the 16 connections of this
+  address, but not stop the sites or the command line.
+- Nothing is activated without an entry in the audit log, and no account can fill the disk with
+  entries ([ADR-0046](DECISIONS.md#adr-0046-what-the-audit-log-guarantees)).
+- The server only listens to root, its own user and `elisx-admin` on the control socket, whoever else
+  is in the group ([ADR-0047](DECISIONS.md#adr-0047-who-may-use-the-control-socket)).
 - Only administrators can activate a configuration. Give this role only to those who may read the
   private keys as well.
 - Readers see the whole configuration with all paths, addresses and header values.
@@ -73,7 +83,8 @@ and volumetric attacks that saturate the network link.
 - The GUI may only run its own script and load its own files, and no other page may embed it.
 - Users can protect their login with the code of an authenticator app
   ([ADR-0025](DECISIONS.md#adr-0025-second-factor)). It is optional, and tokens do not need it.
-- `management.db` contains the secrets of these apps in readable form. Protect backups of it.
+- `management.db` contains the secrets of these apps in readable form. Protect backups of it. The
+  management does not start if other users have access to its directory.
 
 ## TLS and post-quantum policy
 
@@ -194,14 +205,15 @@ by itself. Every finding states what was observed and how to fix it.
 | Start page over HTTPS | Not reachable, certificate not accepted, server error, missing `Strict-Transport-Security`, `X-Content-Type-Options` or protection against embedding, software version in a header, cookies without `Secure` |
 | Start page over HTTP | Not reachable, no redirect to HTTPS |
 
-- Only host names of the active configuration are asked for, on the ports of their
-  listeners. At most 20 names, wildcards are left out.
+- Only host names of the active configuration are asked for, directly at their listeners. The names are
+  not looked up, so a DNS entry cannot lead the check to an internal service
+  ([ADR-0048](DECISIONS.md#adr-0048-security-checks-stay-on-the-machine)). At most 20 names, wildcards
+  are left out.
 - Each name gets one ordinary request per listener, with `3lisx-check` as `User-Agent`.
   Redirects are not followed, and contents are not read.
-- Values of cookies are never shown. Results are not stored, the start of a check appears
-  in the audit log.
-- The requests come from the server itself. A firewall may treat visitors differently, and
-  a port that a router or container publishes under another number is not found.
+- Values of cookies are never shown. Results are not stored, the audit log only contains the number of
+  findings.
+- Wrong DNS entries, firewalls and routers are not noticed.
 - Only the start page is looked at, so a check without findings does not prove that a site
   is secure.
 

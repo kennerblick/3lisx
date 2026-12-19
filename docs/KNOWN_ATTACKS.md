@@ -67,6 +67,16 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Using an account with limited rights to publish private keys, reach internal systems or open the management, through a directory, a link, `..`, a listener, an upstream or an earlier version | | **Was possible for operators**, now status 403 for everybody but administrators | `cli/tests/run/roles.rs` |
 | Finding out which files exist by checking configurations | | **Was possible for every account**, now only for administrators | `cli/tests/run/roles.rs` |
 | Blocking the management with a check of thousands of routes or parts | | **Was possible for every account**, now limited in number, size and comparisons | `cli/tests/run/roles.rs`, `config/src/protection.rs`, `config/src/validate/tests.rs` |
+| Guessing the password of one user from many addresses | | **Was possible without limit**, now up to 30 seconds for each attempt, with an alarm | `admin/src/login.rs`, `admin/src/attempts.rs` |
+| Locking out an administrator with wrong passwords, from the same machine or for the known name | | **Was possible from the same machine**, now logins only take longer | `cli/tests/run/login.rs`, `admin/src/attempts.rs` |
+| Occupying the management with silent connections, half a request or many passwords | CVE-2007-6750 | **Was possible from one address**, now 16 connections for each, 10 seconds for headers, 10 passwords | `cli/tests/run/management_limits.rs`, `admin/src/login.rs` |
+| Activating a configuration without a trace, by filling the disk or breaking the audit log | | **Was possible**, now nothing is activated without an entry | `cli/tests/run/management_limits.rs` |
+| Filling the disk with refused requests | | **Was possible for every account**, now 100 entries in an hour | `cli/tests/run/management_limits.rs`, `admin/src/audit.rs` |
+| Controlling the server as a member of the group `elisx-control`, or naming somebody else as the author | | **Was possible**, now only root, the server and the management are listened to | `cli/src/control/socket.rs`, `packaging/test/service.sh` |
+| Putting a false control socket in place of the real one | | **Was possible in a directory of others**, now neither side uses it | `cli/tests/run/control.rs` |
+| Reading secrets of second factors or keys as another user of the machine | | **Was possible with a readable directory**, now the management does not start | `cli/tests/run/admin.rs`, `admin/src/database.rs` |
+| Leading the security check to an internal service with a DNS entry (SSRF, DNS rebinding) | | **Was possible**, now names are not looked up | `scan/src/outside.rs` |
+| Staying logged in after the second factor was removed, or changing the password with a stolen session | | **Was possible**, now other sessions end, and a code is needed | `cli/tests/run/second_factor.rs` |
 
 ## Less likely by design, not tested
 

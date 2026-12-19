@@ -20,9 +20,9 @@ use axum::{
         HeaderMap, Request, StatusCode,
         header::{CONTENT_TYPE, ETAG, IF_MATCH},
     },
-    middleware::map_response,
+    middleware::from_fn,
     response::{IntoResponse, Response},
-    routing::{MethodRouter, get, post, put},
+    routing::{MethodRouter, delete, get, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,12 +30,13 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::sync::Mutex;
 
 use crate::{
-    audit::Entry,
+    audit::Audit,
     caller::Caller,
     checks::Checks,
     config_file::{Change, ConfigFile},
     core,
     database::Database,
+    entries::Entry,
     gui,
     login::Login,
     openapi,
@@ -55,6 +56,9 @@ type Options<T> = Result<Query<T>, QueryRejection>;
 #[derive(Clone)]
 pub struct App {
     pub database: Arc<Database>,
+    pub audit: Arc<Audit>,
+    /// Whether other machines can reach the management.
+    pub exposed: bool,
     pub file: Arc<ConfigFile>,
     pub login: Arc<Login>,
     pub checks: Arc<Checks>,
@@ -63,7 +67,7 @@ pub struct App {
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
-pub fn endpoints() -> [(&'static str, MethodRouter<App>); 21] {
+pub fn endpoints() -> [(&'static str, MethodRouter<App>); 23] {
     [
         ("/openapi.json", get(description)),
         (
@@ -80,6 +84,8 @@ pub fn endpoints() -> [(&'static str, MethodRouter<App>); 21] {
                 .put(second_factor::add),
         ),
         ("/session/second-factor/remove", post(second_factor::remove)),
+        ("/sessions", get(session::list)),
+        ("/sessions/{id}", delete(session::end)),
         ("/status", get(status)),
         ("/config", get(config).put(activate)),
         ("/config/check", post(check::check)),
@@ -116,7 +122,7 @@ pub fn routes(app: App) -> Router {
             Problem::new(StatusCode::METHOD_NOT_ALLOWED, "unknown method")
         })
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
-        .layer(map_response(gui::protect))
+        .layer(from_fn(gui::protect))
         .with_state(app)
 }
 
@@ -125,14 +131,20 @@ async fn description(caller: Caller) -> Answer {
     Ok(([(CONTENT_TYPE, JSON)], openapi::DOCUMENT).into_response())
 }
 
-async fn status(caller: Caller) -> Answer {
+async fn status(State(app): State<App>, caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    Ok(answer(JSON, core::get("/status").await?))
+    let status = core::get("/status").await?;
+    let status = serde_json::from_str(status.body());
+    let mut status: Value = status.map_err(|e| Problem::internal(e.to_string()))?;
+    status["management_exposed"] = app.exposed.into();
+    Ok(json_answer(&status))
 }
 
 async fn config(caller: Caller) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    Ok(answer(TOML, core::get("/config").await?))
+    let config = core::get("/config").await?;
+    caller.record(true, "");
+    Ok(answer(TOML, config))
 }
 
 async fn versions(caller: Caller) -> Answer {
@@ -142,7 +154,9 @@ async fn versions(caller: Caller) -> Answer {
 
 async fn version(caller: Caller, id: Version) -> Answer {
     caller.needs(Role::ReadOnly)?;
-    Ok(answer(TOML, kept(id).await?))
+    let config = kept(id).await?;
+    caller.record(true, "");
+    Ok(answer(TOML, config))
 }
 
 async fn activate(
@@ -187,15 +201,12 @@ async fn change(
     let change = Change::new(text, base, &caller.account.name, &comment)?;
     // Goes on if the client leaves, otherwise file and server could differ.
     let change = tokio::spawn(async move {
+        let entry = caller.begin()?;
         let result = app.file.activate(change).await;
-        match &result {
-            Ok(response) => {
-                let active: Value = serde_json::from_str(response.body()).unwrap_or_default();
-                let version = active["configuration"].as_str().unwrap_or_default();
-                caller.record(true, &format!("{version} {comment}"));
-            }
-            Err(problem) => caller.record(false, &problem.detail),
-        }
+        let active = result.as_ref().map(|response| response.body().as_str());
+        let active: Value = serde_json::from_str(active.unwrap_or_default()).unwrap_or_default();
+        let version = active["configuration"].as_str().unwrap_or_default();
+        entry.finish(&result, &format!("{version} {comment}"));
         result
     });
     let result = change.await.map_err(|e| Problem::internal(e.to_string()))?;
@@ -222,11 +233,16 @@ async fn audit(State(app): State<App>, caller: Caller, options: Options<Page>) -
     Ok(json_answer(&json!(entries)))
 }
 
+/// Unix time as text.
+fn to_text(time: i64) -> Option<String> {
+    let time = OffsetDateTime::from_unix_timestamp(time).ok()?;
+    time.format(&Rfc3339).ok()
+}
+
 fn describe(entry: &Entry) -> Value {
-    let time = OffsetDateTime::from_unix_timestamp(entry.time).ok();
     json!({
         "id": entry.id,
-        "time": time.and_then(|time| time.format(&Rfc3339).ok()),
+        "time": to_text(entry.time),
         "who": entry.who,
         "action": entry.action,
         "done": entry.done,

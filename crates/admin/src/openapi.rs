@@ -16,6 +16,7 @@ mod tests {
     use super::DOCUMENT;
     use crate::{
         api::{App, Client, endpoints, routes},
+        audit::Audit,
         config_file::ConfigFile,
         database::{Database, tests::Directory},
         login::Login,
@@ -67,6 +68,8 @@ mod tests {
             scan: Arc::default(),
             checks: Arc::default(),
             login: Arc::new(Login::new(database.clone())),
+            audit: Arc::new(Audit::new(database.clone())),
+            exposed: false,
             database,
             file: Arc::new(ConfigFile::new(directory.0.join("missing.toml"))),
         });
