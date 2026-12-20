@@ -96,7 +96,6 @@ Ordered by what an attacker on the internet reaches without any account.
 - **Attacks from many addresses** can use all connections or all requests, and then nobody else gets an
   answer ([KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps)). The memory stays below the limit of the
   service in the [attacks that were measured](PERFORMANCE.md#memory-under-attack). Others are possible.
-- **What an administrator publishes** is not judged: a route to a directory with secrets is valid.
 - **Code in C** below Rust: `aws-lc-rs` for all cryptography, and the C library. `unsafe`
   is forbidden only in this repository, not in its dependencies.
 - **Fuzzing** runs for minutes in CI, not for days.
@@ -123,7 +122,7 @@ without the change, as far as it can be tested. The attacks are in [KNOWN_ATTACK
 | Management: guessing and locking out, no entry in the audit log, SSRF, control socket | [#85](https://github.com/kennerblick/3lisx/pull/85) |
 | Importers and survey without limits, installer without proof of origin, readable configuration | [#86](https://github.com/kennerblick/3lisx/pull/86) |
 | Any port in `Host`, endless answers to checks, documents that promised too much | [#87](https://github.com/kennerblick/3lisx/pull/87) |
-| Answers that nobody reads used more memory than the service may have | the change with this table |
+| Answers that nobody reads used more memory than the service may have | [#88](https://github.com/kennerblick/3lisx/pull/88) |
 
 ### From the external review
 

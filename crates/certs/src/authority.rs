@@ -54,19 +54,26 @@ impl Authority {
         Ok(Self { account })
     }
 
-    /// `None` if the authority gives no advice.
-    pub async fn advice(&self, certificate: &CertifiedKey) -> Option<Advice> {
-        let leaf = certificate.end_entity_cert().ok()?;
-        let id = CertificateIdentifier::try_from(leaf).ok()?.into_owned();
-        let (info, ask_again_after) = self.account.renewal_info(&id).await.ok()?;
-        Some(Advice {
+    /// `None` if the authority gives no advice, for this certificate or at all.
+    pub async fn advice(&self, certificate: &CertifiedKey) -> Result<Option<Advice>, String> {
+        let leaf = certificate.end_entity_cert().ok();
+        let Some(id) = leaf.and_then(|leaf| CertificateIdentifier::try_from(leaf).ok()) else {
+            return Ok(None);
+        };
+        let id = id.into_owned();
+        let (info, ask_again_after) = match self.account.renewal_info(&id).await {
+            Ok(answer) => answer,
+            Err(Error::Unsupported(_)) => return Ok(None),
+            Err(error) => return Err(text(error)),
+        };
+        Ok(Some(Advice {
             window: Period {
                 start: info.suggested_window.start.into(),
                 end: info.suggested_window.end.into(),
             },
             ask_again_after,
             replaces: id,
-        })
+        }))
     }
 
     /// Returns a new key and the certificate chain as PEM.

@@ -147,6 +147,19 @@ requests per second, about a quarter of what 3lisx can answer there. Raw data in
   This looks like the allocator keeping freed memory, but four hours cannot rule out a slow
   leak. A run of several days would.
 
+Repeated on 2026-12-20 with the smaller buffers for answers, again 4 hours with 2,000 requests per
+second. Raw data in [`2026-12-20-soak`](../bench/results/2026-12-20-soak/soak.csv), medians:
+
+| | First half hour | Last half hour | Highest |
+| --- | ---: | ---: | ---: |
+| Memory | 17.1 MiB | 18.6 MiB | 18.9 MiB |
+| Open files | 18 | 20 | 53 |
+| Threads | 14 | 14 | 44 |
+| p99 | 2.6 ms | 2.5 ms | 14.1 ms |
+
+No request failed, and all 48 reloads succeeded. Memory rose by 0.3 MiB in the last two hours, less than in the
+first run, but a slow leak is still not ruled out.
+
 ## Memory under attack
 
 [`bench/attack.py`](../bench/attack.py) starts 3lisx with its default limits and attacks it from 100

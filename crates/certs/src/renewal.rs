@@ -145,8 +145,12 @@ impl Renewal {
         if let Some((current, validity)) = self.current() {
             let advice = match &authority {
                 Ok(authority) => authority.advice(&current).await,
-                Err(_) => None,
+                Err(message) => Err(message.clone()),
             };
+            let advice = advice.unwrap_or_else(|message| {
+                event("advice failed", format!("{name}: {message}"));
+                None
+            });
             let window = advice.as_ref().map(|advice| advice.window);
             let due = schedule::renewal_time(validity, window, self.position).max(self.not_before);
             let now = SystemTime::now();
