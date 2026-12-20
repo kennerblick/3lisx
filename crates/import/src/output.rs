@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     iter::once,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     slice::from_ref,
@@ -54,6 +54,10 @@ struct Used<'a> {
 impl Parts {
     pub fn into_import(mut self, source: &str, notes: Notes) -> Result<Import, String> {
         self.doubt_wildcards();
+        for site in &mut self.sites {
+            let mut seen = HashSet::new();
+            site.doubts.retain(|doubt| seen.insert(doubt.clone()));
+        }
         let active = self.sites.iter().filter(|site| site.doubts.is_empty());
         let active_sites = active.count();
         Ok(Import {

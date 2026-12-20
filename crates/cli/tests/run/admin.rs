@@ -53,7 +53,7 @@ impl Management {
             .spawn()
             .unwrap();
         let log = BufReader::new(process.stdout.take().unwrap());
-        let mut entries = log.lines().map(parse);
+        let mut entries = log.lines().map(|line| parse(&line.unwrap()));
         assert!(entries.any(|entry| entry["event"] == "listening"));
         Self {
             server,

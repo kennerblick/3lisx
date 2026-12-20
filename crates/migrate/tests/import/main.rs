@@ -11,6 +11,7 @@ mod haproxy;
 mod nginx;
 mod php;
 mod traefik;
+mod whole_site;
 
 use std::path::{Path, PathBuf};
 

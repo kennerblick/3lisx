@@ -86,7 +86,7 @@ fn serves_logs_and_stops() {
     let mut server = Running::start("run", |directory| config(directory, front, back));
     let response = request(&server, front);
     server.signal("TERM");
-    let log: Vec<Value> = server.log.by_ref().map(parse).collect();
+    let log: Vec<Value> = server.log.iter().map(|line| parse(&line)).collect();
 
     assert_eq!(
         response, "307 https://example.com/secret?token=geheim",

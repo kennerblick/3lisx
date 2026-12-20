@@ -246,6 +246,12 @@ fn advice_of_the_authority_is_followed() {
     site.server.wait_for("reloaded");
     sleep(Duration::from_secs(5));
     assert_eq!(stored_certificate(&directory.join("storage")), second);
+
+    // Without an answer, the certificate stays, but not in silence.
+    drop(pebble);
+    site.server.signal("HUP");
+    site.server.wait_for("advice failed");
+    assert_eq!(stored_certificate(&directory.join("storage")), second);
 }
 
 /// The authority takes longer for its check than the time between the reloads.

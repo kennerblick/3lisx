@@ -3,6 +3,7 @@
 
 use std::process::{Command, Output};
 
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
 const EXAMPLE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../examples/reverse-proxy.toml"
@@ -26,6 +27,16 @@ fn exit_codes() {
     assert_eq!(code(&["check", "/does/not/exist.toml"]), Some(2));
     assert_eq!(code(&["check"]), Some(2));
     assert_eq!(code(&["check", "--typo"]), Some(2));
+}
+
+#[test]
+fn every_example_is_valid() {
+    for entry in std::fs::read_dir(EXAMPLES).unwrap() {
+        let path = entry.unwrap().path();
+        let out = run(&["check", "--no-files", path.to_str().unwrap()]);
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{}: {text}", path.display());
+    }
 }
 
 #[test]

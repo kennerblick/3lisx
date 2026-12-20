@@ -154,17 +154,22 @@ impl Ports {
 
 /// Answers every request with what it received.
 pub fn start_backend() -> u16 {
+    start_named_backend("")
+}
+
+/// The same, with a name in front.
+pub fn start_named_backend(name: &'static str) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     spawn(move || {
         for connection in listener.incoming() {
-            spawn(move || answer(&connection.unwrap()));
+            spawn(move || answer(name, &connection.unwrap()));
         }
     });
     port
 }
 
-fn answer(connection: &TcpStream) {
+fn answer(name: &str, connection: &TcpStream) {
     let lines = BufReader::new(connection).lines();
     let head: Vec<String> = lines
         .map_while(Result::ok)
@@ -177,7 +182,7 @@ fn answer(connection: &TcpStream) {
         found.map_or("-", |(_, value)| value)
     };
     let content = format!(
-        "{} {} {} {}",
+        "{name}{} {} {} {}",
         request.split(' ').nth(1).unwrap(),
         header("host"),
         header("x-forwarded-for"),

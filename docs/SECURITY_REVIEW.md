@@ -93,8 +93,9 @@ Ordered by what an attacker on the internet reaches without any account.
   attempts in a second, so the management should not be public.
 - **Users of the same machine** can occupy the connections of `127.0.0.1` to the management. The
   sites and the command line go on working.
-- **Attacks from many addresses** can use all connections; memory under attack is not
-  measured ([KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps)).
+- **Attacks from many addresses** can use all connections or all requests, and then nobody else gets an
+  answer ([KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps)). The memory stays below the limit of the
+  service in the [attacks that were measured](PERFORMANCE.md#memory-under-attack). Others are possible.
 - **Code in C** below Rust: `aws-lc-rs` for all cryptography, and the C library. `unsafe`
   is forbidden only in this repository, not in its dependencies.
 - **Fuzzing** runs for minutes in CI, not for days.
@@ -102,6 +103,30 @@ Ordered by what an attacker on the internet reaches without any account.
   the network link.
 
 ## Findings
+
+### Before the external review
+
+Claude, the same AI system that wrote most of the code, also looked for weaknesses in it. That
+does not replace a review by people. Each finding was checked against the code and has a test that fails
+without the change, as far as it can be tested. The attacks are in [KNOWN_ATTACKS.md](KNOWN_ATTACKS.md).
+
+| Finding | Fixed in |
+| --- | --- |
+| No login in front of a site, and paths that a backend reads differently than 3lisx | [#69](https://github.com/kennerblick/3lisx/pull/69) |
+| Logs that fail2ban and monitors cannot read, secrets in queries | [#70](https://github.com/kennerblick/3lisx/pull/70) |
+| PHP files delivered as text, no way to run scripts | [#71](https://github.com/kennerblick/3lisx/pull/71), [#72](https://github.com/kennerblick/3lisx/pull/72), [#73](https://github.com/kennerblick/3lisx/pull/73), [#74](https://github.com/kennerblick/3lisx/pull/74) |
+| One client could occupy a backend, all requests or the TLS handshakes, or keep requests open | [#81](https://github.com/kennerblick/3lisx/pull/81) |
+| Operators could become administrators and publish private keys | [#82](https://github.com/kennerblick/3lisx/pull/82) |
+| Certificates exchanged between check and use, expired or weak new ones | [#83](https://github.com/kennerblick/3lisx/pull/83) |
+| Cache: answers for one visitor given to others, memory beyond its limit | [#84](https://github.com/kennerblick/3lisx/pull/84) |
+| Management: guessing and locking out, no entry in the audit log, SSRF, control socket | [#85](https://github.com/kennerblick/3lisx/pull/85) |
+| Importers and survey without limits, installer without proof of origin, readable configuration | [#86](https://github.com/kennerblick/3lisx/pull/86) |
+| Any port in `Host`, endless answers to checks, documents that promised too much | [#87](https://github.com/kennerblick/3lisx/pull/87) |
+| Answers that nobody reads used more memory than the service may have | [#88](https://github.com/kennerblick/3lisx/pull/88) |
+
+### From the external review
+
+None yet.
 
 Please report them privately, as described in
 [SECURITY.md](SECURITY.md#reporting-a-vulnerability), with the commit, the steps and what

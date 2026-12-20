@@ -435,7 +435,8 @@ the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
 - A new certificate is activated with the configuration in force, even if the file has
   been edited since. Edits still need a reload.
 - The log contains `certificate obtained`, `certificates activated` and
-  `certificate failed` with the reason.
+  `certificate failed` with the reason. `advice failed` means that the authority could not be asked
+  whether to renew early; the usual time still counts, and 3lisx asks again within 6 hours.
 - The authority must reach this server on port 80 for every host. Other ways are not supported
   ([ADR-0043](DECISIONS.md#adr-0043-no-tls-alpn-01-for-now)).
 
