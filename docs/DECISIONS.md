@@ -1421,7 +1421,8 @@ crash. The directory of the control socket came from another program than the se
   member of `elisx`. Nothing that the server writes is readable for this group.
 - Limits: 2 GiB of memory for the server, 512 MiB for the management, 1024 tasks each. In the
   [long test](TESTING.md#long-running-test) the server needed 20 MiB; its caches and waiting log lines may add
-  about 130 MiB, open connections the rest. The limits protect the other programs of the machine,
+  about 130 MiB, open connections the rest, up to 1.7 GiB in the
+  [attacks that were measured](PERFORMANCE.md#memory-under-attack). The limits protect the other programs of the machine,
   they are not tight.
 - No limit for the processor: a web server may use all of it if nobody else needs it, and a fixed
   share would fit only one kind of machine.

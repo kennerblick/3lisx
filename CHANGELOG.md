@@ -95,6 +95,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
+  needed 2.5 GiB, and systemd ends the service at 2 GiB. The buffers of each answer are smaller now
+  ([measurements](docs/PERFORMANCE.md#memory-under-attack)).
 - Accounts with the role `operator` could get the rights of an administrator and publish private
   keys, by activating a site with the directory of the keys.
 - Passwords of the management could be guessed from many addresses without a limit, and users of the same

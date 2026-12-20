@@ -31,6 +31,7 @@ prepare
 mkdir -p "$results/raw" "$work/bin"
 # About 100 KiB that can be compressed as well as a usual style sheet.
 cat docs/*.md | head -c 102400 > "$work/www/static/text.css"
+head -c 10485760 /dev/urandom > "$work/www/static/10m.bin"
 backend=$(start backend "$backend_cpus")
 group=
 trap 'stop "$backend"; [ -z "$group" ] || stop "$group"' EXIT
@@ -57,6 +58,8 @@ for round in $(seq "$rounds"); do
         measure proxy-https-new https://localhost:8443/proxy/1k --disable-keepalive
         measure text-br http://localhost:8080/static/text.css -H "Accept-Encoding: br"
         measure cached http://localhost:8080/cached/1k -H "Host: cached.localhost"
+        measure large-https https://localhost:8443/static/10m.bin
+        measure large-http2 https://localhost:8443/static/10m.bin --http2
         echo "$name $round $(awk '/^VmRSS/ { print $2 }' "/proc/$group/status")" \
             >> "$results/memory.txt"
         stop "$group"

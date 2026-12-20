@@ -268,6 +268,111 @@ Certificates of Certbot stay in use, but Certbot needs a way to renew them witho
 Usually it is easier to let 3lisx obtain them, see
 [automatic certificates](ARCHITECTURE.md#automatic-certificates).
 
+### Example: 3lis.de
+
+[`examples/3lis.de.toml`](../examples/3lis.de.toml) is the finished configuration of a whole site:
+two logs for fail2ban and a monitor, HTTPS with HSTS, a login for a part of the site, two PHP
+scripts, a honeypot for all other ones, an API and a limit. A test asks a real NGINX and 3lisx with
+this file for the same 20 addresses, with and without a login, and compares the answers, two
+headers and the logs.
+
+The import does not write this file by itself. It comments the HTTPS site out, with these reasons:
+
+| Reason | Decision in the example |
+| --- | --- |
+| The address of the login page is missing | `redirect` in the `[[login]]` |
+| NGINX also protects `/api/visitsx` | The API has no such path, so it may go to `/api/` without a login |
+| `location ~ /\.ht`: a backend would get these requests | 3lisx never delivers hidden files, and the backends have none |
+
+Two things are different on purpose: `Cache-Control: no-cache` is sent with everything and not only
+with scripts and styles, and the limit answers at once with status 429.
+
+The tests use the two public files of the site and a frame that was written from its
+description, because the main file `/etc/nginx/sites-available/default` is not public.
+**The import has to be repeated on the server with the real file**, see step 1 below.
+
+### Before the move of 3lis.de
+
+For every site with a login, bans or statistics, not only this one. Nothing here changes NGINX before
+step 5.
+
+**1. Import on the server.** This only reads:
+
+```console
+sudo 3lisx-migrate import nginx /etc/nginx/nginx.conf > 3lisx.toml 2> notes.txt
+```
+
+- [ ] Every site is either active or commented out with a reason. Compare the active and the commented
+  ones with `nginx -T | grep server_name`.
+- [ ] Every line `left out` and `differs` in `notes.txt` has a decision.
+- [ ] The differences to the example above can be explained.
+
+**2. Rights.** The service runs as `elisx`, not as root, so it cannot read what only root may:
+
+- [ ] Certificates are copied to `/etc/3lisx/certs/`, keys with the group `elisx` and mode 640.
+  Certbot keeps its keys for root only. A program in `/etc/letsencrypt/renewal-hooks/deploy/` has
+  to copy them and run `3lisx reload` after each renewal.
+- [ ] php-fpm lets `elisx` use its socket ([PHP](ARCHITECTURE.md#php)).
+- [ ] `elisx` can read the files of the site.
+- [ ] The programs that read logs are members of `adm`, or have another right to read `/var/log/3lisx`.
+- [ ] `sudo -u elisx 3lisx check /etc/3lisx/config.toml` reports no error.
+
+**3. Trial next to NGINX.** 3lisx runs as the usual service, but on ports 10080 and 10443, and NGINX
+keeps 80 and 443. The [assistant](#with-the-assistant) does the same for a few minutes. For days,
+change the addresses of the listeners by hand. Begin with a test host name that shows nothing that
+needs a login. Open the port in the firewall only for the addresses that take part.
+
+Compare for at least a week:
+
+| What | How | Expected |
+| --- | --- | --- |
+| Answers | The same list of addresses to both servers, with and without a login | Same status and content, except for the known differences |
+| Login | `/besucher/` and `/api/visits` without a login, also as `/besucher`, `//besucher/` and `/%62esucher/` | Never any content |
+| Logs | `fail2ban-regex` with every filter on the logs of both servers, after the same requests | Same number of hits |
+| Events | A request such as `/.env` and `/wp-login.php` to both | The monitor shows both with the right address |
+| Bans | An address of your own breaks a rule on 3lisx | fail2ban bans it. Its port list contains 10443 during the trial |
+| Visitors | The statistics read `3lis.access.log` of 3lisx in a second instance with its own database | The own test visits are counted, requests of programs are not |
+| Memory and errors | `systemctl status 3lisx`, `error` in the JSON log, `elisx_limited_total` | Memory stays level, no limit hits ordinary visitors |
+
+**4. Site by site, the main site last.** Two servers cannot share port 443 of one address:
+
+- With a second address (also IPv6), 3lisx listens there on 443, and the DNS entry of one host after the
+  other moves.
+- With only one address, NGINX can pass single hosts on:
+  `proxy_pass https://127.0.0.1:10443` with `proxy_set_header Host $host`,
+  `proxy_ssl_server_name on` and `proxy_ssl_name $host`. 3lisx then sees only the address of NGINX.
+  Bans and statistics stay with the logs of NGINX, and the [limits](ARCHITECTURE.md#limits) for each client
+  have to be higher.
+
+- [ ] Order: a test host, hosts with files only, hosts with a backend, hosts with a login, 3lis.de.
+- [ ] At least a few days between two steps.
+
+**5. The main site.**
+
+- [ ] The [external review](SECURITY_REVIEW.md) is finished, and its findings are resolved.
+- [ ] The programs that read logs, and the jails of fail2ban, know `/var/log/3lisx`.
+- [ ] Renewals work without NGINX: with a route for `/.well-known/acme-challenge` on port 80 and the
+  webroot method of Certbot, or with `acme = true`.
+- [ ] A backup of `/etc/3lisx` and `/etc/nginx` exists, and somebody has time to watch.
+- [ ] `sudo 3lisx-migrate` switches, compares all hosts and returns to NGINX by itself if one answers
+  differently.
+
+**6. Way back.** `sudo 3lisx-migrate` restores the recorded state. Without it:
+
+```console
+sudo systemctl disable --now 3lisx
+sudo systemctl enable --now nginx
+```
+
+- [ ] This was tried once before the move.
+- [ ] NGINX, its configuration and the renewal of its certificates stay for at least a month. Its
+  certificate must not expire: browsers remember HSTS and accept nothing else.
+- [ ] fail2ban and the monitor are set back to `/var/log/nginx`. Reading both directories all the
+  time makes this step unnecessary.
+
+Go back at once if pages with a login are visible without one, if ordinary visitors get status 429,
+503 or 421, or if the monitor shows no events for an hour. Look for the cause afterwards.
+
 ## From Traefik
 
 ```console

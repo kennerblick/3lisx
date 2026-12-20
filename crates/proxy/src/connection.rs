@@ -28,6 +28,11 @@ use crate::{
 };
 
 const GOODBYE: Duration = Duration::from_secs(5);
+/// Bytes of each HTTP/2 answer that wait for the client. The default of hyper is 400 KiB, and
+/// a client that reads nothing gets that for every request.
+const UNSENT: usize = 64 * 1024;
+/// The same for each connection with TLS, already encrypted.
+const UNSENT_TLS: usize = 32 * 1024;
 
 pub struct Connection {
     pub client: SocketAddr,
@@ -51,12 +56,13 @@ impl Connection {
             return self.serve_http1(stream, Session::default()).await;
         };
         let handshake = timeout(self.limits.tls_handshake, acceptor.accept(stream));
-        let stream = match handshake.await {
+        let mut stream = match handshake.await {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => return self.log_failure(&HandshakeFailure::from(&error)),
             Err(_) => return self.log_failure(&HandshakeFailure::Incomplete("too slow".into())),
         };
-        let session = stream.get_ref().1;
+        let session = stream.get_mut().1;
+        session.set_buffer_limit(Some(UNSENT_TLS));
         let is_http2 = session.alpn_protocol() == Some(b"h2");
         let tls = Tls::of(session);
         let session = Session {
@@ -92,7 +98,7 @@ impl Connection {
             .timer(TokioTimer::new())
             .header_read_timeout(self.limits.request_header)
             .max_header_size(self.limits.header_bytes)
-            .max_buf_size(2 * self.limits.header_bytes)
+            .max_buf_size(self.limits.header_bytes)
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades();
         self.drive(connection, |c| c.graceful_shutdown(), &origin)
@@ -116,6 +122,7 @@ impl Connection {
             .timer(TokioTimer::new())
             .max_header_list_size(header_bytes)
             .max_concurrent_streams(self.limits.streams_per_connection)
+            .max_send_buf_size(UNSENT)
             .serve_connection(TokioIo::new(stream), service);
         self.drive(connection, |c| c.graceful_shutdown(), &origin)
             .await;

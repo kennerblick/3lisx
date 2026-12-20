@@ -1,0 +1,8 @@
+before 1 47500
+after 1 77164
+after 2 74028
+before 2 47660
+before 3 44084
+after 3 76280
+after 4 73344
+before 4 43244

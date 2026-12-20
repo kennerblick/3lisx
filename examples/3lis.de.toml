@@ -1,0 +1,130 @@
+# The website 3lis.de, moved from NGINX: static files, two PHP scripts, a honeypot for all
+# other ones, an API, and statistics behind Authelia. docs/MIGRATION.md explains how it was made.
+# Check with: 3lisx check --no-files examples/3lis.de.toml
+version = 1
+
+# For the attack monitor and fail2ban, in the format that they know from NGINX.
+[[log]]
+format = "combined"
+file = "/var/log/3lisx/access.log"
+
+[[log]]
+format = "combined"
+file = "/var/log/3lisx/3lis.access.log"
+hosts = ["3lis.de"]
+
+[[log]]
+format = "errors"
+file = "/var/log/3lisx/error.log"
+
+[[listener]]
+name = "http"
+address = "0.0.0.0:80"
+protocol = "http"
+
+[[listener]]
+name = "https"
+address = "0.0.0.0:443"
+protocol = "https"
+
+# Copies, because the service cannot read the keys of Certbot. Renewals have to copy them again.
+[[certificate]]
+name = "3lis.de"
+chain = "/etc/3lisx/certs/3lis.de/chain.pem"
+key = "/etc/3lisx/certs/3lis.de/key.pem"
+
+[[upstream]]
+name = "api"
+servers = ["http://127.0.0.1:8099"]
+
+[[upstream]]
+name = "honeypot"
+servers = ["http://127.0.0.1:8098"]
+
+# Not more than pm.max_children of PHP.
+[[upstream]]
+name = "php"
+servers = ["fastcgi:///var/run/php/php8.4-fpm.sock"]
+max_requests = 5
+
+[[upstream]]
+name = "authelia"
+servers = ["http://127.0.0.1:9091"]
+
+[[login]]
+name = "authelia"
+upstream = "authelia"
+path = "/api/authz/auth-request"
+headers = ["Remote-User"]
+# Put the address of your Authelia here.
+redirect = "https://auth.example.com/?rd={url}"
+
+[[site]]
+hosts = ["3lis.de"]
+listeners = ["http"]
+
+[[site.route]]
+path = "/"
+redirect = "https://{host}{uri}"
+
+[[site]]
+hosts = ["3lis.de"]
+listeners = ["https"]
+certificate = "3lis.de"
+max_body_mib = 1
+limit = { requests_per_second = 20, burst = 100 }
+
+[site.headers]
+Strict-Transport-Security = "max-age=63072000; includeSubDomains"
+Content-Security-Policy = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+X-Frame-Options = "DENY"
+X-Content-Type-Options = "nosniff"
+# NGINX only sent it with scripts and styles. Here browsers also ask again for pages and pictures.
+Cache-Control = "no-cache"
+
+[[site.route]]
+path = "/"
+root = "/var/www/lernseite"
+index = ["index.php", "index.html"]
+
+[[site.route]]
+path = "/"
+ending = ".php"
+upstream = "honeypot"
+
+[[site.route]]
+path = "/lernen/index.php"
+exact = true
+upstream = "php"
+script_root = "/var/www/lernseite"
+
+[[site.route]]
+path = "/portsentry/"
+root = "/var/www/lernseite"
+index = ["index.php", "index.html"]
+
+[[site.route]]
+path = "/portsentry/"
+ending = ".php"
+upstream = "php"
+script_root = "/var/www/lernseite"
+
+[[site.route]]
+path = "/api/"
+upstream = "api"
+
+[[site.route]]
+path = "/api/"
+ending = ".php"
+upstream = "honeypot"
+
+# Only people with a login. "/api/visitsx" is another path and goes to "/api/".
+[[site.route]]
+path = "/api/visits"
+login = "authelia"
+upstream = "api"
+
+[[site.route]]
+path = "/besucher/"
+login = "authelia"
+root = "/var/www/lernseite"

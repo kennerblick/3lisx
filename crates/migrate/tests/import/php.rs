@@ -51,7 +51,7 @@ http {
 ";
 
 /// deploy/nginx-3lis-php-honeypot.conf of attack-monitor, with other addresses.
-const HONEYPOT: &str = r"
+pub const HONEYPOT: &str = r"
 location = /lernen/index.php {
     include snippets/fastcgi-php.conf;
     fastcgi_pass unix:DIRECTORY/php.sock;
@@ -66,7 +66,7 @@ location ~ \.php(?:$|/) {
 ";
 
 /// As Debian and Ubuntu install it.
-const FASTCGI_PHP: &str = r"
+pub const FASTCGI_PHP: &str = r"
 fastcgi_split_path_info ^(.+?\.php)(/.*)$;
 try_files $fastcgi_script_name =404;
 set $path_info $fastcgi_path_info;
@@ -76,7 +76,7 @@ fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
 include fastcgi_params;
 ";
 
-const PARAMETERS: &str = r"
+pub const PARAMETERS: &str = r"
 fastcgi_param  QUERY_STRING       $query_string;
 fastcgi_param  REQUEST_METHOD     $request_method;
 fastcgi_param  CONTENT_TYPE       $content_type;
@@ -162,7 +162,7 @@ fn write_files(directory: &Path, ports: &Ports, backend: u16) {
 }
 
 /// Answers like php-fpm, but every script shows what it was asked.
-fn start_php(directory: &Path) {
+pub fn start_php(directory: &Path) {
     let listener = UnixListener::bind(directory.join("php.sock")).unwrap();
     let root = directory.join("www").display().to_string();
     spawn(move || {

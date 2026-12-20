@@ -150,6 +150,78 @@ temperature:
 - New TLS connections and answers from the cache are still slower than in `before-log`. The causes
   have not been examined.
 
+## Results of 2026-12-20
+
+After the buffers of answers became smaller, see [memory under attack](#memory-under-attack). The same
+notebook. Raw data in [`2026-12-20`](../bench/results/2026-12-20/summary.md) and
+[`2026-12-20-builds`](../bench/results/2026-12-20-builds/summary.md).
+
+### Compared with NGINX
+
+Three rounds of 10 seconds, requests per second:
+
+| Server | static-http | static-https | proxy-http | proxy-https | proxy-https-new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3lisx | 10,829 (10,743–11,652) | 10,353 (8,616–10,430) | 9,371 (9,243–9,379) | 7,658 (7,362–8,649) | 1,437 (1,242–1,476) |
+| NGINX | 24,418 (21,586–24,492) | 17,410 (16,761–17,749) | 15,184 (15,034–15,436) | 10,973 (10,668–11,676) | 1,119 (1,114–1,309) |
+
+- NGINX delivers 2.3 times as many small files, 1.7 times as many over TLS, and forwards 1.4 to 1.6 times
+  as many requests. With a new connection for each request, 3lisx is ahead by a quarter.
+- The p99 latency is 11 to 15 ms with 3lisx and 5 to 11 ms with NGINX, about 77 ms for both with new
+  connections. No request failed.
+- 3lisx used 23 MiB of memory, NGINX 30.
+- Both servers are faster than on 2026-12-19, so the notebook was. Only numbers of the same run can be
+  compared.
+
+### Compared with the build before
+
+Four rounds of 8 seconds. Two scenarios are new: a file of 10 MiB over HTTP/1.1 and HTTP/2, both with
+TLS and 64 requests at a time.
+
+| Build | static-http | static-https | proxy-http | proxy-https | proxy-https-new | text-br | cached | large-https | large-http2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| before | 11,079 | 10,629 | 9,035 | 8,184 | 1,460 | 8,379 | 19,482 | 59 | 52 |
+| after | 10,550 | 9,288 | 8,079 | 7,617 | 1,425 | 8,631 | 19,594 | 56 | 48 |
+
+Large files are 5 to 7 % slower and need about 6 to 9 % more processor time. That is the price for less
+memory. The other differences are as large as those between two rounds. In an earlier run of the same
+kind, small files over TLS were 10 % faster with the new build instead of 13 % slower, so nothing can be
+said about them.
+
+A first version read files in parts of 32 KiB instead of 64. It made large files 22 % slower, because
+each part is read in another thread.
+
+## Memory under attack
+
+[`bench/attack.py`](../bench/attack.py) attacks 3lisx from 100 addresses, with the default limits
+([how](TESTING.md#memory-under-attack)). The memory is what systemd counts for `MemoryMax`, the process,
+its sockets and the kernel, at the highest moment. The service may use 2,048 MiB. Raw data in
+[`2026-12-20-attacks`](../bench/results/2026-12-20-attacks/after.csv).
+
+| Attack | Connections | Before, MiB | Now, MiB | An ordinary visitor meanwhile |
+| --- | ---: | ---: | ---: | --- |
+| Silent after one request, HTTP/1.1 | 10,000 | 360 | 361 | Status 200 |
+| The same, HTTP/2 | 10,000 | 395 | 395 | **No answer within 20 seconds** |
+| 60 KiB of headers that never end | 10,000 | 1,241 | 953 | Status 200 |
+| 32 requests with 60 KiB of headers each, HTTP/2 | 300 | 74 | 74 | Status 200 |
+| Files that nobody reads, HTTP/1.1 | 10,000 | **2,588** | 1,569 | **Status 503** |
+| The same, HTTP/2 | 300 | **2,238** | 775 | **Status 503** |
+| Answers of a backend that nobody reads, HTTP/1.1 | 10,000 | 677 | 424 | Status 200 |
+| The same, HTTP/2 | 300 | 183 | 80 | Status 200 |
+| Uploads of 1 MiB for a silent backend, HTTP/2 | 500 | 46 | 92 | Status 200 |
+| HTTP/2 files that nobody reads and unfinished headers together | 10,000 | **2,964** | 1,703 | **Status 503** |
+
+- Before, three of these attacks would have ended the service. 300 connections were enough for one of them.
+- Each unread answer kept up to 400 KiB: `hyper` accepts that much for HTTP/2, files were read into two
+  buffers, and Linux kept several MiB for a connection. Now there are limits for each of them.
+- The limits protect the memory, not the availability. Who has enough addresses for 10,000 connections
+  or 5,000 requests keeps visitors out, until silent clients are disconnected after about a minute.
+- The largest value leaves 17 % of `MemoryMax`. The cache (64 MiB), compressed files (32 MiB) and waiting
+  log lines were empty in these attacks and come in addition. Machines with less than 3 GiB of memory
+  should have lower [limits](ARCHITECTURE.md#limits) for `requests`.
+- Single runs of one attack differ: `files, HTTP/2` of the build before needed 1,809 MiB in one run
+  and 2,238 in another.
+
 ## Where the time goes
 
 Measured with `perf` and `strace`, each server with one worker on one core, forwarding
@@ -183,6 +255,6 @@ not stop other requests. Replacing `hyper` or the allocator would be a larger de
 
 - One notebook in a virtual machine, not a server. The numbers compare the servers with each
   other, they do not say what a server can do elsewhere.
-- Only HTTP/1.1 with small answers. HTTP/2, large files, many hosts, answers of backends that are
-  compressed, and slow clients are not measured.
+- Mostly HTTP/1.1 with small answers. HTTP/2 with small answers, many hosts and answers of backends that
+  are compressed are not measured. Large files are only compared with an earlier build, not with NGINX.
 - 3lisx writes its log, the others do not.

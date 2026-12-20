@@ -42,6 +42,7 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Starting TLS handshakes without end | | **Was possible**, now limited for each client before any cryptography | `overload.rs` |
 | Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit | `throttle.rs` |
 | Using up memory with large headers, many small answers or many answers at a time in the cache | | **Was possible**, now everything counts | `cache_memory.rs`, `cache/recording.rs` |
+| Using up memory by asking for large files and never reading them | CVE-2019-9517 | **Was possible**: 5,000 requests needed 2.5 GiB, more than the service may use. Now small buffers for each answer | `unread.rs`, `bench/attack.py` |
 | Overloading a backend at the moment when a popular page expires, or delaying others by going first and reading slowly | | **Was possible**, now one request goes to the backend, and others wait for 2 seconds at most | `cache.rs` |
 | Getting the answer for another visitor from the cache, because the backend writes `Private` or `No-Store` | | **Was possible**, now in any spelling | `cache.rs`, `cache_control.rs` |
 | Putting an answer into the cache with a body that is not part of the key ("fat GET") | | **Was possible**, now requests with a body never use the cache | `cache.rs` |
@@ -109,4 +110,7 @@ lists belong in the tests.
   `max_body_mib` is reached.
 - A download or a stream of events that is running goes on after its site was removed, until it ends
   or the address is closed. Only WebSocket connections end at once.
-- Memory use under attack is not measured.
+- 10,000 connections from 100 addresses, or 5,000 requests for files that nobody reads, keep other
+  visitors out for about a minute, longer if the attacker goes on. The memory stays below the limit of the
+  service ([measurements](PERFORMANCE.md#memory-under-attack)), with 17 % left in the worst attack. A
+  firewall or fail2ban has to block the addresses.

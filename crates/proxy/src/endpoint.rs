@@ -1,5 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+#[cfg(target_os = "linux")]
+use socket2::SockRef;
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::watch,
@@ -10,6 +12,10 @@ use tokio::{
 use crate::{connection::Connection, gate::Gate, limits::Limits, listener::Listener, log};
 
 const PAUSE_AFTER_ACCEPT_ERROR: Duration = Duration::from_millis(100);
+/// Bytes of each connection that Linux keeps until the client has room for them. Without it,
+/// several MiB. What is already on its way does not count, so downloads stay fast.
+#[cfg(target_os = "linux")]
+const UNSENT: u32 = 128 * 1024;
 
 /// An open address with the listener that currently answers there. Dropping it
 /// closes the address, running requests finish.
@@ -140,6 +146,8 @@ pub async fn accept(socket: &TcpListener) -> (TcpStream, SocketAddr) {
         match socket.accept().await {
             Ok((stream, client)) => {
                 let _ = stream.set_nodelay(true);
+                #[cfg(target_os = "linux")]
+                let _ = SockRef::from(&stream).set_tcp_notsent_lowat(UNSENT);
                 return (stream, client);
             }
             Err(e) => {

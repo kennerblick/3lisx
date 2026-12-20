@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const raw = join(process.argv[2], "raw");
-const scenarios = ["static-http", "static-https", "proxy-http", "proxy-https", "proxy-https-new", "text-br", "cached"];
+const scenarios = ["static-http", "static-https", "proxy-http", "proxy-https", "proxy-https-new", "text-br", "cached", "large-https", "large-http2"];
 const pattern = new RegExp(`^(.+?)-(${scenarios.join("|")})-\\d+\\.json$`);
 
 const processor = Object.fromEntries(

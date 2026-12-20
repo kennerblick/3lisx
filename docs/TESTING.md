@@ -51,7 +51,7 @@ A finding is stored below `fuzz/artifacts/`. Turn it into an ordinary test, then
 | --- | --- | --- |
 | Unit | Rules and edge cases, next to the code | now |
 | Command line | Exit codes and messages of the real executable | now |
-| Examples | Every file in `examples/` is valid | now |
+| Examples | Every file in `examples/` is valid; the one of 3lis.de answers like a real NGINX | now |
 | TLS | Every profile against OpenSSL, allowed and forbidden combinations; one test per certificate check | now |
 | Protocol | Request smuggling, malformed messages, limits, timeouts | now |
 | Integration | Server with real connections and a backend, HTTPS with `curl` | now |
@@ -146,6 +146,20 @@ requests per second, about a quarter of what 3lisx can answer there. Raw data in
   hours. Reloads did not add to it: in minutes with a reload it went down by 0.3 MiB in total.
   This looks like the allocator keeping freed memory, but four hours cannot rule out a slow
   leak. A run of several days would.
+
+## Memory under attack
+
+[`bench/attack.py`](../bench/attack.py) starts 3lisx with its default limits and attacks it from 100
+addresses with up to 10,000 connections: silent ones, unfinished headers, large headers, files and
+answers that nobody reads, uploads for a silent backend, and two of them together. It records the
+memory that systemd would count, and asks as an ordinary visitor. It needs Linux with cgroup v2 and
+root, so use a machine for tests:
+
+```sh
+sudo bench/attack.py target/release/3lisx results.csv
+```
+
+The results are in [PERFORMANCE.md](PERFORMANCE.md#memory-under-attack).
 
 ## CI
 

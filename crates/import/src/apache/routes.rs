@@ -1,7 +1,7 @@
 //! Follows a request in the order of Apache: rules of `mod_rewrite`, `ProxyPass`, `Redirect`,
 //! `Alias`, and at last the files in `DocumentRoot`.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::path::PathBuf;
 
 use super::{
     Context, Place, files, headers,
@@ -79,8 +79,6 @@ pub fn convert<'a>(context: &mut Context<'a>, server: &Server<'a>, place: &Place
     } = walk;
     let mut answer = arrange(&mut context.notes, &place.host, &candidates.0);
     answer.doubts.append(&mut doubts);
-    let mut seen = HashSet::new();
-    answer.doubts.retain(|doubt| seen.insert(doubt.clone()));
     answer
 }
 

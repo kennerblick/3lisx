@@ -7,23 +7,26 @@ use std::{
 };
 
 use hyper::body::{Body, Bytes, Frame, SizeHint};
-use tokio::{
-    fs::File,
-    io::{AsyncRead, ReadBuf},
-};
+use tokio::task::{JoinHandle, spawn_blocking};
 
-const CHUNK: usize = 64 * 1024;
+/// Every client that does not read its answer keeps one of these in memory. With half of it,
+/// large downloads need about a third more processor time.
+const CHUNK: u64 = 64 * 1024;
 /// Stays in memory until the client accepts it, so it must not be large.
 const SMALL: u64 = 8 * 1024;
+
+/// The file, to go on reading, and what was read.
+type Chunk = (fs::File, Vec<u8>);
 
 /// A part of a file, read while it is sent.
 pub struct FileBody {
     /// Already read, but not sent yet. Empty for large parts.
     beginning: Bytes,
-    file: File,
     /// Without the beginning.
     remaining: u64,
-    buffer: Vec<u8>,
+    /// Away while another thread reads.
+    file: Option<fs::File>,
+    reading: Option<JoinHandle<io::Result<Chunk>>>,
 }
 
 impl FileBody {
@@ -40,10 +43,17 @@ impl FileBody {
         Ok(Self {
             remaining: size - beginning.len() as u64,
             beginning: beginning.into(),
-            file: File::from_std(file),
-            buffer: Vec::new(),
+            file: Some(file),
+            reading: None,
         })
     }
+}
+
+/// The length was already announced, so the client has to notice if the file became shorter.
+fn read_chunk(mut file: fs::File, length: u64) -> io::Result<Chunk> {
+    let mut chunk = vec![0; usize::try_from(length).unwrap_or_default()];
+    file.read_exact(&mut chunk)?;
+    Ok((file, chunk))
 }
 
 impl Body for FileBody {
@@ -61,20 +71,18 @@ impl Body for FileBody {
         if self.remaining == 0 {
             return Poll::Ready(None);
         }
-        let this = &mut *self;
-        let wanted = usize::try_from(this.remaining).map_or(CHUNK, |rest| rest.min(CHUNK));
-        this.buffer.resize(wanted, 0);
-        let mut target = ReadBuf::new(&mut this.buffer);
-        ready!(Pin::new(&mut this.file).poll_read(cx, &mut target))?;
-        let length = target.filled().len();
-        if length == 0 {
-            // The length was already announced, so the client has to notice.
-            let error = io::Error::new(io::ErrorKind::UnexpectedEof, "the file became shorter");
-            return Poll::Ready(Some(Err(error)));
+        if let Some(file) = self.file.take() {
+            let length = self.remaining.min(CHUNK);
+            self.reading = Some(spawn_blocking(move || read_chunk(file, length)));
         }
-        let mut chunk = std::mem::take(&mut this.buffer);
-        chunk.truncate(length);
-        this.remaining -= u64::try_from(length).unwrap_or(this.remaining);
+        let Some(reading) = &mut self.reading else {
+            return Poll::Ready(None);
+        };
+        let read = ready!(Pin::new(reading).poll(cx));
+        self.reading = None;
+        let (file, chunk) = read.map_err(io::Error::other)??;
+        self.file = Some(file);
+        self.remaining -= chunk.len() as u64;
         Poll::Ready(Some(Ok(Frame::data(chunk.into()))))
     }
 

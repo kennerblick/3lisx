@@ -33,6 +33,18 @@ when its criterion is met by automated tests and its documentation exists.
 [SECURITY_REVIEW.md](SECURITY_REVIEW.md), and their findings are resolved. Who reviews is a
 decision of the maintainer.
 
+## Faster, after the review
+
+What is missing for "especially fast", in this order. None of it is promised, each needs a
+measurement before and after ([PERFORMANCE.md](PERFORMANCE.md)).
+
+| Step | Why | Why not yet |
+| --- | --- | --- |
+| Less work for each request | Small answers are where 3lisx is behind NGINX, and the time goes into user space: log, headers, allocations, changes between threads | Needs a profile for each step, small gains |
+| Files without a copy (`sendfile`, `splice`) | Large files cost several copies and a change of threads for each 64 KiB | Only helps without TLS, or with TLS in the kernel. That gives the kernel the keys, and `hyper` has no interface for it. Reading with `io_uring` is the alternative |
+| HTTP/3 | Faster over bad networks, because lost packets only stop one stream | The library `h3` calls itself experimental ([ADR-0009](DECISIONS.md#adr-0009-http3-comes-late)). UDP also needs limits of its own against false addresses |
+| OCSP stapling | Saves browsers a question to the authority | Probably never: [Let's Encrypt switched OCSP off](https://letsencrypt.org/2025/08/06/ocsp-service-has-reached-end-of-life) on 2025-08-06 and uses lists of revoked certificates. Only useful with other authorities |
+
 ## Documents that follow with their feature
 
 `QUICKSTART.md`, `CONFIGURATION.md`,

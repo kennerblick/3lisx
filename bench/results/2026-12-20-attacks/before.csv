@@ -1,0 +1,11 @@
+attack,connections,refused,seconds,before_mib,highest_mib,process_mib,sockets_mib,kernel_mib,after_mib,visitor,server
+idle,10000,0,26,1,360,321,0,39,318,200 after 1.996192 s,running
+idle-http2,10000,0,21,1,395,356,0,39,358,000 after 20.002196 s,running
+unfinished-heads,10000,0,40,1,1241,1206,0,35,333,200 after 0.009749 s,running
+large-heads-http2,300,0,4,1,74,72,0,2,72,200 after 0.006710 s,running
+unread-files,10000,0,60,1,2588,1950,599,39,1599,503 after 0.007013 s,running
+unread-files-http2,300,0,1,2,2238,1838,390,10,690,503 after 0.040772 s,running
+unread-answers,10000,0,26,2,677,342,297,38,341,200 after 1.169207 s,running
+unread-answers-http2,300,0,1,1,183,78,103,2,76,200 after 0.007409 s,running
+uploads-http2,500,0,4,1,46,12,33,1,14,200 after 0.007354 s,running
+mixed,10000,0,74,2,2964,2554,372,38,2266,503 after 0.012602 s,running
