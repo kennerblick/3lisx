@@ -61,7 +61,7 @@ Ordered by what an attacker on the internet reaches without any account.
 | Management API and GUI | Login, sessions, second factor, CSRF, roles, Content Security Policy | `crates/admin/src` | `roles.rs`, `login.rs`, `second_factor.rs`, `admin.rs`, `management_limits.rs`, `openapi.rs`, browser tests in `web/tests` |
 | Control socket | Rights of local users, conflicting changes | `cli/src/control.rs`, `cli/src/control/socket.rs` | `control.rs` |
 | ACME | Answers of the authority, storage of account and certificate keys | `crates/certs` | `acme.rs` against Pebble, `schedule.rs` |
-| Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` | `crates/migrate` | `migrate.sh` |
+| Migration assistant | Runs as root, stops and starts services, writes to `/etc/3lisx` ([ADR-0054](DECISIONS.md#adr-0054-what-the-migration-assistant-trusts)) | `crates/migrate` | `switch.rs`, `trial.rs`, `migrate.sh` |
 | Importers | Parse foreign configuration files given by an operator, not part of the server | `crates/import` | `crates/migrate/tests/import`, `crates/import/tests`, six fuzz targets |
 | Packaging | Rights in systemd, the container and the Debian package | `packaging/` | `service.sh`, `container.sh`, `deb.sh`, `upgrade.sh` |
 
@@ -123,6 +123,13 @@ without the change, as far as it can be tested. The attacks are in [KNOWN_ATTACK
 | Importers and survey without limits, installer without proof of origin, readable configuration | [#86](https://github.com/kennerblick/3lisx/pull/86) |
 | Any port in `Host`, endless answers to checks, documents that promised too much | [#87](https://github.com/kennerblick/3lisx/pull/87) |
 | Answers that nobody reads used more memory than the service may have | [#88](https://github.com/kennerblick/3lisx/pull/88) |
+
+Meta Muse, another AI system, reviewed the code after that. It does not replace a review by people
+either. The same rules apply to its findings:
+
+| Finding | Fixed in |
+| --- | --- |
+| Migration assistant: forged records, links followed as root, a trial with fewer restrictions | [#91](https://github.com/kennerblick/3lisx/pull/91) |
 
 ### From the external review
 

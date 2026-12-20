@@ -35,6 +35,11 @@ impl Kind {
         }
     }
 
+    /// Whether this is the unit of a web server.
+    pub fn has_unit(name: &str) -> bool {
+        Self::ALL.iter().any(|kind| kind.units().contains(&name))
+    }
+
     /// Where distributions put the configuration.
     fn usual_files(self) -> &'static [&'static str] {
         match self {

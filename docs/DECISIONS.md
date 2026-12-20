@@ -62,6 +62,7 @@ not rewritten; a new one replaces them.
 | [0051](#adr-0051-port-in-the-host) | Only the port of the listener or the usual one in `Host` | Accepted |
 | [0052](#adr-0052-pauses-within-an-answer) | `idle_seconds` for a route, pings do not count | Accepted |
 | [0053](#adr-0053-tls-profile-hybrid-p384) | TLS profile `hybrid-p384`: hybrid groups and P-384, no X25519 alone | Accepted |
+| [0054](#adr-0054-what-the-migration-assistant-trusts) | `3lisx-migrate` only trusts its own record, the trial has the restrictions of the service | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1529,3 +1530,38 @@ they do not fall back to another profile.
 **Proof.** Tests with OpenSSL negotiate each of the three groups, also for a client that first sends only a
 key for X25519, and make sure that X25519 alone, P-256 alone and TLS 1.2 are refused. Further tests make
 sure that the groups of the other profiles stay as they are.
+
+## ADR-0054: What the migration assistant trusts
+
+**Status:** accepted, 2026-12-20
+
+**Context.** `3lisx-migrate` runs as root. The record of a switch was in `/var/lib/3lisx`, which belongs
+to the user of the service. Whoever controls the service could have written a record that names any
+service, also as a path to a unit file of their own. Root would have started it, once an administrator
+agreed to switch back. Files in `/etc/3lisx` were written through links that the user of the management
+could have left there. The trial ran with the rights of the service, but without its restrictions, and
+was reachable from outside.
+
+| Option | Assessment |
+| --- | --- |
+| Check only the contents of the record | Stops foreign services. The service could still choose which web server runs. |
+| A directory only for root, without checking the contents | Enough today. One mistake with the rights, and root starts any service again. |
+| Both | A few more lines. Each one holds without the other. |
+
+**Decision.**
+
+- The record is `/var/lib/3lisx-migrate/record`, in a directory only for root. Owner, rights and links are
+  checked each time.
+- It may only name the known web servers and `3lisx.service`, in exactly the form that the assistant
+  writes. Anything else is an error, and no service is touched. A switch that could not be undone
+  later does not begin.
+- The assistant replaces files and never writes into existing ones, so links are not followed.
+- A result that 3lisx would refuse never becomes `config.toml`.
+- The trial takes its restrictions from the service file that the same build installs. New ones apply to
+  both, unless the code lists them as an exception.
+- The trial listens on the loopback address, unless the administrator decides otherwise.
+
+**Consequence.** Records of earlier builds are not read; no version with them was released. The trial asks one
+more question. Two listeners with the same port on different addresses collide on the loopback address.
+Then there is no trial, unless it may be reached from outside. Changes that an administrator makes
+to the service with `systemctl edit` do not apply to the trial.
