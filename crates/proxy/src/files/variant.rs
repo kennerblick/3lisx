@@ -6,10 +6,11 @@ use std::{
     thread,
 };
 
-use hyper::{HeaderMap, body::Bytes};
+use hyper::body::Bytes;
 use tokio::sync::Semaphore;
 
 use super::{
+    Question,
     conditions::Version,
     identity::Identity,
     open::{Found, open},
@@ -39,11 +40,11 @@ pub enum Content {
 }
 
 /// The best form that the client accepts, or `None` for the original.
-pub fn find(root: &Path, headers: &HeaderMap, name: &str, metadata: &Metadata) -> Option<Variant> {
-    let codings = compression::accepted(headers);
+pub fn find(root: &Path, question: &Question, name: &str, metadata: &Metadata) -> Option<Variant> {
+    let codings = compression::accepted(&question.headers);
     let stored = codings
         .iter()
-        .find_map(|coding| stored(root, name, metadata, *coding));
+        .find_map(|coding| stored(root, question, name, metadata, *coding));
     if stored.is_some() {
         return stored;
     }
@@ -58,8 +59,15 @@ pub fn find(root: &Path, headers: &HeaderMap, name: &str, metadata: &Metadata) -
 
 /// A copy such as `a.css.br`. An older copy than the original is ignored, it is probably
 /// forgotten.
-fn stored(root: &Path, name: &str, original: &Metadata, coding: Coding) -> Option<Variant> {
-    let Ok(Found::File(file)) = open(root, &format!("{name}{}", coding.suffix())) else {
+fn stored(
+    root: &Path,
+    question: &Question,
+    name: &str,
+    original: &Metadata,
+    coding: Coding,
+) -> Option<Variant> {
+    let copy = format!("{name}{}", coding.suffix());
+    let Ok(Found::File(file)) = open(root, &copy, &question.programs) else {
         return None;
     };
     let metadata = file.metadata().ok()?;

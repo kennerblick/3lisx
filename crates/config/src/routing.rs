@@ -140,7 +140,7 @@ fn ends_with(segment: &[u8], ending: &str) -> bool {
 }
 
 /// Whether a file may contain the source code of a program: PHP, or one of the endings that
-/// `Site::program_endings` returns.
+/// `Config::program_endings` returns.
 pub fn is_program(name: &str, endings: &[String]) -> bool {
     is_php(name) || endings.iter().any(|ending| has_ending(name, ending))
 }

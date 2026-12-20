@@ -102,17 +102,18 @@ impl Files {
             return Ok(response);
         }
         let name = file_name(path).ok_or_else(|| not_found("not a public name"))?;
-        let (names, programs) = (self.candidates(name), self.programs.clone());
+        let names = self.candidates(name);
         let root = self.root.clone();
         let question = Question {
             is_head: request.method() == Method::HEAD,
             headers: request.headers().clone(),
+            programs: self.programs.clone(),
             compressor: self.compressor.clone(),
         };
         // One task for everything, because each change of the thread costs more than
         // reading a small file.
         let response = blocking(move || {
-            let (name, found) = open_first(&root, names, &programs)?;
+            let (name, found) = open_first(&root, names, &question.programs)?;
             match found {
                 Found::File(file) => question.answer(&root, &name, file).map(Some),
                 Found::Directory => Ok(None),
@@ -141,7 +142,7 @@ fn open_first(
             missing = not_found("the source code of programs is not delivered");
             continue;
         }
-        match open(root, &name) {
+        match open(root, &name, programs) {
             Ok(found) => return Ok((name, found)),
             Err(refusal) if refusal.is_not_found() => missing = refusal,
             Err(refusal) => return Err(refusal),
@@ -169,6 +170,7 @@ pub fn is_hidden(path: &str) -> bool {
 struct Question {
     is_head: bool,
     headers: HeaderMap,
+    programs: Arc<[String]>,
     compressor: Arc<Compressor>,
 }
 
@@ -180,7 +182,7 @@ impl Question {
         // Parts are counted in the original, so they stay uncompressed.
         if is_worth_it
             && !self.headers.contains_key(RANGE)
-            && let Some(variant) = variant::find(root, &self.headers, name, &metadata)
+            && let Some(variant) = variant::find(root, self, name, &metadata)
             && let Some(response) = self.answer_compressed(&kind, variant, &file, &metadata)?
         {
             return Ok(response);
@@ -405,6 +407,7 @@ mod tests {
                 let question = Question {
                     is_head,
                     headers,
+                    programs: Arc::default(),
                     compressor: self.compressor.clone(),
                 };
                 let file = File::open(self.root.join(NAME)).unwrap();

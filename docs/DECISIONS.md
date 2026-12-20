@@ -64,6 +64,7 @@ not rewritten; a new one replaces them.
 | [0053](#adr-0053-tls-profile-hybrid-p384) | TLS profile `hybrid-p384`: hybrid groups and P-384, no X25519 alone | Accepted |
 | [0054](#adr-0054-what-the-migration-assistant-trusts) | `3lisx-migrate` only trusts its own record, the trial has the restrictions of the service | Accepted |
 | [0055](#adr-0055-what-backends-could-misread) | Usual headers with names of users always removed, spellings of protected paths refused, sites share no cached answers | Accepted |
+| [0056](#adr-0056-files-behind-links) | Links, other sites and foreign sockets show no hidden files, source code or requests | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1615,3 +1616,38 @@ are no trusted proxies yet, and nothing would tell them from a visitor. Configur
 `Authorization`, `Proxy-Authorization`, `Content-Type`, `Content-Encoding` or `Set-Cookie` are refused with
 the reason. Backends can have rules that nobody here knows, for example short names of files in
 Windows (`ADMIN~1`). The safe way stays to protect the whole site and to open single paths with `public`.
+
+## ADR-0056: Files behind links
+
+**Status:** accepted, 2026-12-20
+
+**Context.** Hidden files and the source code of programs were recognised by the requested name. A link
+`public.txt` to `.env` in the same directory delivered it, as did the copy `a.css.gz` of a style sheet. Files were
+looked at before they were opened, so one that was exchanged for a named pipe in between kept a
+thread for ever. The source code of other programs than PHP was only protected by a route with an `ending`, not by
+one for a single script, and not from other sites with the same directory.
+
+| How to find the real name | Assessment |
+| --- | --- |
+| Forbid links | Simple, but the usual way to activate a new release inside a site. |
+| Resolve the name, then open the result | Between both, somebody can exchange a link again. |
+| Open the file, then ask the operating system for the name of what is open | No gap. Needs `/proc`, which every system with systemd and every container has. |
+
+| Which endings to protect | Assessment |
+| --- | --- |
+| Those of all sites | One site that runs `.html` as a script would take all pages of the others away. |
+| Those of the site, and of scripts in the same directories | Only where the file can really be a script. |
+
+**Decision.** The last one in both tables.
+
+- Files are opened without waiting, and then checked to be regular ones.
+- Directories at the top that begin with two dots are no reason to refuse a file behind a link: a
+  ConfigMap of Kubernetes consists of such links.
+- A script may send 16 MiB of messages for the log, and then it ends. It did not stop others
+  before either, because Tokio interrupts a task that always finds something to read. But it kept a
+  processor busy until the time limit.
+- The server behind a socket in a directory that everybody can write to has to belong to root or the user of 3lisx.
+
+**Consequence.** Without `/proc`, files get status 404 or 500. A site that delivers files with the ending of one of its
+single scripts as text no longer does so; the check warns about it. Hard links stay possible, because
+nothing tells them from the original. Reserving one user for each web application limits who can create them.

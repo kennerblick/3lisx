@@ -123,6 +123,14 @@ pub struct CertificateFiles {
 }
 
 impl Config {
+    /// Those of `site`, and of scripts of other sites that are also its files.
+    pub fn program_endings(&self, site: &Site) -> Vec<String> {
+        let others = self.sites.iter().flat_map(|site| &site.routes);
+        let shared = others.filter(|route| site.shares_files_with(route));
+        let shared = shared.filter_map(|route| route.ending.clone().or(route.script_ending()));
+        site.program_endings().into_iter().chain(shared).collect()
+    }
+
     /// Roughly how many entries it has. Long paths count more than once.
     pub fn size(&self) -> usize {
         let of_route = |route: &Route| 1 + route.path.len() / 100;
@@ -294,7 +302,21 @@ impl Site {
     /// Files with these endings are meant for a backend, so nobody may see their content.
     pub fn program_endings(&self) -> Vec<String> {
         let routes = self.routes.iter().filter(|route| route.root.is_none());
-        routes.filter_map(|route| route.ending.clone()).collect()
+        let endings = routes.filter_map(|route| route.ending.clone().or(route.script_ending()));
+        endings.collect()
+    }
+
+    /// Whether files of the site could be scripts of `route`, which can belong to another site.
+    pub fn shares_files_with(&self, route: &Route) -> bool {
+        let slash = |path: &str| format!("{}/", path.trim_end_matches('/'));
+        let Some(scripts) = route.script_root.as_deref().map(slash) else {
+            return false;
+        };
+        let mut roots = self.routes.iter().filter_map(|r| r.root.as_deref());
+        roots.any(|root| {
+            let root = slash(root);
+            root.starts_with(&scripts) || scripts.starts_with(&root)
+        })
     }
 
     const DEFAULT_MAX_BODY_MIB: u32 = 100;
@@ -376,6 +398,15 @@ pub struct Route {
 }
 
 impl Route {
+    /// Such as `.py`, if the route is for a single script.
+    pub fn script_ending(&self) -> Option<String> {
+        let name = self.path.rsplit('/').next().unwrap_or_default();
+        let (_, ending) = name.rsplit_once('.')?;
+        let is_usual = !ending.is_empty() && ending.bytes().all(|b| b.is_ascii_alphanumeric());
+        let is_script = self.exact && self.script_root.is_some();
+        (is_script && is_usual).then(|| format!(".{}", ending.to_ascii_lowercase()))
+    }
+
     pub fn index_files(&self) -> Vec<String> {
         let default = || vec!["index.html".into()];
         self.index.clone().unwrap_or_else(default)

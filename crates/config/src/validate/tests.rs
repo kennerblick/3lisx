@@ -569,6 +569,39 @@ fn overlooked_results_of_routes_are_warnings() {
     }
 }
 
+#[test]
+fn source_code_of_single_scripts_is_protected() {
+    let config = |script: &str, root: &str| {
+        let text = format!(
+            "version = 1\n{PHP}\
+             [[site]]\nhosts = [\"a.example\"]\nlisteners = []\n\
+             [[site.route]]\npath = \"{script}\"\nexact = true\nupstream = \"php\"\n\
+             script_root = \"/srv/www\"\n\
+             [[site]]\nhosts = [\"b.example\"]\nlisteners = []\n\
+             [[site.route]]\npath = \"/\"\nroot = \"{root}\"\n"
+        );
+        crate::parse(&text).unwrap()
+    };
+    let warnings = |config: &crate::Config| {
+        let problems = validate(config).into_iter();
+        let problems = problems.filter(|p| p.at == "site[0].route[0]");
+        problems.map(|p| p.message).collect::<Vec<_>>()
+    };
+    for root in ["/srv/www", "/srv/www/", "/srv", "/srv/www/app", "/"] {
+        let config = config("/app/run.PY", root);
+        assert_eq!(config.program_endings(&config.sites[1]), [".py"], "{root}");
+        assert!(warnings(&config)[0].contains("any .py files"), "{root}");
+    }
+    for root in ["/srv/www2", "/var"] {
+        let config = config("/app/run.py", root);
+        assert!(config.program_endings(&config.sites[1]).is_empty());
+        assert_eq!(config.program_endings(&config.sites[0]), [".py"]);
+        assert!(warnings(&config).is_empty());
+    }
+    assert!(warnings(&config("/a.php", "/srv/www")).is_empty());
+    assert!(warnings(&config("/run", "/srv/www"))[0].contains("no ending"));
+}
+
 const PHP: &str = "[[upstream]]\nname = \"php\"\nservers = [\"fastcgi:///run/php.sock\"]\n";
 
 #[test]

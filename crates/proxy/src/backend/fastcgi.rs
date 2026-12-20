@@ -51,7 +51,11 @@ impl Socket {
                 Ok(Box::new(stream))
             }
             #[cfg(unix)]
-            Self::Unix(path) => Ok(Box::new(tokio::net::UnixStream::connect(path).await?)),
+            Self::Unix(path) => {
+                let stream = tokio::net::UnixStream::connect(path).await?;
+                check_owner(path, stream.peer_cred()?.uid()).await?;
+                Ok(Box::new(stream))
+            }
             #[cfg(not(unix))]
             Self::Unix(_) => Err(io::ErrorKind::Unsupported.into()),
         }
@@ -60,6 +64,27 @@ impl Socket {
     async fn connect_within(&self, limit: Duration) -> io::Result<Box<dyn Stream>> {
         let result = timeout(limit, self.connect()).await;
         result.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+    }
+}
+
+/// Where everybody can create files, anybody could have put a socket in place of the real one
+/// and would get all requests, with passwords and cookies.
+#[cfg(unix)]
+async fn check_owner(path: &std::path::Path, server: u32) -> io::Result<()> {
+    if server == 0 || server == rustix::process::geteuid().as_raw() {
+        return Ok(());
+    }
+    let directory = tokio::fs::metadata(path.parent().unwrap_or(path)).await?;
+    let mode = std::os::unix::fs::MetadataExt::mode(&directory);
+    match mode & 0o002 {
+        0 => Ok(()),
+        _ => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "user {server} could have put the socket there, because everybody can write to \
+                 its directory"
+            ),
+        )),
     }
 }
 
@@ -104,5 +129,36 @@ impl Upstream {
             }
         }
         Err(Refusal::new(StatusCode::BAD_GATEWAY, failure))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{
+        fs::{self, Permissions},
+        os::unix::fs::PermissionsExt,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn sockets_of_strangers_are_not_used() {
+        let name = format!("elisx-owner-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        fs::create_dir(&directory).unwrap();
+        let allow = |mode| fs::set_permissions(&directory, Permissions::from_mode(mode)).unwrap();
+        let socket = directory.join("php.sock");
+        let own = rustix::process::geteuid().as_raw();
+        let stranger = own + 1;
+
+        allow(0o755);
+        assert!(check_owner(&socket, stranger).await.is_ok());
+        for mode in [0o777, 0o1777] {
+            allow(mode);
+            assert!(check_owner(&socket, stranger).await.is_err());
+            assert!(check_owner(&socket, own).await.is_ok());
+            assert!(check_owner(&socket, 0).await.is_ok());
+        }
+        fs::remove_dir(&directory).unwrap();
     }
 }

@@ -4,7 +4,17 @@
 
 mod common;
 
-use std::{fs, os::unix::fs::symlink, path::PathBuf, process::Command, sync::Arc, time::Duration};
+use std::{
+    fs,
+    os::unix::{fs::symlink, net::UnixListener},
+    path::PathBuf,
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use common::{BIG, Backend, Proxy, get, plain_config, read_all, status};
 use elisx_proxy::Limits;
@@ -158,6 +168,98 @@ async fn nothing_outside_is_served() {
     assert_eq!(body(&site.proxy.get("/inside.txt").await), "0123456789");
 }
 
+/// The names are harmless, the files behind them are not.
+#[tokio::test]
+async fn links_do_not_give_secrets_another_name() {
+    let site = Site::start("alias");
+    for name in [".env", "config.php", "static/.env.gz"] {
+        fs::write(site.public(name), SECRET.repeat(100)).unwrap();
+    }
+    let style = site.public("static/a.css");
+    fs::write(&style, "a { color: red }".repeat(100)).unwrap();
+    fs::create_dir(site.public("app")).unwrap();
+    for (target, link) in [
+        (".env", "public.txt"),
+        ("public.txt", "twice.txt"),
+        (".git", "folder"),
+        ("config.php", "source.txt"),
+        ("../config.php", "app/index.html"),
+        (".env.gz", "static/a.css.gz"),
+    ] {
+        symlink(target, site.public(link)).unwrap();
+    }
+    for path in [
+        "/public.txt",
+        "/twice.txt",
+        "/folder/config",
+        "/source.txt",
+        "/app/",
+    ] {
+        let response = site.proxy.get(path).await;
+        assert_eq!(status(&response), "404", "{path}");
+        assert!(!response.contains(SECRET), "{path}");
+    }
+    let response = site.ask("GET", "/static/a.css", "Accept-Encoding: gzip\r\n");
+    let response = response.await;
+    assert_eq!(status(&response), "200");
+    assert!(!response.contains(SECRET), "{response}");
+
+    // As Kubernetes delivers a ConfigMap.
+    fs::create_dir(site.public("..2026_01_01")).unwrap();
+    fs::write(site.public("..2026_01_01/page.html"), "page").unwrap();
+    symlink("..2026_01_01", site.public("..data")).unwrap();
+    symlink("..data/page.html", site.public("page.html")).unwrap();
+    assert_eq!(body(&site.proxy.get("/page.html").await), "page");
+    assert_eq!(status(&site.proxy.get("/..data/page.html").await), "404");
+}
+
+/// Somebody exchanges a file again and again, between its check and its use at some time.
+#[tokio::test(flavor = "multi_thread")]
+async fn exchanged_files_neither_block_nor_show_secrets() {
+    let site = Site::start("exchange");
+    fs::write(site.public(".env"), SECRET).unwrap();
+    let pipe = site.public("pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (name, new) = (site.public("changing.txt"), site.public("new"));
+    symlink("static/a.txt", &name).unwrap();
+    let is_done = Arc::new(AtomicBool::new(false));
+    let exchange = std::thread::spawn({
+        let is_done = is_done.clone();
+        move || {
+            for target in ["pipe", "static/a.txt", ".env", "static/a.txt"]
+                .iter()
+                .cycle()
+            {
+                symlink(target, &new).unwrap();
+                fs::rename(&new, &name).unwrap();
+                if is_done.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
+        }
+    });
+    let mut served = 0;
+    for _ in 0..2000 {
+        let response = timeout(Duration::from_secs(5), site.proxy.get("/changing.txt"));
+        let response = response.await.unwrap();
+        assert!(!response.contains(SECRET), "{response}");
+        match status(&response) {
+            "200" => served += 1,
+            // While names change all the time, `cap-std` sometimes opens the root instead.
+            found => assert!(["404", "307"].contains(&found), "{response}"),
+        }
+    }
+    is_done.store(true, Ordering::Relaxed);
+    exchange.join().unwrap();
+    assert!((1..2000).contains(&served), "nothing was exchanged");
+}
+
 #[tokio::test]
 async fn unsuitable_names_give_404() {
     let site = Site::start("unsuitable");
@@ -171,6 +273,7 @@ async fn unsuitable_names_give_404() {
     );
     fs::create_dir_all(site.public("static/index.html")).unwrap();
     let long = format!("/{}", "x".repeat(5000));
+    let _socket = UnixListener::bind(site.public("socket")).unwrap();
 
     for path in [
         "/missing",
@@ -178,6 +281,7 @@ async fn unsuitable_names_give_404() {
         "/static/a.txt/x",
         "/static%2fa.txt",
         "/pipe",
+        "/socket",
         "/static/",
         &long,
     ] {
