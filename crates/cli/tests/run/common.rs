@@ -61,13 +61,12 @@ impl Running {
     pub fn wait_for(&mut self, event: &str) {
         let end = Instant::now() + PATIENCE;
         let mut seen = Vec::new();
-        while let Ok(line) = self.log.recv_timeout(end - Instant::now().min(end)) {
-            if parse(&line)["event"] == event {
-                return;
-            }
+        let mut found = false;
+        while !found && let Ok(line) = self.log.recv_timeout(end - Instant::now().min(end)) {
+            found = parse(&line)["event"] == event;
             seen.push(line);
         }
-        panic!("no {event:?}, but\n{}", seen.join("\n"));
+        assert!(found, "no {event:?}, but\n{}", seen.join("\n"));
     }
 
     pub fn signal(&self, name: &str) {
