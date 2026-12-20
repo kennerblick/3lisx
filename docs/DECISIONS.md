@@ -61,6 +61,7 @@ not rewritten; a new one replaces them.
 | [0050](#adr-0050-rights-and-limits-of-the-services) | Directories only for the server and the management, limits for both services | Accepted |
 | [0051](#adr-0051-port-in-the-host) | Only the port of the listener or the usual one in `Host` | Accepted |
 | [0052](#adr-0052-pauses-within-an-answer) | `idle_seconds` for a route, pings do not count | Accepted |
+| [0053](#adr-0053-tls-profile-hybrid-p384) | TLS profile `hybrid-p384`: hybrid groups and P-384, no X25519 alone | Proposed |
 
 ## ADR-0001: Rust
 
@@ -1474,3 +1475,54 @@ translate the limits of other servers, but name the setting.
 **Consequence.** Each open answer occupies one of `max_requests` of its upstream, so such routes
 need a higher value there. A client that vanishes without a word is noticed with the next event, or
 after `idle_seconds`.
+
+## ADR-0053: TLS profile hybrid-p384
+
+**Context.** Some operators want hybrid key exchange for every client that has it, and of the classical
+groups only P-384. `modern` also accepts X25519 alone, `strict` accepts no classical group and locks
+out all clients without hybrid key exchange. Nothing lies between them.
+
+What was measured, on the development machine with `rustls` 0.23.49:
+
+- Chromium 160 and Firefox 162 offer `X25519MLKEM768`, X25519, P-256 and P-384, but send no key for
+  P-384. A server that only accepts P-384 has to ask for one, which costs one more round trip. Both
+  then load the page. Safari was not tested.
+- The server needs five to nine times as long for a key exchange with P-384 as with X25519: 1.6 to 2.2 ms
+  instead of 0.3 ms.
+
+| Option | Assessment |
+| --- | --- |
+| No new profile | Nothing to build or to test. Operators with this requirement cannot use 3lisx. |
+| A list of groups in the configuration | Fits every requirement. Not every combination can be tested, and a list that was good once grows old unnoticed. Contradicts the rule of no switches for single algorithms. |
+| `modern` without X25519 | No new name. Existing configurations would change their meaning and lock out clients without being asked. |
+| `strict` with P-384 | No new name. Weakens a profile whose users rely on hybrid key exchange for every connection. |
+| A fourth profile | One more column to test. Existing profiles stay as they are. |
+
+**Decision.** The last one, `tls_profile = "hybrid-p384"`:
+
+| | `hybrid-p384` |
+| --- | --- |
+| Protocol | TLS 1.3 |
+| Groups, in this order | `X25519MLKEM768`, `SecP384r1MLKEM1024`, P-384 |
+| Ciphers, certificate keys | as `modern` |
+| Who is locked out | Clients that have neither hybrid key exchange nor P-384 |
+
+- `modern` remains the default. The other profiles do not change.
+- `3lisx check` warns that some clients are locked out, as it does for `strict`.
+- Certificate keys stay as in `modern`, because ECDSA P-256 is what Certbot creates by default. Who
+  wants P-384 there as well orders such a certificate; the profile does not demand it.
+- The profile is only for listeners. The management address and connections to backends keep the
+  algorithms of `modern`.
+- The importers do not choose the profile. Where a setting for groups is left out, their note names it.
+
+**Consequence.** Clients with hybrid key exchange notice nothing. All others pay with a round trip and
+the server with processor time. An attacker gains nothing new by this, because all profiles with
+classical groups already accept P-384. The profile is **no** protection against later decryption: a
+connection with P-384 alone can be recorded and decrypted with a capable quantum computer, like one with
+X25519. Only `strict` prevents that. The metric `elisx_tls_handshakes_total` shows under `modern`
+how many clients use X25519 alone, but not how many of them also have P-384. Earlier versions of 3lisx
+refuse a configuration with the new name, they do not fall back to another profile.
+
+**Proof.** Tests with OpenSSL negotiate each of the three groups, also for a client that first sends only a
+key for X25519, and make sure that X25519 alone, P-256 alone and TLS 1.2 are refused. Further tests make
+sure that the groups of the other profiles stay as they are.
