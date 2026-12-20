@@ -904,3 +904,10 @@ fn inner_locations_come_before_those_around_them() {
         "root /srv; location /a/ { alias /other/a/; location /a/b/ { } }"
     ));
 }
+
+#[test]
+fn the_profile_for_the_key_exchange_is_named() {
+    let (import, _) = import("server { server_name a; root /srv; ssl_ecdh_curve secp384r1; }");
+    let expected = "ssl_ecdh_curve: tls_profile decides";
+    assert!(notes(&import).contains(expected), "{}", notes(&import));
+}

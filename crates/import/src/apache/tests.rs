@@ -650,3 +650,10 @@ fn mistakes_name_their_line() {
         assert!(message.contains(expected), "{message}");
     }
 }
+
+#[test]
+fn the_profile_for_the_key_exchange_is_named() {
+    let (import, _) = import(&host("SSLECCurve secp384r1\nProxyPass / http://app:1/"));
+    let found = notes(&import).to_lowercase();
+    assert!(found.contains("ssleccurve: tls_profile decides"), "{found}");
+}

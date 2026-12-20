@@ -600,3 +600,14 @@ fn mistakes_name_the_line() {
                 use_backend \"$A\" if { hdr(host) a.example }\nbackend one\nserver s one:1";
     assert_eq!(sites(text), ["a.example http"]);
 }
+
+#[test]
+fn the_profile_for_the_key_exchange_is_named() {
+    for setting in ["curves", "ecdhe"] {
+        let (import, _) = import(&frontend(&format!(
+            "bind *:443 ssl crt /certs {setting} secp384r1\nuse_backend one if host"
+        )));
+        let notes = notes(&import);
+        assert!(notes.contains("tls_profile decides"), "{setting}: {notes}");
+    }
+}

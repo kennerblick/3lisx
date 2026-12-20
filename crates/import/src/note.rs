@@ -1,5 +1,8 @@
 use std::{collections::HashSet, fmt, sync::Arc};
 
+pub const KEY_EXCHANGE: &str = "tls_profile decides about the key exchange: \"hybrid-p384\" does not \
+                                accept X25519 alone, the default \"modern\" does";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
     /// Missing in the active part of the result.

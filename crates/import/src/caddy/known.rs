@@ -3,6 +3,7 @@
 
 use crate::{
     Level::{self, Differs, LeftOut, NotNeeded},
+    note::KEY_EXCHANGE,
     route::COMPRESSION,
 };
 
@@ -94,12 +95,8 @@ const GROUPS: &[Group] = &[
         "placeholders are not supported, every place that needs one has its own note",
         "map vars",
     ),
-    (
-        "tls",
-        Differs,
-        STRONG,
-        "alpn ciphers curves key_type protocols",
-    ),
+    ("tls", Differs, STRONG, "alpn ciphers key_type protocols"),
+    ("tls", Differs, KEY_EXCHANGE, "curves"),
     (
         "tls",
         Differs,

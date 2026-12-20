@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use elisx_config::TlsProfile::{self, Compatibility, Modern, Strict};
+use elisx_config::TlsProfile::{self, Compatibility, HybridP384, Modern, Strict};
 use rcgen::{
     CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384, PKCS_ML_DSA_65, PKCS_RSA_SHA256, RsaKeySize,
 };
@@ -19,7 +19,7 @@ use rustls::{
     sign::CertifiedKey,
 };
 
-const PROFILES: [TlsProfile; 3] = [Strict, Modern, Compatibility];
+const PROFILES: [TlsProfile; 4] = [Strict, HybridP384, Modern, Compatibility];
 
 fn config(profile: TlsProfile, key: &KeyPair) -> Arc<ServerConfig> {
     let certificate = CertificateParams::new(vec!["localhost".into()])
@@ -115,7 +115,6 @@ fn openssl_is_recent_enough() {
 #[test]
 fn key_exchange_groups() {
     let hybrid: &[TlsProfile] = &PROFILES;
-    let classical: &[TlsProfile] = &[Modern, Compatibility];
     matrix(
         &p384(),
         &["-tls1_3"],
@@ -123,8 +122,8 @@ fn key_exchange_groups() {
         &[
             ("X25519MLKEM768", "X25519MLKEM768", hybrid),
             ("SecP384r1MLKEM1024", "secp384r1MLKEM1024", hybrid),
-            ("X25519", "X25519", classical),
-            ("P-384", "secp384r1", classical),
+            ("X25519", "X25519", &[Modern, Compatibility]),
+            ("P-384", "secp384r1 ", &[HybridP384, Modern, Compatibility]),
             ("P-256", "secp256r1", &[Compatibility]),
             ("SecP256r1MLKEM768", "", &[]),
             ("MLKEM768", "", &[]),
@@ -140,6 +139,19 @@ fn hybrid_key_exchange_is_preferred() {
         let result = handshake(&config(profile, &p384()), &client).unwrap();
         assert!(result.contains("X25519MLKEM768"), "{profile:?}: {result}");
     }
+}
+
+/// Like a browser without hybrid key exchange, the client sends only a key for X25519 at first.
+/// The order comes from rustls, not from the profile.
+#[test]
+fn p384_is_preferred_to_x25519() {
+    let client = ["-groups", "X25519:P-384"];
+    let group = |profile| handshake(&config(profile, &p384()), &client);
+    for profile in [HybridP384, Modern, Compatibility] {
+        let result = group(profile).unwrap();
+        assert!(result.contains("secp384r1 "), "{profile:?}: {result}");
+    }
+    assert_eq!(group(Strict), None);
 }
 
 #[test]
@@ -162,7 +174,7 @@ fn tls13_ciphers() {
             (
                 "TLS_AES_128_GCM_SHA256",
                 "TLS13_AES_128_GCM_SHA256",
-                &[Modern, Compatibility],
+                &[HybridP384, Modern, Compatibility],
             ),
             ("TLS_AES_128_CCM_SHA256", "", &[]),
         ],

@@ -68,7 +68,7 @@ impl KeyKind {
             Self::P256 => profile != TlsProfile::Strict,
             Self::Rsa(bits) => match profile {
                 TlsProfile::Strict => false,
-                TlsProfile::Modern => bits >= 3072,
+                TlsProfile::HybridP384 | TlsProfile::Modern => bits >= 3072,
                 TlsProfile::Compatibility => bits >= 2048,
             },
             Self::MlDsa(_) | Self::Other => false,
@@ -91,6 +91,7 @@ impl std::fmt::Display for KeyKind {
 fn profile_name(profile: TlsProfile) -> &'static str {
     match profile {
         TlsProfile::Strict => "strict",
+        TlsProfile::HybridP384 => "hybrid-p384",
         TlsProfile::Modern => "modern",
         TlsProfile::Compatibility => "compatibility",
     }

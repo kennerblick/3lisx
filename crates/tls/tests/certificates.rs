@@ -277,19 +277,19 @@ fn self_signed_is_a_warning() {
 #[test]
 fn key_types_per_profile() {
     let rsa = |size| KeyPair::generate_rsa_for(&PKCS_RSA_SHA256, size).unwrap();
-    // Key, number of errors in strict, modern and compatibility.
+    // Key, number of errors in strict, hybrid-p384, modern and compatibility.
     for (key, expected) in [
-        (key(&PKCS_ECDSA_P384_SHA384), [0, 0, 0]),
-        (key(&PKCS_ECDSA_P256_SHA256), [1, 0, 0]),
-        (rsa(RsaKeySize::_3072), [1, 0, 0]),
-        (rsa(RsaKeySize::_2048), [1, 1, 0]),
-        (key(&PKCS_ML_DSA_65), [0, 0, 0]),
-        (key(&PKCS_ML_DSA_44), [1, 1, 1]),
-        (key(&PKCS_ED25519), [1, 1, 1]),
+        (key(&PKCS_ECDSA_P384_SHA384), [0, 0, 0, 0]),
+        (key(&PKCS_ECDSA_P256_SHA256), [1, 0, 0, 0]),
+        (rsa(RsaKeySize::_3072), [1, 0, 0, 0]),
+        (rsa(RsaKeySize::_2048), [1, 1, 1, 0]),
+        (key(&PKCS_ML_DSA_65), [0, 0, 0, 0]),
+        (key(&PKCS_ML_DSA_44), [1, 1, 1, 1]),
+        (key(&PKCS_ED25519), [1, 1, 1, 1]),
     ] {
         let name = format!("{:?}", key.algorithm());
         let pki = pki(params("leaf", &SANS), key);
-        let errors = ["strict", "modern", "compatibility"].map(|profile| {
+        let errors = ["strict", "hybrid-p384", "modern", "compatibility"].map(|profile| {
             let found = check(&pki, profile);
             let errors = found.iter().filter(|p| p.severity == Severity::Error);
             errors
