@@ -34,6 +34,10 @@ pub(super) fn check_listeners(report: &mut Report, listeners: &[Listener]) {
                 at,
                 "\"strict\" locks out all clients without hybrid post-quantum key exchange",
             ),
+            (Protocol::Https, Some(TlsProfile::HybridP384)) => report.warn(
+                at,
+                "\"hybrid-p384\" locks out clients with neither hybrid key exchange nor P-384",
+            ),
             _ => {}
         }
     }

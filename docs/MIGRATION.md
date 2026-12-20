@@ -284,8 +284,9 @@ The import does not write this file by itself. It comments the HTTPS site out, w
 | NGINX also protects `/api/visitsx` | The API has no such path, so it may go to `/api/` without a login |
 | `location ~ /\.ht`: a backend would get these requests | 3lisx never delivers hidden files, and the backends have none |
 
-Two things are different on purpose: `Cache-Control: no-cache` is sent with everything and not only
-with scripts and styles, and the limit answers at once with status 429.
+Three things are different on purpose: `Cache-Control: no-cache` is sent with everything and not only
+with scripts and styles, the limit answers at once with status 429, and `tls_profile = "hybrid-p384"`
+[locks out](SECURITY.md#profiles) clients with neither hybrid key exchange nor P-384.
 
 The tests use the two public files of the site and a frame that was written from its
 description, because the main file `/etc/nginx/sites-available/default` is not public.

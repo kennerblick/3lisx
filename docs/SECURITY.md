@@ -123,25 +123,32 @@ qualification. The same is planned for the GUI.
 The profile is set per listener. Within a profile there are no switches for
 single algorithms, so every supported combination can be tested.
 
-| | `strict` | `modern` (default) | `compatibility` |
-| --- | --- | --- | --- |
-| Protocol | TLS 1.3 | TLS 1.3 | TLS 1.3, TLS 1.2 |
-| Hybrid groups | `X25519MLKEM768`, `SecP384r1MLKEM1024` | same | same |
-| Classical groups | none | `X25519`, `P-384` | `X25519`, `P-384`, `P-256` |
-| TLS 1.3 ciphers | AES-256-GCM, ChaCha20-Poly1305 | same, plus AES-128-GCM | as `modern` |
-| TLS 1.2 ciphers | none | none | ECDHE with AES-GCM or ChaCha20-Poly1305 |
-| Certificate keys | ECDSA P-384, ML-DSA-65, ML-DSA-87 | `strict`, plus ECDSA P-256, RSA from 3072 bits | `modern`, plus RSA from 2048 bits |
-| Who is locked out | Clients without hybrid key exchange | Clients without TLS 1.3 | Clients without TLS 1.2 or forward secrecy |
-| Warning shown | Reduced reach | none | Permanently visible |
+| | `strict` | `hybrid-p384` | `modern` (default) | `compatibility` |
+| --- | --- | --- | --- | --- |
+| Protocol | TLS 1.3 | TLS 1.3 | TLS 1.3 | TLS 1.3, TLS 1.2 |
+| Hybrid groups | `X25519MLKEM768`, `SecP384r1MLKEM1024` | same | same | same |
+| Classical groups | none | `P-384` | `X25519`, `P-384` | `X25519`, `P-384`, `P-256` |
+| TLS 1.3 ciphers | AES-256-GCM, ChaCha20-Poly1305 | as `modern` | `strict`, plus AES-128-GCM | as `modern` |
+| TLS 1.2 ciphers | none | none | none | ECDHE with AES-GCM or ChaCha20-Poly1305 |
+| Certificate keys | ECDSA P-384, ML-DSA-65, ML-DSA-87 | as `modern` | `strict`, plus ECDSA P-256, RSA from 3072 bits | `modern`, plus RSA from 2048 bits |
+| Who is locked out | Clients without hybrid key exchange | Clients with neither hybrid key exchange nor P-384 | Clients without TLS 1.3 | Clients without TLS 1.2 or forward secrecy |
+| Warning shown | Reduced reach | Reduced reach | none | Permanently visible |
 
 Excluded everywhere: SSL 2 and 3, TLS 1.0 and 1.1, CBC and RC4 ciphers, 3DES,
 RSA key exchange, SHA-1 signatures, 0-RTT data, and renegotiation.
 
 Notes:
 
-- `modern` prefers hybrid groups but accepts classical ones. Such connections are
+- `modern` and `hybrid-p384` prefer hybrid groups but accept classical ones. Such connections are
   not protected against later decryption. The metric
-  `elisx_tls_handshakes_total` counts the negotiated groups, which shows whether a switch to `strict` is realistic.
+  `elisx_tls_handshakes_total` counts the negotiated groups, which shows whether a switch to `strict` is
+  realistic. Those with `X25519` are the ones that `hybrid-p384` refuses.
+- `hybrid-p384` is for operators whose rules allow only P-384 as a classical group
+  ([ADR-0053](DECISIONS.md#adr-0053-tls-profile-hybrid-p384)). The only difference to `modern`
+  is that clients without P-384 are refused. It does not protect from later decryption either.
+- As a server, `rustls` ranks the groups itself: hybrid ones, then P-384, then the others. Between
+  two hybrid groups, the order of the client counts. Clients without hybrid key exchange usually
+  need one more round trip, because they send a key for P-384 only when asked.
 - `SecP384r1MLKEM1024` is for environments with high requirements. Of the hybrid
   groups, [RFC 10024](https://datatracker.ietf.org/doc/rfc10024/) marks only
   `X25519MLKEM768` as recommended.

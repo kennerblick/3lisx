@@ -506,3 +506,10 @@ fn forward_auth_only_lacks_the_login_page() {
         );
     }
 }
+
+#[test]
+fn the_profile_for_the_key_exchange_is_named() {
+    let (import, _) = import("a.example {\ntls {\n curves secp384r1\n }\nreverse_proxy b:1\n}");
+    let expected = "curves: tls_profile decides";
+    assert!(notes(&import).contains(expected), "{}", notes(&import));
+}

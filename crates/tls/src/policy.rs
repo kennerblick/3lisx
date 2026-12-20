@@ -16,11 +16,17 @@ use rustls::{
 /// Each visitor leaves two. With more visitors at a time, the oldest are forgotten.
 const SESSIONS: usize = 4096;
 
-// Every list is complete and in order of preference. Nothing is taken over from
-// the library defaults, so an update of rustls cannot change the policy.
+// Every list is complete. Nothing is taken over from the library defaults, so an update of
+// rustls cannot change what is allowed. Ciphers are in order of preference. The order of groups
+// only counts for connections to backends: as a server, rustls prefers hybrid groups, then P-384.
 
 const STRICT_GROUPS: &[&dyn SupportedKxGroup] =
     &[kx_group::X25519MLKEM768, kx_group::SECP384R1MLKEM1024];
+const HYBRID_P384_GROUPS: &[&dyn SupportedKxGroup] = &[
+    kx_group::X25519MLKEM768,
+    kx_group::SECP384R1MLKEM1024,
+    kx_group::SECP384R1,
+];
 const MODERN_GROUPS: &[&dyn SupportedKxGroup] = &[
     kx_group::X25519MLKEM768,
     kx_group::SECP384R1MLKEM1024,
@@ -65,6 +71,7 @@ pub fn server_config(
 ) -> Result<ServerConfig, Error> {
     let (versions, groups, suites): (&[&SupportedProtocolVersion], _, _) = match profile {
         TlsProfile::Strict => (&[&TLS13], STRICT_GROUPS, STRICT_SUITES),
+        TlsProfile::HybridP384 => (&[&TLS13], HYBRID_P384_GROUPS, MODERN_SUITES),
         TlsProfile::Modern => (&[&TLS13], MODERN_GROUPS, MODERN_SUITES),
         TlsProfile::Compatibility => (
             &[&TLS13, &TLS12],

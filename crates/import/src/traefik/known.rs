@@ -4,7 +4,7 @@
 use super::tree::Node;
 use crate::{
     Level::{self, Differs, LeftOut, NotNeeded},
-    note::{Notes, Place},
+    note::{KEY_EXCHANGE, Notes, Place},
     route::ALWAYS_TEMPORARY,
 };
 
@@ -156,10 +156,11 @@ const GROUPS: &[Group] = &[
     (
         Differs,
         "3lisx only uses strong algorithms, see tls_profile",
-        "tls.options.*.alpnprotocols tls.options.*.ciphersuites tls.options.*.curvepreferences \
+        "tls.options.*.alpnprotocols tls.options.*.ciphersuites \
          tls.options.*.disablesessiontickets tls.options.*.maxversion tls.options.*.minversion \
          tls.options.*.preferserverciphersuites tls.options.*.snistrict",
     ),
+    (Differs, KEY_EXCHANGE, "tls.options.*.curvepreferences"),
     (
         Differs,
         "other sites are not allowed to read the responses, unless the backend permits it",

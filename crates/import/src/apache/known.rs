@@ -4,7 +4,7 @@
 use crate::{
     Level::{self, Differs, LeftOut, NotNeeded},
     directive::Directive,
-    note::Notes,
+    note::{KEY_EXCHANGE, Notes},
     route::COMPRESSION,
 };
 
@@ -96,9 +96,10 @@ const GROUPS: &[Group] = &[
     (
         Differs,
         "3lisx only uses strong algorithms, see tls_profile",
-        "sslciphersuite sslhonorcipherorder sslopensslconfcmd sslprotocol ssleccurve \
+        "sslciphersuite sslhonorcipherorder sslopensslconfcmd sslprotocol \
          sslsecurityleveloverride",
     ),
+    (Differs, KEY_EXCHANGE, "ssleccurve"),
     (
         NotNeeded,
         "3lisx decides itself how it stores and checks certificates and sessions",

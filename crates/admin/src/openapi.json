@@ -973,7 +973,7 @@
           "name": { "type": "string" },
           "address": { "type": "string", "description": "For example `0.0.0.0:443`." },
           "protocol": { "type": "string", "enum": ["http", "https"] },
-          "tls_profile": { "type": "string", "enum": ["strict", "modern", "compatibility"] }
+          "tls_profile": { "type": "string", "enum": ["strict", "hybrid-p384", "modern", "compatibility"] }
         }
       },
       "Certificate": {

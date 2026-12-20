@@ -26,6 +26,8 @@ protocol = "http"
 name = "https"
 address = "0.0.0.0:443"
 protocol = "https"
+# Hybrid key exchange, and P-384 for clients without it.
+tls_profile = "hybrid-p384"
 
 # Copies, because the service cannot read the keys of Certbot. Renewals have to copy them again.
 [[certificate]]

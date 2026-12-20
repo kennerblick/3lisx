@@ -41,6 +41,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The GUI and `GET /status` of the API warn if other machines can reach the management.
 - `elisx_tls_handshakes_total` counts TLS handshakes by version and group, for example to see whether
   the profile `strict` is possible.
+- The TLS profile `hybrid-p384`: hybrid key exchange, and only P-384 for clients without it
+  ([ADR-0053](docs/DECISIONS.md#adr-0053-tls-profile-hybrid-p384)). Nothing changes for other profiles.
+  Earlier versions refuse a configuration that names it. The importers point to it where a server
+  has its own list of groups.
 
 ### Changed
 

@@ -4,7 +4,7 @@
 use crate::{
     Level::{self, Differs, LeftOut, NotNeeded},
     directive::Directive,
-    note::Notes,
+    note::{KEY_EXCHANGE, Notes},
 };
 
 pub const UNKNOWN: &str = "3lisx has nothing that corresponds to it";
@@ -227,10 +227,11 @@ const GROUPS: &[Group] = &[
         "bind",
         Differs,
         ALGORITHMS,
-        "ciphers ciphersuites client-sigalgs curves dhparam ecdhe force-tlsv12 force-tlsv13 \
+        "ciphers ciphersuites client-sigalgs dhparam force-tlsv12 force-tlsv13 \
          no-sslv3 no-tls-tickets no-tlsv10 no-tlsv11 no-tlsv12 no-tlsv13 \
          prefer-client-ciphers sigalgs ssl-max-ver ssl-min-ver tls-tickets",
     ),
+    ("bind", Differs, KEY_EXCHANGE, "curves ecdhe"),
     (
         "bind",
         NotNeeded,

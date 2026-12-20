@@ -502,3 +502,13 @@ fn only_what_is_lost_has_a_note_that_nothing_corresponds() {
     assert!(notes.contains("a site needs host names"), "{notes}");
     assert!(!notes.contains("nothing that corresponds"), "{notes}");
 }
+
+#[test]
+fn the_profile_for_the_key_exchange_is_named() {
+    let router =
+        "    a: { rule: 'Host(`a.example`)', service: app, entryPoints: [websecure], tls: {} }";
+    let options = "tls: { options: { default: { curvePreferences: [ CurveP384 ] } } }";
+    let (import, _) = import(&format!("{router}\n{options}"));
+    let found = notes(&import);
+    assert!(found.contains("tls_profile decides"), "{found}");
+}

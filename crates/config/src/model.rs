@@ -93,6 +93,8 @@ pub enum Protocol {
 #[serde(rename_all = "lowercase")]
 pub enum TlsProfile {
     Strict,
+    #[serde(rename = "hybrid-p384")]
+    HybridP384,
     Modern,
     Compatibility,
 }

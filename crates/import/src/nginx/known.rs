@@ -3,6 +3,7 @@
 
 use crate::{
     Level::{self, Differs, NotNeeded},
+    note::KEY_EXCHANGE,
     route::COMPRESSION,
 };
 
@@ -45,11 +46,12 @@ const GROUPS: &[Group] = &[
     (
         NotNeeded,
         "3lisx only uses strong algorithms, see tls_profile",
-        "ssl_buffer_size ssl_ciphers ssl_conf_command ssl_dhparam ssl_early_data ssl_ecdh_curve \
+        "ssl_buffer_size ssl_ciphers ssl_conf_command ssl_dhparam ssl_early_data \
          ssl_prefer_server_ciphers ssl_protocols ssl_reject_handshake ssl_session_cache \
          ssl_session_ticket_key ssl_session_tickets ssl_session_timeout ssl_stapling \
          ssl_stapling_file ssl_stapling_responder ssl_stapling_verify ssl_trusted_certificate",
     ),
+    (Differs, KEY_EXCHANGE, "ssl_ecdh_curve"),
     (
         NotNeeded,
         "variables are not supported, every place that needs one has its own note",

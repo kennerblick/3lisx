@@ -99,7 +99,8 @@ fn names_of_sites_are_optional_and_unique() {
 fn weak_choices_warn() {
     let warn = |from, to, message| expect(from, to, Severity::Warning, message);
     warn("\"modern\"", "\"compatibility\"", "TLS 1.2");
-    warn("\"modern\"", "\"strict\"", "locks out");
+    warn("\"modern\"", "\"strict\"", "locks out all");
+    warn("\"modern\"", "\"hybrid-p384\"", "nor P-384");
     warn("\"/var/www/example.com\"", "\"/\"", "whole file system");
     warn(
         "redirect = \"https://{host}{uri}\"",
