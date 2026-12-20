@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use elisx_config::{Login, check_login_page};
+use elisx_config::{Login, check_login_header, check_login_page};
 
 use super::{
     Context, known,
@@ -100,6 +100,9 @@ pub fn translate(
     let (upstream, path) = address(context, &server, location, path).map_err(refuse)?;
     let (redirect, missing) = login_page(context, &server, question)?;
 
+    for header in &question.identity {
+        check_login_header(header.argument(0)).map_err(|message| (header.clone(), message))?;
+    }
     let names = question.identity.iter().map(|s| s.argument(0).to_owned());
     let login = Login {
         name: String::new(),

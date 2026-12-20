@@ -25,9 +25,10 @@ pub use parse::parse;
 pub use problem::{Problem, Severity};
 pub use protection::lost_protection;
 use routing::MOST_COMPARISONS;
-pub use routing::{Scope, find_route, is_program};
+pub use routing::{Scope, find_route, folded, is_program};
 pub use validate::{
-    check_host, check_login_page, check_path, check_server, check_start_page, validate,
+    check_host, check_login_header, check_login_page, check_path, check_server, check_start_page,
+    plain_name, validate,
 };
 pub use write::{create_file, new_file, rename_file, replace_file, write_file};
 

@@ -261,7 +261,8 @@ async fn scripts_get_the_request() {
             "GET /app/%61.php?x=1&y=%20 HTTP/1.1\r\nHost: example.com:{port}\r\n\
              Connection: close, X-Gone\r\nX-Gone: 1\r\nX-Two: a\r\nX-Two: b\r\n\
              Proxy: http://evil.example\r\nX_Real_IP: 1.2.3.4\r\nX-Real-IP: 1.2.3.4\r\n\
-             Remote_Addr: 1.2.3.4\r\nAuthorization: Basic YQ==\r\nCookie: c=d\r\n\r\n"
+             Remote_Addr: 1.2.3.4\r\nRemote.User: 1.2.3.4\r\nX.Own.Name: 1.2.3.4\r\n\
+             Authorization: Basic YQ==\r\nCookie: c=d\r\n\r\n"
         ))
         .await;
 

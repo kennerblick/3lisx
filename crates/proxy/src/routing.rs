@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use elisx_config::{Scope, find_route};
+use elisx_config::{Scope, find_route, folded};
 use hyper::{
     Request,
     header::{HOST, HeaderName},
@@ -61,7 +61,16 @@ pub struct Route {
     pub action: Action,
 }
 
+impl Route {
+    /// Equal for routes with the same login.
+    fn login_id(&self) -> Option<*const Login> {
+        self.login.as_ref().map(Arc::as_ptr)
+    }
+}
+
 pub struct Site {
+    /// In the configuration.
+    pub index: usize,
     /// The first host.
     pub name: String,
     pub log_query: bool,
@@ -77,15 +86,43 @@ pub struct Site {
     pub routes: Routes,
 }
 
-pub struct Routes(Vec<Route>);
+pub struct Routes {
+    routes: Vec<Route>,
+    /// The scopes as the most tolerant backend reads them, with the index of their route. Empty
+    /// if it makes no difference for a login which route answers.
+    folded: Vec<(Scope, usize)>,
+}
 
 impl Routes {
     pub fn new(routes: Vec<Route>) -> Self {
-        Self(routes)
+        let mut logins = routes.iter().map(Route::login_id);
+        let first = logins.next();
+        let folded = match logins.any(|login| Some(login) != first) {
+            true => (0..)
+                .zip(&routes)
+                .map(|(i, r)| (r.scope.folded(), i))
+                .collect(),
+            false => Vec::new(),
+        };
+        Self { routes, folded }
     }
 
     pub fn find(&self, path: &RoutePath) -> Option<&Route> {
-        find_route(&self.0, |route| &route.scope, &path.0)
+        find_route(&self.routes, |route| &route.scope, &path.0)
+    }
+
+    /// Whether a backend could take the path for one that needs another login than `route`, for
+    /// example because it does not distinguish upper and lower case (ADR-0055).
+    pub fn evades_login(&self, path: &RoutePath, route: &Route) -> bool {
+        if self.folded.is_empty() {
+            return false;
+        }
+        let Some(path) = folded(&path.0) else {
+            return true;
+        };
+        let found = find_route(&self.folded, |(scope, _)| scope, path.as_bytes());
+        let other = found.and_then(|(_, index)| self.routes.get(*index));
+        other.is_some_and(|other| other.login.is_some() && other.login_id() != route.login_id())
     }
 }
 
@@ -177,6 +214,7 @@ impl RoutePath {
             .iter()
             .any(|b| matches!(*b, b'\\' | b';' | ENCODED_SLASH))
             && !self.0.windows(3).any(is_encoded)
+            && !self.0.windows(2).any(is_overlong)
     }
 
     /// `None` if it contains encoded slashes or is not UTF-8.
@@ -202,6 +240,15 @@ fn decode(raw: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(decoded)
+}
+
+/// The beginning of a character in more bytes than UTF-8 allows. Some old decoders read
+/// `%c0%af` as a slash.
+fn is_overlong(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        [0xc0 | 0xc1, 0x80..=0xbf] | [0xe0, 0x80..=0x9f] | [0xf0, 0x80..=0x8f]
+    )
 }
 
 fn hex(digit: u8) -> Option<u8> {
@@ -334,6 +381,10 @@ route = [
             "/a%25252fb",
             "/%2561",
             "/a/%252e%252e/b",
+            "/a%c0%afb",
+            "/%c1%a1",
+            "/a%e0%80%afb",
+            "/a%f0%80%80%afb",
         ] {
             assert!(!RoutePath::parse(path).unwrap().is_unambiguous(), "{path}");
         }
@@ -345,6 +396,11 @@ route = [
             "/%25x",
             "/a:b,c=d@e",
             "/%c3%a4",
+            "/%e0%a4%85",
+            "/%f0%9f%98%80",
+            // Latin-1 instead of UTF-8
+            "/caf%e9",
+            "/%c0propos",
         ] {
             assert!(RoutePath::parse(path).unwrap().is_unambiguous(), "{path}");
         }

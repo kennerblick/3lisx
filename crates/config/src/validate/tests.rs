@@ -321,6 +321,40 @@ fn host_names() {
 }
 
 #[test]
+fn routes_with_another_login_need_another_name() {
+    let problems = |first: &str, second: &str| {
+        let text = format!(
+            "version = 1\n[[site]]\nhosts = [\"a.example\"]\nlisteners = []\n\
+             [[site.route]]\n{first}\nredirect = \"https://a.example/\"\n\
+             [[site.route]]\n{second}\nredirect = \"https://a.example/\"\n"
+        );
+        let problems = validate(&crate::parse(&text).unwrap());
+        let found = |p: &&Problem| p.message.contains("only differs in its spelling");
+        problems.iter().filter(found).count()
+    };
+    let login = "login = \"auth\"";
+    for (open, protected) in [
+        ("path = \"/admin\"", "path = \"/Admin/\""),
+        ("path = \"/admin./x\"", "path = \"/admin/x\""),
+        ("path = \"/A\"\nexact = true", "path = \"/a\"\nexact = true"),
+    ] {
+        assert_eq!(
+            problems(open, &format!("{protected}\n{login}")),
+            1,
+            "{open}"
+        );
+        assert_eq!(
+            problems(&format!("{open}\n{login}"), protected),
+            1,
+            "{open}"
+        );
+        assert_eq!(problems(open, protected), 0, "{open}");
+    }
+    let exact = format!("path = \"/admin\"\nexact = true\n{login}");
+    assert_eq!(problems("path = \"/admin\"", &exact), 0);
+}
+
+#[test]
 fn logins() {
     const LOGIN: &str = r#"
 [[login]]
@@ -387,6 +421,18 @@ redirect = "https://auth.example.com/?rd={url}"
         ("\"Remote-User\"", "\"Host\"", "set by 3lisx"),
         ("\"Remote-User\"", "\"X-Original-URL\"", "set by 3lisx"),
         ("\"Remote-User\"", "\"remote_groups\"", "duplicate header"),
+        ("\"Remote-User\"", "\"remote.groups\"", "duplicate header"),
+        (
+            "\"Remote-User\"",
+            "\"Authorization\"",
+            "request of the client",
+        ),
+        (
+            "\"Remote-User\"",
+            "\"Content_Type\"",
+            "request of the client",
+        ),
+        ("\"Remote-User\"", "\"Set-Cookie\"", "request of the client"),
         ("\"https://auth", "\"http://auth", "https URL"),
         ("\"https://auth.example.com/", "\"/login", "https URL"),
         ("{url}", "{uri}", "https URL"),

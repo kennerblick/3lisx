@@ -63,6 +63,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are removed after a year or if there are more than 100,000, and an account gets 100 in an hour for
   everything that changes nothing ([ADR-0046](docs/DECISIONS.md#adr-0046-what-the-audit-log-guarantees)).
 - `3lisx token create` needs no number of days any more and then uses 90. More lead to a warning.
+- **Headers with names of users and addresses from clients are always removed**, such as `Remote-User`,
+  `X-Auth-Request-User`, all `X-Forwarded-*` and `X-Client-IP`, also without a login in the configuration
+  ([ADR-0055](docs/DECISIONS.md#adr-0055-what-backends-could-misread)). Backends that get them from a proxy
+  in front of 3lisx do not see them any more.
+- Paths that differ from a protected one only in their spelling, such as `/Admin` or `/admin./`, get status
+  400. The check refuses routes that only differ like this and have different logins.
+- The check refuses a login whose `headers` contain `Authorization`, `Proxy-Authorization`,
+  `Content-Type`, `Content-Encoding` or `Set-Cookie`.
+- Answers of protected routes always have `Cache-Control: private`, also if the backend or the site
+  allows caches to keep them.
 - **The trial of `3lisx-migrate` is only reachable from the same machine**, unless you answer a new question
   with yes, and it has the same restrictions as the service
   ([ADR-0054](docs/DECISIONS.md#adr-0054-what-the-migration-assistant-trusts)).
@@ -111,6 +121,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
   needed 2.5 GiB, and systemd ends the service at 2 GiB. The buffers of each answer are smaller now
   ([measurements](docs/PERFORMANCE.md#memory-under-attack)).
+- Backends that believe `Remote-User` or similar headers could be told any name, if no login named the
+  header or it was written with a dot.
+- The cache could answer with a page of another site, if two sites had the same host on different
+  listeners.
 - Whoever controlled the service could make `3lisx-migrate` start any program as root, if an administrator
   then agreed to switch back. It also followed links in `/etc/3lisx` when it wrote there.
 - Accounts with the role `operator` could get the rights of an administrator and publish private

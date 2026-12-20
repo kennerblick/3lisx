@@ -126,8 +126,14 @@ pub struct Lookup {
 
 impl Lookup {
     /// `None` for requests that are never answered from the cache. A body could change the
-    /// answer without being part of the key.
-    pub fn new<B: Body>(request: &Request<B>, scheme: &str, authority: &Authority) -> Option<Self> {
+    /// answer without being part of the key. `site` is different for each site, because another
+    /// listener can have another one for the same host.
+    pub fn new<B: Body>(
+        request: &Request<B>,
+        site: usize,
+        scheme: &str,
+        authority: &Authority,
+    ) -> Option<Self> {
         let headers = request.headers();
         let method = request.method();
         let personal = [AUTHORIZATION, COOKIE, RANGE, UPGRADE]
@@ -140,7 +146,7 @@ impl Lookup {
             return None;
         }
         let path = request.uri().path_and_query()?;
-        let mut key = format!("{scheme}://{authority}{path}").into_bytes();
+        let mut key = format!("{site} {scheme}://{authority}{path}").into_bytes();
 
         // A HEAD request can be answered with the head of a kept GET.
         let mut view = Request::get(path.as_str()).body(()).ok()?;

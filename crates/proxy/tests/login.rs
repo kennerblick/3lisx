@@ -283,6 +283,72 @@ async fn disguised_paths_do_not_lead_around_the_login() {
     assert_eq!(status(&proxy.get("/besuchergruppe").await), "200");
 }
 
+/// Backends that do not distinguish upper and lower case, or leave out dots and spaces at the
+/// end of a name, read these as protected paths. The route for `/` is open.
+#[tokio::test]
+async fn other_spellings_do_not_lead_around_the_login() {
+    let (_auth, backend, proxy) = start().await;
+    for path in [
+        "/Besucher/",
+        "/%42ESUCHER",
+        "/besucher./",
+        "/besucher../x",
+        "/besucher%20/x",
+        "/besucher.%20/",
+        "/%20besucher/",
+        "/api./visits",
+        "/api/Visits%20.",
+        "/besucher%ef%bc%8fx",
+        "/besucher%e2%88%95x",
+        "/%ef%bd%82esucher/",
+        "/besucher%c0%afx",
+        "/x/%ef%bc%8e%ef%bc%8e/besucher/",
+        "/x/..%20/besucher/",
+        "/Files/a.txt",
+        "/OLD",
+    ] {
+        let answer = proxy.get(path).await;
+        assert_eq!(status(&answer), "400", "{path}: {answer}");
+    }
+    assert_eq!(backend.requests(), 0);
+    for path in [
+        "/Wiki/Foo_Inc.",
+        "/a%20",
+        "/caf%e9",
+        "/%c3%84",
+        "/BesucherGruppe",
+    ] {
+        assert_eq!(status(&proxy.get(path).await), "200", "{path}");
+    }
+
+    let closed = |path: &str| get(path).replace("example.com", "closed.example.com");
+    let refused = proxy.exchange(&closed("/Public/x")).await;
+    assert_eq!(status(&refused), "401", "{refused}");
+}
+
+/// Neither the backend nor the site can allow caches to keep them.
+#[tokio::test]
+async fn protected_answers_are_private() {
+    let (auth, backend) = (Auth::start().await, Backend::start().await);
+    let config = config(auth.address, backend.address, "/nowhere");
+    let public = config.replacen(
+        "cache = true",
+        "cache = true\n        headers = { \"Cache-Control\" = \"public, max-age=60\" }",
+        1,
+    );
+    for (config, open) in [(&config, "max-age=60"), (&public, "public, max-age=60")] {
+        let proxy = Proxy::start(config, Limits::default());
+        for (path, expected) in [
+            ("/cacheable", open),
+            ("/besucher/cacheable", "max-age=60, private"),
+        ] {
+            let answer = proxy.exchange(&request(path, "X-Office: yes\r\n")).await;
+            let expected = format!("cache-control: {expected}\r\n");
+            assert!(answer.contains(&expected), "{expected} in {answer}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn login_learns_what_is_asked_for() {
     let (auth, backend, proxy) = start().await;

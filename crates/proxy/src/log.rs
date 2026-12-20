@@ -109,6 +109,9 @@ pub struct Record {
     /// How long the backend may be silent within the answer, if longer than usual.
     #[serde(skip)]
     pub idle: Duration,
+    /// Whether the route needs a login, so that the answer is only for this client.
+    #[serde(skip)]
+    pub is_personal: bool,
     /// What the request takes up until it ends.
     #[serde(skip)]
     pub admission: Option<Admission>,
@@ -153,6 +156,7 @@ impl Record {
             log_query: true,
             min_rate: MinRate::default(),
             idle: Duration::ZERO,
+            is_personal: false,
             admission: None,
             slot: None,
             started: Instant::now(),

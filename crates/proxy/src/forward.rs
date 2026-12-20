@@ -120,7 +120,7 @@ fn add_identity(request: &mut Request<Upload>, identity: Option<&HeaderMap>) {
 /// `None` if the site has no cache or the request must not use it.
 fn look_up(visit: &Visit<'_>, request: &Request<Incoming>) -> Option<(Arc<Cache>, Lookup)> {
     let cache = visit.site.cache.as_ref()?;
-    let lookup = Lookup::new(request, visit.scheme, &visit.authority)?;
+    let lookup = Lookup::new(request, visit.site.index, visit.scheme, &visit.authority)?;
     Some((cache.clone(), lookup))
 }
 

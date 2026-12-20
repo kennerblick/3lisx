@@ -1,9 +1,10 @@
 use std::{collections::BTreeMap, fmt::Display, net::IpAddr};
 
+use elisx_config::plain_name;
 use hyper::{
     HeaderMap,
     header::{
-        CONNECTION, CONTENT_LENGTH, COOKIE, EXPECT, FORWARDED, HOST, HeaderName, HeaderValue,
+        CONNECTION, CONTENT_LENGTH, COOKIE, EXPECT, HOST, HeaderName, HeaderValue,
         PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
     },
 };
@@ -31,22 +32,43 @@ pub const X_ORIGINAL_METHOD: HeaderName = HeaderName::from_static("x-original-me
 pub const X_ORIGINAL_URI: HeaderName = HeaderName::from_static("x-original-uri");
 pub const X_ORIGINAL_URL: HeaderName = HeaderName::from_static("x-original-url");
 
-/// Headers in which a client could lie about itself or about what it asks for. Some
-/// backends believe the latter more than the path, which would lead around a login.
-const FORGEABLE: [HeaderName; 13] = [
-    FORWARDED,
-    X_FORWARDED_FOR,
-    X_FORWARDED_HOST,
-    X_FORWARDED_PROTO,
-    HeaderName::from_static("x-forwarded-port"),
-    HeaderName::from_static("x-forwarded-prefix"),
-    X_REAL_IP,
-    X_FORWARDED_METHOD,
-    X_FORWARDED_URI,
-    X_ORIGINAL_METHOD,
-    X_ORIGINAL_URI,
-    X_ORIGINAL_URL,
-    HeaderName::from_static("x-rewrite-url"),
+/// Headers that only a proxy or a login server sets: who the client is, and what it asks for.
+/// Some backends believe the latter more than the path. Also removed without a login in the
+/// configuration, because the backend may trust them all the same (ADR-0055).
+const FORGEABLE: [&str; 14] = [
+    "cf-access-authenticated-user-email",
+    "cf-connecting-ip",
+    "cf-connecting-ipv6",
+    "fastly-client-ip",
+    "forwarded",
+    "front-end-https",
+    "true-client-ip",
+    "x-client-ip",
+    "x-cluster-client-ip",
+    "x-host",
+    "x-http-host-override",
+    "x-real-ip",
+    "x-scheme",
+    "x-url-scheme",
+];
+/// The same for all headers that begin like this.
+const FORGEABLE_STARTS: [&str; 16] = [
+    "remote-",
+    "ssl-client-",
+    "tailscale-user-",
+    "x-auth-request-",
+    "x-auth-user",
+    "x-authenticated-",
+    "x-authentik-",
+    "x-client-cert",
+    "x-forwarded",
+    "x-goog-authenticated-user-",
+    "x-ms-client-principal",
+    "x-original-",
+    "x-remote-",
+    "x-rewrite-",
+    "x-ssl-client-",
+    "x-webauth-",
 ];
 
 pub fn remove_hop_by_hop(headers: &mut HeaderMap) {
@@ -72,7 +94,9 @@ pub fn prepare_for_backend(
     remove_hop_by_hop(headers);
     headers.remove(CONTENT_LENGTH);
     headers.remove(EXPECT);
-    remove_forged(headers, &FORGEABLE);
+    remove_where(headers, |name| {
+        FORGEABLE.contains(&name) || FORGEABLE_STARTS.iter().any(|start| name.starts_with(start))
+    });
     join_cookies(headers);
 
     headers.insert(HOST, host.clone());
@@ -84,18 +108,16 @@ pub fn prepare_for_backend(
     }
 }
 
-/// Many backends treat `_` and `-` alike, so both spellings are removed.
 pub fn remove_forged(headers: &mut HeaderMap, names: &[HeaderName]) {
-    let plain = |name: &HeaderName| name.as_str().replace('_', "-");
-    let forged: Vec<HeaderName> = headers
-        .keys()
-        .filter(|name| {
-            let name = plain(name);
-            names.iter().any(|known| plain(known) == name)
-        })
-        .cloned()
-        .collect();
-    for name in forged {
+    remove_where(headers, |name| {
+        names.iter().any(|known| plain_name(known.as_str()) == name)
+    });
+}
+
+fn remove_where(headers: &mut HeaderMap, is_forged: impl Fn(&str) -> bool) {
+    let names = headers.keys();
+    let forged = names.filter(|name| is_forged(&plain_name(name.as_str())));
+    for name in forged.cloned().collect::<Vec<_>>() {
         headers.remove(name);
     }
 }
@@ -210,6 +232,16 @@ mod tests {
             ("x-original-url", "/admin"),
             ("X_Rewrite_URL", "/admin"),
             ("x-forwarded-uri", "/public"),
+            ("x-forwarded-ssl", "on"),
+            ("X.Forwarded.User", "root"),
+            ("x-client-ip", "10.0.0.1"),
+            ("true-client-ip", "10.0.0.1"),
+            ("cf-connecting-ip", "10.0.0.1"),
+            ("x-original-host", "internal"),
+            ("remote-user", "root"),
+            ("Remote.User", "root"),
+            ("remote~user", "root"),
+            ("x-auth-request-email", "root"),
             ("connection", "x-forwarded-for, host"),
         ]);
         assert_eq!(headers.len(), 5, "{headers:?}");

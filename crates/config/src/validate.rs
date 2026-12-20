@@ -26,7 +26,10 @@ use self::{
     servers::check_upstream,
 };
 pub use self::{
-    hosts::check_host, login::check_login_page, routes::check_path, scripts::check_start_page,
+    hosts::check_host,
+    login::{check_login_header, check_login_page, plain_name},
+    routes::check_path,
+    scripts::check_start_page,
     servers::check_server,
 };
 use crate::{Config, Limits, Problem, RequestLimit, SCHEMA_VERSION, problem::Report};
