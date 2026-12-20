@@ -33,6 +33,7 @@ pub fn record(change: impl FnOnce(&mut Record)) -> Record {
         log_query: true,
         min_rate: crate::pace::MinRate::default(),
         idle: std::time::Duration::ZERO,
+        is_personal: false,
         admission: None,
         slot: None,
         started: Instant::now(),
