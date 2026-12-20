@@ -86,6 +86,24 @@ state() { echo "$(systemctl is-enabled "$1") $(systemctl is-active "$1")"; }
 nginx_before=$(state nginx.service)
 ours_before=$(state 3lisx.service)
 
+# A configuration that 3lisx would refuse must not become the one that the service uses.
+install -m 600 /dev/null /root/broken.pem
+cat > /etc/nginx/sites-enabled/broken <<SITE
+server {
+    listen 8089 ssl;
+    server_name broken.example;
+    root $site;
+    ssl_certificate /root/broken.pem;
+    ssl_certificate_key /root/broken.pem;
+}
+SITE
+answers=$(answer y | 3lisx-migrate || true)
+echo "$answers"
+expect "broken certificate found" 1 "$(grep -c '3lisx would refuse this' <<< "$answers")"
+expect "not used by the service" missing "$(test -e /etc/3lisx/config.toml || echo missing)"
+expect "written to be corrected" yes "$(grep -q '"broken.example"' /etc/3lisx/config.migrated.toml && echo yes)"
+rm /etc/nginx/sites-enabled/broken /etc/3lisx/config.migrated.toml
+
 # Write, no trial, switch.
 answers=$(answer $'y\nn\ny' | 3lisx-migrate)
 echo "$answers"
