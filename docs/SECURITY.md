@@ -9,8 +9,19 @@ versions and no security updates.
 <!-- The maintainer must enable "Private vulnerability reporting" in the
 repository settings for this to work. -->
 
-The rest of this document is the security design. Unless stated otherwise it is
-planned, not implemented.
+The rest of this document describes what 3lisx does today. Nothing here has been checked by outsiders
+yet.
+
+| Section | State |
+| --- | --- |
+| [Principles](#principles), [threat model](#threat-model) | Implemented, with tests |
+| [TLS profiles and certificates](#tls-and-post-quantum-policy) | Implemented and tested with OpenSSL. Planned: the key exchange in the GUI, so far only in the log and the metrics |
+| [Security checks for users](#security-checks-for-users) | Implemented |
+| [Review](#review) | By people: still missing |
+
+What is missing or accepted as a risk is listed in
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md#known-gaps-and-accepted-risks) and
+[KNOWN_ATTACKS.md](KNOWN_ATTACKS.md#known-gaps).
 
 ## Principles
 
@@ -103,9 +114,9 @@ and volumetric attacks that saturate the network link.
 
 Hybrid key exchange is the urgent part, because recorded traffic cannot be
 protected afterwards. A classical certificate only becomes a problem once a
-capable quantum computer exists. The GUI will show key exchange and certificate
-status separately and will never call a connection with a classical certificate
-"post-quantum safe" without that qualification.
+capable quantum computer exists. Log and metrics name the key exchange of a connection, and
+3lisx never calls a connection with a classical certificate "post-quantum safe" without that
+qualification. The same is planned for the GUI.
 
 ### Profiles
 
@@ -137,7 +148,7 @@ Notes:
 - TLS 1.2 has no hybrid key exchange. `compatibility` is the only profile that
   enables it, and the configuration checker already warns about this profile.
 - Hybrid key exchange adds about 1.2 kB to the first client message. Some old
-  network devices fail on this. The documentation must cover that case.
+  network devices fail on this. Such clients appear in the log as `tls handshake failed`, or not at all.
 - Connections to HTTPS backends use the algorithms of `modern`.
 - Session resumption stays in server memory, 4,096 sessions for each listener. Each activation
   starts without any. Stateless tickets remain off until automatic key rotation exists.
@@ -192,8 +203,7 @@ intervals fail with
 [lifetimes of 64 and later 45 days](https://letsencrypt.org/2026/10/07/64-day-certs.html).
 Let's Encrypt is working on
 [Merkle Tree Certificates](https://letsencrypt.org/2026/12/03/crypto-algorithms)
-as its post-quantum solution. The certificate module must therefore not assume
-that a certificate is always a classic X.509 chain.
+as its post-quantum solution. 3lisx does not support them.
 
 ## Security checks for users
 

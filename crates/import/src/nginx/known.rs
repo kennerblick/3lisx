@@ -89,9 +89,15 @@ const GROUPS: &[Group] = &[
     (
         Differs,
         "the time limits of 3lisx are fixed, see docs/ARCHITECTURE.md#limits",
-        "client_body_timeout client_header_timeout fastcgi_connect_timeout fastcgi_read_timeout \
+        "client_body_timeout client_header_timeout fastcgi_connect_timeout \
          fastcgi_send_timeout keepalive_timeout proxy_connect_timeout \
-         proxy_read_timeout proxy_send_timeout send_timeout",
+         proxy_send_timeout send_timeout",
+    ),
+    (
+        Differs,
+        "a backend may be silent for 60 seconds before and 75 seconds within an answer, the latter \
+         can be changed with idle_seconds, see docs/ARCHITECTURE.md#limits",
+        "fastcgi_read_timeout proxy_read_timeout",
     ),
     (
         Differs,

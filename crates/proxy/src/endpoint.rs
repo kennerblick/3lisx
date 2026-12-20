@@ -29,6 +29,7 @@ impl Endpoint {
     ) -> (Self, Acceptor) {
         let (current, receiver) = watch::channel(Arc::new(listener));
         let acceptor = Acceptor {
+            port: socket.local_addr().unwrap_or(settings.address).port(),
             socket: socket.clone(),
             current: Current(receiver),
             limits,
@@ -86,6 +87,7 @@ impl Current {
 
 pub struct Acceptor {
     socket: Arc<TcpListener>,
+    port: u16,
     current: Current,
     limits: Arc<Limits>,
     gate: Arc<Gate>,
@@ -121,6 +123,7 @@ impl Acceptor {
         };
         let connection = Connection {
             client,
+            port: self.port,
             current: self.current.clone(),
             limits: self.limits.clone(),
             gate: self.gate.clone(),

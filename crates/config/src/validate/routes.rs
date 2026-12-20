@@ -1,9 +1,12 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, ops::RangeInclusive};
 
 use http::Uri;
 
 use super::{Names, check_absolute, check_request_limit};
 use crate::{MOST_COMPARISONS, Route, Scope, find_route, is_program, problem::Report};
+
+/// From the limit that holds without an entry to one day.
+const IDLE_SECONDS: RangeInclusive<u64> = 75..=86_400;
 
 pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upstreams: &Names) {
     if routes.is_empty() {
@@ -19,6 +22,7 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
         if let Some(limit) = &route.limit {
             check_request_limit(report, &at, limit);
         }
+        check_idle(report, format!("{at}.idle_seconds"), route);
         // "/a" and "/a/" match the same requests.
         if !scopes.insert(Scope::of(route)) {
             report.error(
@@ -68,6 +72,19 @@ pub(super) fn check_routes(report: &mut Report, at: &str, routes: &[Route], upst
         }
     }
     warn_about_hidden_endings(report, at, routes);
+}
+
+fn check_idle(report: &mut Report, at: String, route: &Route) {
+    let Some(seconds) = route.idle_seconds else {
+        return;
+    };
+    if route.upstream.is_none() {
+        report.error(&at, "only possible with \"upstream\"");
+    }
+    if !IDLE_SECONDS.contains(&seconds) {
+        let (least, most) = (IDLE_SECONDS.start(), IDLE_SECONDS.end());
+        report.error(&at, format!("must be between {least} and {most}"));
+    }
 }
 
 fn check_scope(report: &mut Report, at: &str, route: &Route) {

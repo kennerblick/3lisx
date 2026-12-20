@@ -59,6 +59,8 @@ not rewritten; a new one replaces them.
 | [0048](#adr-0048-security-checks-stay-on-the-machine) | Security checks connect to the own listeners, not to names | Accepted |
 | [0049](#adr-0049-what-the-installer-promises) | The installer of one line needs proof of who built the package | Accepted |
 | [0050](#adr-0050-rights-and-limits-of-the-services) | Directories only for the server and the management, limits for both services | Accepted |
+| [0051](#adr-0051-port-in-the-host) | Only the port of the listener or the usual one in `Host` | Accepted |
+| [0052](#adr-0052-pauses-within-an-answer) | `idle_seconds` for a route, pings do not count | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1429,3 +1431,45 @@ crash. The directory of the control socket came from another program than the se
 configuration. Who serves thousands of slow connections at the same time may need a
 higher `MemoryMax` in `systemctl edit 3lisx`. With many crashes in a short time the sites stay down
 until somebody looks, where they would have been down for most of the time anyway.
+
+## ADR-0051: Port in the host
+
+**Context.** A request could name any port in `Host`, and backends got it in `Host` and
+`X-Forwarded-Host`. Many build links from it, for example in mails for a new password. An attacker with
+a service on another port of the same name, as on shared machines, could receive what was meant for the site.
+
+| Option | Assessment |
+| --- | --- |
+| As before | Works with every forwarding of ports. The client decides where links lead. |
+| Always write the port of the listener | Nothing is refused. Wrong links behind a container that publishes 443 for 8443, without any message. |
+| Refuse all but the port of the listener and the usual one | Wrong requests are visible. A forwarding from one unusual port to another needs the same number on both sides. |
+| A setting for further ports | Fits every network. One more setting, for something that the same number on both sides solves. |
+
+**Decision.** The third one. Without a port, or with the usual one of the protocol (443 or 80), the
+backend gets only the name. The port of the listener is passed on. Any other port gets status 421, and
+the log names the reason. Answers to certificate authorities do not depend on it.
+
+**Consequence.** Who publishes a container with `--publish 10443:443` gets status 421 and has to
+listen on 10443 in the container as well. A proxy in front of 3lisx that listens on an unusual port has to
+pass on the name without its port. A setting can be added later without changing the meaning of
+existing configurations.
+
+## ADR-0052: Pauses within an answer
+
+**Context.** A connection without progress ends after 75 seconds. Server-sent events with longer pauses
+ended as well, over HTTP/1.1 and HTTP/2, even if the client sent pings.
+
+| Option | Assessment |
+| --- | --- |
+| Pings and settings of HTTP/2 count as progress | No setting. A client that accepts no data could keep its connection for ever with a few bytes ([CVE-2023-43622](KNOWN_ATTACKS.md)). Does not help with HTTP/1.1. |
+| A longer time for all connections | Simple. Idle connections, which are most of them, would also stay longer. |
+| A time for each route | Only where it is needed, and only while there is an answer. One more setting. |
+
+**Decision.** The third one: `idle_seconds` in routes with an `upstream`, from 75 to 86,400. It holds
+for the answer, not for the connection: after its end the usual time counts again. Clients that do not
+accept the answer are still disconnected because of `min_client_rate`. The importers do not
+translate the limits of other servers, but name the setting.
+
+**Consequence.** Each open answer occupies one of `max_requests` of its upstream, so such routes
+need a higher value there. A client that vanishes without a word is noticed with the next event, or
+after `idle_seconds`.

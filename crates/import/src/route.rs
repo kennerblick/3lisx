@@ -53,6 +53,7 @@ impl Action {
             public: false,
             limit: None,
             min_client_rate: None,
+            idle_seconds: None,
             upstream: None,
             root: None,
             index: None,

@@ -99,6 +99,12 @@ async fn answer(mut stream: TcpStream) -> std::io::Result<()> {
                 sleep(2 * SHORT).await;
             }
         }
+        "/pause" => {
+            stream.write_all(HEAD).await?;
+            stream.write_all(b"event\n").await?;
+            sleep(Duration::from_secs(8)).await;
+            stream.write_all(b"event\n").await?;
+        }
         "/endless" => {
             stream.write_all(HEAD).await?;
             loop {
@@ -114,6 +120,53 @@ async fn answer(mut stream: TcpStream) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The pause is longer than the idle time and the 5 seconds in which a connection may end.
+#[tokio::test(flavor = "multi_thread")]
+async fn backend_may_be_silent_for_longer_on_some_routes() {
+    let events = async |setting: &str| {
+        let backend = Backend::start().await;
+        let limits = Limits {
+            idle: Duration::from_secs(1),
+            ..Limits::default()
+        };
+        let path = format!("path = \"/\"\n{setting}");
+        let config = config(&backend, "", "").replace("path = \"/\"", &path);
+        let proxy = Proxy::start(&config, limits.clone());
+        let mut https = Https::start(backend.address, limits);
+        let config = https.config.replace("path = \"/\"", &path);
+        https.proxy.activate(&config).unwrap();
+        let port = https.proxy.addresses[0].port();
+        let url = format!("https://a.example:{port}/pause");
+        let options = ["--http2", url.as_str()];
+        let (http1, (_, http2)) = tokio::join!(
+            ask(&proxy, GREEDY, "/pause"),
+            https.curl("a.example", "a.example", &options),
+        );
+        [http1, http2].map(|answer| answer.matches("event\n").count())
+    };
+    let (usual, patient) = tokio::join!(events(""), events("idle_seconds = 75"));
+    assert_eq!(usual, [1, 1]);
+    assert_eq!(patient, [2, 2]);
+}
+
+/// The route only helps while there is an answer.
+#[tokio::test]
+async fn connection_without_a_request_stays_idle_only_for_the_usual_time() {
+    let backend = Backend::start().await;
+    let limits = Limits {
+        idle: SHORT,
+        ..Limits::default()
+    };
+    let config = plain_config(([127, 0, 0, 1], backend.address.port()).into());
+    let config = config.replace("path = \"/\"", "path = \"/\"\nidle_seconds = 75");
+    let proxy = Proxy::start(&config, limits);
+    let start = Instant::now();
+    proxy
+        .exchange("GET /a HTTP/1.1\r\nHost: example.com\r\n\r\n")
+        .await;
+    assert!(start.elapsed() < 10 * SHORT);
 }
 
 async fn connect_from(address: &str, proxy: &Proxy) -> TcpStream {

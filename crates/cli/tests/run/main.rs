@@ -64,10 +64,14 @@ fn config(directory: &Path, front: u16, back: u16) -> String {
     )
 }
 
+/// For the second listener, which would refuse the port of the first one (ADR-0051).
+const WITHOUT_PORT: [&str; 2] = ["--header", "Host: localhost"];
+
 /// Status and redirect target.
 fn request(server: &Running, port: u16) -> String {
     let output = Command::new("curl")
         .args(["--silent", "--write-out", "%{http_code} %{redirect_url}"])
+        .args(WITHOUT_PORT)
         .arg("--cacert")
         .arg(server.directory.join("localhost"))
         .arg(format!("https://localhost:{port}/secret?token=geheim"))
@@ -162,6 +166,7 @@ fn output_that_nobody_reads_does_not_stop_the_server() {
     let output = Command::new("curl")
         .args(["--silent", "--fail-early", "--max-time", "20"])
         .args(["--output", "/dev/null"])
+        .args(WITHOUT_PORT)
         .args(["--write-out", "%{http_code} ", "--cacert"])
         .arg(server.directory.join("localhost"))
         .arg(format!("https://localhost:{front}/{filler}?[1-200]"))

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use elisx_config::{Config, HostMap, Protocol, Scope, TlsProfile};
 use elisx_tls::{LoadedCertificates, covers, server_config, validity};
@@ -163,6 +163,7 @@ fn site(config: &Config, site: &elisx_config::Site, shared: &Shared<'_>) -> Resu
                 bytes_per_second: site.min_client_rate_of(route),
                 patience: shared.limits.client_patience,
             },
+            idle: Duration::from_secs(route.idle_seconds.unwrap_or_default()),
             login: login.transpose()?,
             action,
         })

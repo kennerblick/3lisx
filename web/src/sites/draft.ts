@@ -35,6 +35,8 @@ export interface DraftRoute {
   limit: DraftLimit | null;
   /** Not in the form, only kept. */
   minClientRate?: number;
+  /** Not in the form, only kept while the route has a backend. */
+  idleSeconds?: number;
   target: Target;
   value: string;
   /** File names, only for `root`. Empty for the default. */
@@ -132,6 +134,7 @@ export function draftOf(site: Site): Draft {
       login: route.public ? PUBLIC : (route.login ?? ""),
       limit: draftLimitOf(route),
       minClientRate: route.min_client_rate,
+      idleSeconds: route.idle_seconds,
       ...targetOf(route),
       index: route.index?.join(" ") ?? "",
       scriptRoot: route.script_root ?? "",
@@ -223,11 +226,13 @@ function protectionOf(login: string, ofSite: string): Pick<Route, "login" | "pub
 export function editOf(draft: Draft, parts: Parts): Edit {
   const upstreams = new Map<string, Upstream>();
   const route = draft.routes.map((one) => {
-    const { login, target, value } = one;
+    const { idleSeconds, login, target, value } = one;
+    const hasBackend = target === "server" || target === "upstream";
     const start = {
       ...scopeOf(one),
       ...protectionOf(login, draft.login),
       ...limitsOf(one),
+      ...(hasBackend && idleSeconds !== undefined && { idle_seconds: idleSeconds }),
       ...filesOf(one, parts.upstreams),
     };
     if (target !== "server") {

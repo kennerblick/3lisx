@@ -78,6 +78,8 @@ export interface Route {
   /** In addition to the one of the site. */
   limit?: RequestLimit;
   min_client_rate?: number;
+  /** How long the backend may be silent within an answer. */
+  idle_seconds?: number;
   upstream?: string;
   root?: string;
   /** Files that stand for a directory, the preferred first. */

@@ -352,6 +352,9 @@ pub struct Route {
     /// Instead of the one of the site.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_client_rate: Option<u32>,
+    /// How long the backend may be silent within an answer, 75 without an entry (ADR-0052).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
     /// Directory with static files. The whole requested path is appended to it.

@@ -20,6 +20,7 @@ test("a form that is not changed keeps all entries of its routes", () => {
         login: "strict",
         limit: { requests_per_second: 1, burst: 5 },
         min_client_rate: 100,
+        idle_seconds: 3600,
         upstream: "app",
       },
       { path: "/public", public: true, root: "/srv/public" },

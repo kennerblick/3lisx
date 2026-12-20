@@ -254,14 +254,15 @@ fn config(directory: &std::path::Path, servers: &str) -> String {
 #[tokio::test]
 async fn scripts_get_the_request() {
     let site = Site::start("request", Behaviour::Describe).await;
+    let port = site.proxy.addresses[0].port();
     let response = site
         .proxy
-        .exchange(
-            "GET /app/%61.php?x=1&y=%20 HTTP/1.1\r\nHost: example.com:8080\r\n\
+        .exchange(&format!(
+            "GET /app/%61.php?x=1&y=%20 HTTP/1.1\r\nHost: example.com:{port}\r\n\
              Connection: close, X-Gone\r\nX-Gone: 1\r\nX-Two: a\r\nX-Two: b\r\n\
              Proxy: http://evil.example\r\nX_Real_IP: 1.2.3.4\r\nX-Real-IP: 1.2.3.4\r\n\
-             Remote_Addr: 1.2.3.4\r\nAuthorization: Basic YQ==\r\nCookie: c=d\r\n\r\n",
-        )
+             Remote_Addr: 1.2.3.4\r\nAuthorization: Basic YQ==\r\nCookie: c=d\r\n\r\n"
+        ))
         .await;
 
     assert_eq!(status(&response), "200", "{response}");
@@ -274,10 +275,10 @@ async fn scripts_get_the_request() {
         format!("SCRIPT_FILENAME={}/app/a.php", www.display()),
         format!("DOCUMENT_ROOT={}", www.display()),
         "SERVER_NAME=example.com".into(),
-        "SERVER_PORT=8080".into(),
+        format!("SERVER_PORT={port}"),
         "REMOTE_ADDR=127.0.0.1".into(),
         "REDIRECT_STATUS=200".into(),
-        "HTTP_HOST=example.com:8080".into(),
+        format!("HTTP_HOST=example.com:{port}"),
         "HTTP_X_REAL_IP=127.0.0.1".into(),
         "HTTP_X_TWO=a, b".into(),
         "HTTP_AUTHORIZATION=Basic YQ==".into(),

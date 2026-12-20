@@ -653,3 +653,23 @@ fn many_endings_do_not_take_long() {
     assert!(found[0].2.starts_with("too many to find"), "{found:?}");
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
+
+#[test]
+fn idle_time_of_a_route_is_limited() {
+    for (seconds, is_valid) in [
+        (0, false),
+        (74, false),
+        (75, true),
+        (86_400, true),
+        (86_401, false),
+    ] {
+        let route = format!("{{ path = \"/\", upstream = \"app\", idle_seconds = {seconds} }}");
+        let found = check_routes(&route);
+        assert_eq!(found.is_empty(), is_valid, "{seconds}: {found:?}");
+    }
+    let messages = check_routes("{ path = \"/a\", root = \"/srv\", idle_seconds = 100 },");
+    assert!(
+        format!("{messages:?}").contains("only possible with"),
+        "{messages:?}"
+    );
+}

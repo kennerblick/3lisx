@@ -275,6 +275,10 @@ docker run --detach --name 3lisx --restart unless-stopped \
   `--network host`.
 - Docker allows ports below 1024 without special rights. Other platforms may not. Then
   use higher ports in the configuration.
+- Publish a port under its own number, or under the usual one: `--publish 10443:10443` or
+  `--publish 443:8443`, but not `--publish 10443:443`. Browsers name the port in the address, and
+  3lisx answers requests for a port that it does not know with status 421
+  ([ADR-0051](DECISIONS.md#adr-0051-port-in-the-host)).
 - The health endpoint must listen on `0.0.0.0` so that the platform can reach it. Do not
   publish its port.
 - The executable lists its crates for scanners such as Grype or Trivy. The versions of

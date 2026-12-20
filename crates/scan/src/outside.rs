@@ -32,6 +32,9 @@ use crate::{
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// A site can have any number of listeners.
+const MOST_AT_A_TIME: usize = 10;
+
 type Found = (&'static Rule, String);
 
 /// Asks for the start page of every host on every listener of the site, once.
@@ -40,6 +43,7 @@ pub async fn check(config: &Config, site: &Site, hosts: &[String]) -> Result<Vec
     let tls = TlsConnector::from(Arc::new(tls));
     let redirects = unencrypted(site).next().is_none();
     let mut visits = JoinSet::new();
+    let mut results = Vec::new();
     for listener in listeners_of(config, site) {
         let tls = match listener.protocol {
             Protocol::Https => Some(tls.clone()),
@@ -48,12 +52,15 @@ pub async fn check(config: &Config, site: &Site, hosts: &[String]) -> Result<Vec
             Protocol::Http => continue,
         };
         for host in hosts {
+            if visits.len() == MOST_AT_A_TIME {
+                results.extend(visits.join_next().await.and_then(Result::ok));
+            }
             let visit = visit(host.clone(), reachable(listener.address), tls.clone());
             let host = host.clone();
             visits.spawn(async move { (host, visit.await) });
         }
     }
-    let mut results = visits.join_all().await;
+    results.extend(visits.join_all().await);
     results.sort_by(|(a, _), (b, _)| a.cmp(b));
     let findings = results.into_iter().flat_map(|(host, found)| {
         found.into_iter().map(move |(rule, observed)| Finding {
@@ -136,13 +143,17 @@ async fn ask(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
+        time::sleep,
     };
 
     use super::*;
 
+    const PAGE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     const REDIRECT: &str = "HTTP/1.1 301 Moved\r\nLocation: https://a.example/\r\n\r\n";
 
     fn site(protocol: &str, port: u16) -> Config {
@@ -192,10 +203,9 @@ mod tests {
     #[tokio::test]
     async fn every_step_can_fail() {
         assert_eq!(found("http", REDIRECT).await, Vec::<&str>::new());
-        let page = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(found("http", page).await, ["no-redirect"]);
+        assert_eq!(found("http", PAGE).await, ["no-redirect"]);
         assert_eq!(found("http", "").await, ["failing"]);
-        assert_eq!(found("https", page).await, ["tls-failed"]);
+        assert_eq!(found("https", PAGE).await, ["tls-failed"]);
 
         let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = site("http", unused.local_addr().unwrap().port());
@@ -215,6 +225,42 @@ mod tests {
             found = ids(&config) => assert_eq!(found, ["unreachable"]),
             _ = internal.accept() => panic!("the internal service was asked"),
         }
+    }
+
+    #[tokio::test]
+    async fn only_some_listeners_are_asked_at_a_time() {
+        const LISTENERS: u8 = 40;
+        let server = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let mut config = site("http", port);
+        let listener = config.listeners.remove(0);
+        for i in 1..=LISTENERS {
+            let mut listener = listener.clone();
+            listener.name = format!("front-{i}");
+            listener.address.set_ip([127, 0, 0, i].into());
+            config.sites[0].listeners.push(listener.name.clone());
+            config.listeners.push(listener);
+        }
+        let (now, most) = (Arc::<AtomicUsize>::default(), Arc::<AtomicUsize>::default());
+        let (asked, peak) = (now.clone(), most.clone());
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            let mut answers = JoinSet::new();
+            loop {
+                let (mut stream, _) = server.accept().await.unwrap();
+                peak.fetch_max(asked.fetch_add(1, SeqCst) + 1, SeqCst);
+                let asked = asked.clone();
+                answers.spawn(async move {
+                    let _ = stream.read(&mut [0; 1024]).await.unwrap();
+                    sleep(Duration::from_millis(50)).await;
+                    asked.fetch_sub(1, SeqCst);
+                    stream.write_all(PAGE.as_bytes()).await.unwrap();
+                });
+            }
+        });
+        assert_eq!(ids(&config).await, ["no-redirect"; LISTENERS as usize]);
+        let most = most.load(SeqCst);
+        assert!((2..=MOST_AT_A_TIME).contains(&most), "{most}");
     }
 
     #[test]

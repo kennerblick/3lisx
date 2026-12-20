@@ -2,6 +2,7 @@ use std::{
     convert::Infallible,
     net::IpAddr,
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use http_body_util::{Either, Full};
@@ -11,6 +12,7 @@ use hyper::{
     header::{CACHE_CONTROL, CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
     http::uri::Authority,
 };
+use tokio::time::{Instant, sleep_until};
 
 use crate::{
     activity::Activity,
@@ -24,7 +26,7 @@ use crate::{
     limits::Limit,
     listener::Listener,
     log::{Record, Tls},
-    routing::{Action, Route, RoutePath, Site, Terms, requested_authority},
+    routing::{Action, Route, RoutePath, Site, Terms, requested_authority, with_real_port},
     throttle::Throttle,
     websocket::{self, Tunnel},
 };
@@ -37,6 +39,8 @@ pub struct Origin {
     pub current: Current,
     pub gate: Arc<Gate>,
     pub client: IpAddr,
+    /// The port that the client has reached on this machine.
+    pub port: u16,
     /// The name the client asked for in the TLS handshake.
     pub server_name: Option<String>,
     pub tls: Option<Tls>,
@@ -68,6 +72,18 @@ impl Origin {
         let mut tunnel = self.tunnel.lock().unwrap_or_else(PoisonError::into_inner);
         let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
         Some((tunnel.take()?, place.take()?))
+    }
+
+    /// Completes once there has been no progress for `limit`, unless an answer may take longer.
+    pub async fn idle(&self, limit: Duration) {
+        loop {
+            self.activity.stalled(limit).await;
+            let now = Instant::now();
+            match self.deliveries.patient_until() {
+                Some(until) if until > now => sleep_until(until.min(now + limit)).await,
+                _ => return,
+            }
+        }
     }
 
     fn set_place(&self, place: Place) {
@@ -161,6 +177,9 @@ fn find_target<'a>(
         .ok_or_else(|| Refusal::misdirected("unknown host"))?;
     record.site.clone_from(&site.name);
     record.log_query = site.log_query;
+    let authority = with_real_port(authority, listener.scheme(), origin.port).ok_or_else(|| {
+        Refusal::misdirected("the port in the host is not the one of the listener")
+    })?;
     Ok(Target::Site(site, authority))
 }
 
@@ -177,6 +196,7 @@ async fn respond(
     let (route, path) = find_route(visit.site, path).await?;
     check_rate(route.throttle.as_ref(), visit.origin.client)?;
     record.min_rate = route.min_rate;
+    record.idle = route.idle;
     if matches!(route.action, Action::Forward(_) | Action::Run(_)) && !path.is_unambiguous() {
         return Err(Refusal::bad_request(
             "backends could read the path differently",

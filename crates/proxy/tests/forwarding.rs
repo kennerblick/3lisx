@@ -160,3 +160,34 @@ async fn headers_of_a_site_are_set_in_all_its_responses() {
     let request = "GET / HTTP/1.1\r\nHost: other.com\r\nConnection: close\r\n\r\n";
     assert!(!proxy.exchange(request).await.contains("x-frame-options"));
 }
+
+/// Links in mails and answers would lead visitors to another service on the same name.
+#[tokio::test]
+async fn client_cannot_choose_the_port_in_links() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+    let port = proxy.addresses[0].port();
+    let ask = async |host: &str| {
+        let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        proxy.exchange(&request).await
+    };
+    for wrong in [port - 1, 443, 1, 0] {
+        assert_eq!(status(&ask(&format!("example.com:{wrong}")).await), "421");
+    }
+    assert_eq!(backend.requests(), 0);
+
+    let own = format!("example.com:{port}");
+    for (host, expected) in [
+        ("example.com", "example.com"),
+        ("example.com:80", "example.com"),
+        ("example.com:0080", "example.com"),
+        (&own, &own),
+        (&format!("example.com:0{port}"), &own),
+    ] {
+        let response = ask(host).await;
+        for name in ["host", "x-forwarded-host"] {
+            let line = format!("\n{name}: {expected}\n");
+            assert!(response.contains(&line), "{host}: {response}");
+        }
+    }
+}

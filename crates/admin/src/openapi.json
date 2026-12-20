@@ -1164,6 +1164,13 @@
             "minimum": 0,
             "description": "Instead of the one of the site."
           },
+          "idle_seconds": {
+            "type": "integer",
+            "minimum": 75,
+            "maximum": 86400,
+            "default": 75,
+            "description": "How long the backend may be silent within an answer. Only with upstream."
+          },
           "upstream": { "type": "string" },
           "root": { "type": "string", "description": "Directory with static files." },
           "index": {
