@@ -15,6 +15,8 @@ RUN cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# Part of 3lisx-migrate (ADR-0054).
+COPY packaging/3lisx.service packaging/
 COPY --from=web /web/dist web/dist
 RUN cargo auditable build --release --locked --package elisx --package elisx-migrate
 # User 65532 runs the server, 65533 the management. The directory of the control socket
