@@ -344,6 +344,8 @@ async fn only_existing_scripts_below_the_root_run() {
     symlink("../../private/secret.php", app.join("relative.php")).unwrap();
     symlink("../../private", app.join("outside")).unwrap();
     symlink("a.php", app.join("inside.php")).unwrap();
+    fs::write(app.join(".hidden.php"), SECRET).unwrap();
+    symlink(".hidden.php", app.join("alias.php")).unwrap();
 
     for path in [
         "/app/picture.jpg/x.php",
@@ -363,6 +365,7 @@ async fn only_existing_scripts_below_the_root_run() {
         "/app/relative.php",
         "/app/outside/secret.php",
         "/app/.hidden.php",
+        "/app/alias.php",
         "/app/folder.php",
         "/app/folder.php/picture.jpg",
         "/app/missing.php",
@@ -550,6 +553,31 @@ async fn silent_scripts_do_not_block_for_ever() {
     assert!(response.contains("part") && !response.ends_with("0\r\n\r\n"));
     // A stalled connection gets five more seconds to say goodbye.
     assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+/// Everything here shares one thread, so a server that keeps it busy would stop the others.
+#[tokio::test]
+async fn endless_messages_stop_neither_others_nor_last_for_ever() {
+    let message = record(7, &[b'x'; 60_000]);
+    let empty = [7, 6].map(|kind| record(kind, b"").repeat(5_000)).concat();
+    for flood in [message, empty] {
+        let after_headers = [output("X: y\r\n\r\npart"), flood.clone()].concat();
+        for bytes in [flood, after_headers] {
+            let site = Site::start("flood", Behaviour::Repeat(bytes)).await;
+            let flooded = async {
+                let answer = timeout(Duration::from_secs(20), site.proxy.get("/app/a.php"));
+                answer.await.expect("the flood never ends")
+            };
+            let other = async {
+                let answer = timeout(Duration::from_secs(5), site.proxy.get("/app/sub/"));
+                answer.await.expect("others have to wait")
+            };
+            let (flooded, other) = tokio::join!(flooded, other);
+            assert_eq!(status(&other), "200");
+            assert!(!flooded.ends_with("0\r\n\r\n"), "looks complete");
+            assert!(["502", "200"].contains(&status(&flooded)), "{flooded}");
+        }
+    }
 }
 
 /// With a script that stops reading while nobody takes its answer, as many do.

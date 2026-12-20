@@ -184,6 +184,8 @@ script_root = "/var/www/html"
   `listen.acl_users = www-data,elisx`. Keep `listen.owner` and `listen.group`, which are
   ignored then, for the case that you remove it. Do not add the user `elisx` to the group
   `www-data`, that would give it more than the socket.
+- A socket in a directory where everybody can create files, such as `/tmp`, is only used if its server was
+  started by root or the user of 3lisx. Otherwise another user could have put it there.
 - With `fastcgi://host:port`, everybody who reaches the port can run code in PHP, and nothing is
   encrypted. Only use it for addresses of this machine or a network of containers.
 - Only a regular file below `script_root` runs, and only if the path ends with it. For
@@ -192,7 +194,8 @@ script_root = "/var/www/html"
 - `index` lists the files that stand for a directory. A program in this list needs a route that
   runs it, with the same login. If a directory has no such route, the answer is 404.
 - Uploads need a `Content-Length`, otherwise the answer is 411. Browsers always send it.
-- Error messages of PHP appear in the log as `script message`, at most 1 KiB for each request.
+- Error messages of PHP appear in the log as `script message`, at most 1 KiB for each request. A script
+  that sends more than 16 MiB of them is ended, with status 502 if the answer has not begun.
 - Broken answers give status 502, also if PHP stops a script. Each request uses a connection of
   its own. The limits for time are those of other [backends](#limits).
 - Not possible are `PATH_INFO`, own parameters (`fastcgi_param`), checks of the servers, and a
@@ -369,6 +372,13 @@ root = "/var/www/example.com"
 - Symbolic links work if they are relative and stay below `root`. All others give status
   404. The operating system checks this while opening the file, so a link cannot be
   exchanged in between.
+- A link gives no file another name: if it leads to a hidden file or the source code of a program, the
+  answer is 404 as well. Directories at the top of `root` that begin with two dots are the exception, because
+  Kubernetes delivers a ConfigMap through such links. A login belongs to the requested path, not to
+  the file behind a link.
+- Hard links cannot be told from the original. Whoever can create them below `root` can publish every file
+  of the same file system that they may link to. Linux only allows it for own files or those they can read
+  and write (`fs.protected_hardlinks = 1`, the default of the usual distributions).
 - `root` itself may be a link and is opened for every request. A new release can therefore
   be activated by replacing the link, without a reload.
 - Clients get status 404 for missing and forbidden files alike. The log contains the
@@ -384,6 +394,10 @@ root = "/var/www/example.com"
   after a dot is `php` with or without a number, `phtml`, `pht`, `phar` or `phps`, for
   example `config.php~` and `config.php.bak`. The same applies to every `ending` that has a
   route without `root` in the site. With `ending = ".js"`, this includes `app.js.map`.
+- It also applies to the ending of a single script (`exact` with `script_root`), and to the scripts of other
+  sites if `root` and their `script_root` contain each other. A script `/app/run.py` means that no `.py` file
+  of these directories is delivered. The check warns about this, and about scripts without an ending, which
+  cannot be protected like this.
 
 Everything else below `root` is public, including backups such as `settings.ini~`.
 

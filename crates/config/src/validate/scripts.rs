@@ -6,6 +6,7 @@ pub(super) fn check_scripts(report: &mut Report, at: &str, site: &Site, config: 
     for (j, route) in site.routes.iter().enumerate() {
         let at = format!("{at}.route[{j}]");
         check_script_root(report, &at, route, speaks_fastcgi(route, config));
+        warn_about_source_code(report, &at, route, config);
         if let Some(index) = &route.index {
             if route.root.is_none() {
                 report.error(format!("{at}.index"), "only possible with \"root\"");
@@ -42,6 +43,29 @@ fn check_script_root(report: &mut Report, at: &str, route: &Route, speaks_fastcg
         }
         if route.exact && route.path.ends_with('/') {
             report.error(format!("{at}.path"), "must name a script");
+        }
+    }
+}
+
+/// A single script is no reason to expect anything about other files.
+fn warn_about_source_code(report: &mut Report, at: &str, route: &Route, config: &Config) {
+    let mut sites = config.sites.iter();
+    if !route.exact || !sites.any(|site| site.shares_files_with(route)) {
+        return;
+    }
+    match route.script_ending() {
+        Some(ending) if is_program(&format!("x{ending}"), &[]) => {}
+        Some(ending) => {
+            let message = format!(
+                "routes with \"root\" for the same directory do not deliver any {ending} files, \
+                 because they could be scripts as well"
+            );
+            report.warn(at, message);
+        }
+        None => {
+            let message = "the script has no ending, so other routes or sites with \"root\" for the \
+                           same directory could show its source code";
+            report.warn(at, message);
         }
     }
 }

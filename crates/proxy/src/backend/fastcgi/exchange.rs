@@ -20,6 +20,10 @@ use crate::log::event;
 
 /// More of the messages of a script is not logged.
 const LONGEST_MESSAGE: usize = 1024;
+/// Of everything that is no output. More would only keep a processor busy.
+const MOST_NOISE: usize = 16 << 20;
+/// What an empty record counts.
+const RECORD: usize = 8;
 
 pub type Cause = Box<dyn Error + Send + Sync>;
 
@@ -49,6 +53,7 @@ pub struct Exchange {
     upload: JoinSet<Result<(), Cause>>,
     upstream: String,
     messages: Vec<u8>,
+    noise: usize,
 }
 
 impl Exchange {
@@ -64,6 +69,7 @@ impl Exchange {
             upload: tasks,
             upstream,
             messages: Vec::new(),
+            noise: 0,
         }
     }
 
@@ -77,13 +83,18 @@ impl Exchange {
         }
         loop {
             match ready!(self.records.poll_next(context)).map_err(Failure::Backend)? {
-                Record::Output(data) if data.is_empty() => {}
+                Record::Output(data) if data.is_empty() => self.noise += RECORD,
                 Record::Output(data) => return Poll::Ready(Ok(Some(data.into()))),
                 Record::Errors(text) => {
+                    self.noise += RECORD + text.len();
                     let space = LONGEST_MESSAGE.saturating_sub(self.messages.len());
                     self.messages.extend(text.into_iter().take(space));
                 }
                 Record::End => return Poll::Ready(Ok(None)),
+            }
+            if self.noise > MOST_NOISE {
+                let error = io::Error::other("the script sends too many messages for the log");
+                return Poll::Ready(Err(Failure::Backend(error)));
             }
         }
     }

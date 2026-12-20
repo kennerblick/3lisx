@@ -67,6 +67,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `X-Auth-Request-User`, all `X-Forwarded-*` and `X-Client-IP`, also without a login in the configuration
   ([ADR-0055](docs/DECISIONS.md#adr-0055-what-backends-could-misread)). Backends that get them from a proxy
   in front of 3lisx do not see them any more.
+- Links to hidden files or to the source code of programs give status 404
+  ([ADR-0056](docs/DECISIONS.md#adr-0056-files-behind-links)).
+- **Next to a single script that is no PHP (`exact` with `script_root`), files with the same ending are not
+  delivered any more**, also by other sites for the same directory. The check warns about it.
+- The socket of a FastCGI server in a directory such as `/tmp` is only used if the server belongs to root or the
+  user of 3lisx. Move others to a directory of their own, for example in `/run`.
+- A script that sends more than 16 MiB of messages for the log is ended.
 - Paths that differ from a protected one only in their spelling, such as `/Admin` or `/admin./`, get status
   400. The check refuses routes that only differ like this and have different logins.
 - The check refuses a login whose `headers` contain `Authorization`, `Proxy-Authorization`,
@@ -121,6 +128,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
   needed 2.5 GiB, and systemd ends the service at 2 GiB. The buffers of each answer are smaller now
   ([measurements](docs/PERFORMANCE.md#memory-under-attack)).
+- Hidden files and source code could be read through a link in the same directory, and the source code of
+  other programs than PHP through another site.
+- Whoever could write to the directory of a site could stop the delivery of files with named pipes.
 - Backends that believe `Remote-User` or similar headers could be told any name, if no login named the
   header or it was written with a dot.
 - The cache could answer with a page of another site, if two sites had the same host on different

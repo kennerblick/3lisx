@@ -30,6 +30,9 @@ time = { version = "0.3", features = ["formatting", "local-offset"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
 [dev-dependencies]
 regex = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }

@@ -153,7 +153,7 @@ fn site(
     shared: &Shared<'_>,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
-    let programs: Arc<[String]> = site.program_endings().into();
+    let programs: Arc<[String]> = config.program_endings(site).into();
     let routes = site.routes.iter().map(|route| {
         let action = action(route, shared, &programs)
             .map_err(|e| in_site(format!("route {:?}: {e}", route.title())))?;

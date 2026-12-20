@@ -16,6 +16,11 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Leaving the directory with encoded dots | CVE-2021-41773, CVE-2021-42013 | Status 400 | `routing.rs`, `files.rs` |
 | Leaving the directory through links | | Status 404 | `files.rs` |
 | Reading the source code of programs, also through copies (`.php~`, `.php.bak`), upper case or encoded letters | CVE-2024-38475, CVE-2024-40725 | **Was possible**, now status 404 | `files.rs`, `config/src/routing.rs` |
+| Giving a hidden file or source code another name with a link, also as the compressed copy of a page, or while it is being opened | | **Was possible** for whoever can write to the directory, now status 404 | `files.rs`, `fastcgi.rs` |
+| Exchanging a file for a named pipe while it is being opened, so that all threads wait | | **Was possible** for whoever can write to the directory, now nothing waits | `files.rs` |
+| Reading the source code of a script through another site with the same directory, or next to a single script | | **Was possible** for other programs than PHP, now status 404 | `config/src/validate/tests.rs` |
+| Endless messages of a script for the log | | Others never had to wait. Now it also ends after 16 MiB | `fastcgi.rs` |
+| Putting an own socket in place of the one of PHP in a directory such as `/tmp` | | **Was possible**, now not used | `proxy/src/backend/fastcgi.rs` |
 | Running an uploaded file as a script with `/picture.jpg/x.php` (`cgi.fix_pathinfo`), or a file outside of the directory | CVE-2019-11043 (needs the same paths) | Status 404, PHP is not asked | `fastcgi.rs`, `packaging/test/php.sh` |
 | Changing settings of scripts with headers such as `Proxy` (httpoxy) or `Remote_Addr` | CVE-2016-5385 | Headers are removed | `fastcgi.rs` |
 | Malformed, endless or cut off answers of a FastCGI server | | Status 502 or 504, later the connection ends | `fastcgi.rs` |

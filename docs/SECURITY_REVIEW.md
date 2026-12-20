@@ -131,6 +131,7 @@ either. The same rules apply to its findings:
 | --- | --- |
 | Migration assistant: forged records, links followed as root, a trial with fewer restrictions | [#91](https://github.com/kennerblick/3lisx/pull/91) |
 | Names of users from clients without a login or with a dot, other spellings of protected paths, answers of one site in the cache of another | [#92](https://github.com/kennerblick/3lisx/pull/92) |
+| Hidden files and source code behind links or in another site, named pipes, endless messages of scripts, foreign sockets | [#93](https://github.com/kennerblick/3lisx/pull/93) |
 
 ### From the external review
 
