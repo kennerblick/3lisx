@@ -491,6 +491,7 @@ fn forward_auth_only_lacks_the_login_page() {
     for (from, to) in [
         ("a.example", "http://a.example"),
         ("Remote-Groups", "Remote-Groups>X-Groups"),
+        ("Remote-Groups", "Authorization"),
         ("uri /api", "uri {path}/api"),
         ("uri /api/authz/forward-auth", "header_up X-Key 1"),
         ("handle {", "handle_path /x/* {"),

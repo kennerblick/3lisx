@@ -48,11 +48,11 @@ access and the backends.
 | | Running files that are no scripts | Only existing files whose whole path fits, no `PATH_INFO` ([rules](ARCHITECTURE.md#php)) |
 | | Reading files outside the web root | Ambiguous paths are refused, no links leading outside, no hidden files, no source code of PHP, no directory listing ([rules](ARCHITECTURE.md#static-files)) |
 | | Reaching another site through a wrong host name | No default site; host name and TLS server name must match |
-| | Forged `X-Forwarded-*` headers | Always removed and set anew; there are no trusted proxies |
-| | Getting around a [login](ARCHITECTURE.md#login) | Only a clear yes of the login server lets a request pass; paths that a backend could read differently are refused; names of users from clients are removed on every site, in every spelling; headers that name another path are removed ([ADR-0036](DECISIONS.md#adr-0036-login)) |
+| | Forged `X-Forwarded-*` headers | Always removed and set anew, together with the usual headers for names of users ([ADR-0055](DECISIONS.md#adr-0055-what-backends-could-misread)); there are no trusted proxies |
+| | Getting around a [login](ARCHITECTURE.md#login) | Only a clear yes of the login server lets a request pass; paths that a backend could read differently are refused, also other spellings of protected ones; names of users from clients are removed on every site, in every spelling; headers that name another path are removed ([ADR-0036](DECISIONS.md#adr-0036-login)) |
 | Compromised login server | Sending visitors to another page, setting cookies | Only its status and the configured headers count, the page comes from the configuration |
 | Administrator | Opening a protected route by mistake | API and GUI warn before the change |
-| | Cache poisoning, answers for one visitor reaching another | Off by default; only answers the backend marks for everybody, in any spelling, never with `Authorization`, `Cookie`, `Set-Cookie` or a body in the request; scheme, host, path, query and `Accept-Encoding` in the key ([ADR-0032](DECISIONS.md#adr-0032-cache), [ADR-0044](DECISIONS.md#adr-0044-memory-and-order-of-the-cache)) |
+| | Cache poisoning, answers for one visitor reaching another | Off by default; only answers the backend marks for everybody, in any spelling, never with `Authorization`, `Cookie`, `Set-Cookie` or a body in the request; site, scheme, host, path, query and `Accept-Encoding` in the key ([ADR-0032](DECISIONS.md#adr-0032-cache), [ADR-0044](DECISIONS.md#adr-0044-memory-and-order-of-the-cache)) |
 | On the network path | Downgrade or recording for later decryption | TLS 1.3 and hybrid key exchange by default |
 | Compromised backend | Misleading headers, endless responses | Hop-by-hop headers removed, limits for response headers, timeouts |
 | On the management network | Password guessing, CSRF, XSS | Login rate limit, Argon2id, optional second factor, origin check, strict Content Security Policy |

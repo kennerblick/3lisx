@@ -50,6 +50,15 @@ impl Scope {
         }
     }
 
+    /// The same for paths that `folded` returns.
+    pub fn folded(&self) -> Self {
+        let path = folded(self.path.as_bytes());
+        Self {
+            path: path.unwrap_or_else(|| self.path.clone()),
+            kind: self.kind.clone(),
+        }
+    }
+
     fn fit(&self, path: &[u8]) -> Option<Fit> {
         let rank = match &self.kind {
             Kind::Exact => (path == self.path.as_bytes()).then_some(Rank::Exact)?,
@@ -67,6 +76,47 @@ impl Scope {
     fn contains(&self, path: &[u8]) -> bool {
         let rest = path.strip_prefix(self.path.as_bytes());
         rest.is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+    }
+}
+
+/// A decoded path as the most tolerant backend could read it: without upper case, other
+/// characters in place of a slash, or dots and spaces at the end of a name, which Windows leaves
+/// out. Two paths that are the same for any of these backends are the same here. `None` if this
+/// leads to a segment that means another directory.
+pub fn folded(path: &[u8]) -> Option<String> {
+    let text: String = String::from_utf8_lossy(path)
+        .chars()
+        .map(usual)
+        .flat_map(char::to_lowercase)
+        .collect();
+    let mut folded = String::new();
+    for segment in text.split('/') {
+        let name = segment.trim();
+        if matches!(name, "." | "..") {
+            return None;
+        }
+        let name = name.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+        if !name.is_empty() {
+            folded.push('/');
+            folded.push_str(name);
+        }
+    }
+    Some(folded)
+}
+
+/// What some systems make of a character that looks like another one ("best fit").
+fn usual(character: char) -> char {
+    let wide = u32::from(character).wrapping_sub(0xfee0);
+    let character = match u8::try_from(wide) {
+        Ok(wide @ b'!'..=b'~') => char::from(wide),
+        _ => character,
+    };
+    match character {
+        // `RoutePath` uses zero for an encoded slash.
+        '\0' | '\\' | '\u{2044}' | '\u{2215}' | '\u{2216}' | '\u{29f5}' | '\u{29f8}'
+        | '\u{29f9}' | '\u{fe68}' => '/',
+        '\u{2024}' | '\u{fe52}' => '.',
+        _ => character,
     }
 }
 
@@ -192,6 +242,36 @@ mod tests {
         assert_eq!(answering(&["/*.php"], "/a"), None);
         assert_eq!(answering(&["=/a/"], "/a"), None);
         assert_eq!(answering(&["/a/*.php"], "/b.php"), None);
+    }
+
+    #[test]
+    fn tolerant_readings_are_the_same() {
+        for path in [
+            "/admin/x",
+            "/Admin/X",
+            "/admin./x",
+            "/admin /x. .",
+            "/admin//x/",
+            "/admin\0x",
+            "/admin\\x",
+            "/admin／x",
+            "/ａdmin∕x",
+            "/... /admin/x",
+        ] {
+            assert_eq!(
+                folded(path.as_bytes()).as_deref(),
+                Some("/admin/x"),
+                "{path}"
+            );
+        }
+        assert_eq!(folded("/\u{212a}im".as_bytes()).as_deref(), Some("/kim"));
+        assert_eq!(folded(b"/").as_deref(), Some(""));
+        for path in ["/a/.. /b", "/a/．．/b", "/a/. /b", "/a／..／b"] {
+            assert_eq!(folded(path.as_bytes()), None, "{path}");
+        }
+        for path in ["/admin.x", "/.admin", "/ad min", "/admin-x"] {
+            assert_eq!(folded(path.as_bytes()).as_deref(), Some(path));
+        }
     }
 
     #[test]

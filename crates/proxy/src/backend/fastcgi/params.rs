@@ -59,12 +59,14 @@ pub fn request_head<B>(
     start_request(&params.0)
 }
 
-/// Removes headers that scripts could take for others: `-` becomes `_` for them, and `Proxy`
+/// Removes headers that scripts could take for others: `-` becomes `_` for them, PHP-FPM does
+/// the same with `.` and other characters, and `Proxy`
 /// becomes `HTTP_PROXY`, the setting of many programs for their own requests (httpoxy).
 pub fn remove_ambiguous(headers: &mut HeaderMap) {
     let names = headers.keys().filter(|name| {
         let name = name.as_str();
-        name == "proxy" || name.contains('_')
+        let is_usual = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        name == "proxy" || !name.bytes().all(is_usual)
     });
     for name in names.cloned().collect::<Vec<_>>() {
         headers.remove(name);

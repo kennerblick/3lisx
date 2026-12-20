@@ -63,6 +63,7 @@ not rewritten; a new one replaces them.
 | [0052](#adr-0052-pauses-within-an-answer) | `idle_seconds` for a route, pings do not count | Accepted |
 | [0053](#adr-0053-tls-profile-hybrid-p384) | TLS profile `hybrid-p384`: hybrid groups and P-384, no X25519 alone | Accepted |
 | [0054](#adr-0054-what-the-migration-assistant-trusts) | `3lisx-migrate` only trusts its own record, the trial has the restrictions of the service | Accepted |
+| [0055](#adr-0055-what-backends-could-misread) | Usual headers with names of users always removed, spellings of protected paths refused, sites share no cached answers | Accepted |
 
 ## ADR-0001: Rust
 
@@ -674,7 +675,7 @@ shared cache sees them: not `private`, not `no-store`, without `Set-Cookie`, wit
 most `Accept-Encoding`, at most 1 MiB. Requests with `Authorization`, `Cookie`, `Range` or
 `Upgrade` neither use nor fill the cache. `GET` and `HEAD` are answered from it while the
 answer is fresh; an old answer is asked again in full. The key is scheme, host, path with
-query and `Accept-Encoding`. All sites share 64 MiB in memory; when it is full, the oldest
+query and `Accept-Encoding`, since [ADR-0055](#adr-0055-what-backends-could-misread) also the site. All sites share 64 MiB in memory; when it is full, the oldest
 answers go first ([ADR-0044](#adr-0044-memory-and-order-of-the-cache) changed this). Every new configuration, a reload and `3lisx cache clear` start empty. The
 rules come from `http-cache-semantics`.
 
@@ -1565,3 +1566,52 @@ was reachable from outside.
 more question. Two listeners with the same port on different addresses collide on the loopback address.
 Then there is no trial, unless it may be reached from outside. Changes that an administrator makes
 to the service with `systemctl edit` do not apply to the trial.
+
+## ADR-0055: What backends could misread
+
+**Status:** accepted, 2026-12-20
+
+**Context.** A review found three ways in which 3lisx and a backend understood the same request differently:
+
+- Headers such as `Remote-User` were only removed if a login in the configuration named them. A backend
+  that believes them does so without a login as well. `Remote.User` passed everywhere, and PHP-FPM reads it
+  as `REMOTE_USER`.
+- `/Admin`, `/admin./x` or `/admin%20/x` reached the open route for `/` next to a protected `/admin`. Backends
+  that do not distinguish upper and lower case, or leave out dots and spaces like Windows, deliver the
+  protected page.
+- The key of the cache had no site. With the same host on an internal and a public address, visitors
+  of one got answers of the other.
+
+| Headers | Assessment |
+| --- | --- |
+| Only those that the configuration names | The operator has to know what the backend believes. |
+| A setting for further ones | Same problem, and one more setting. |
+| A fixed list of the usual ones, always | Closed without a setting. Nobody but a proxy or a login server sends them on purpose. |
+
+| Paths | Assessment |
+| --- | --- |
+| Prefixes without upper and lower case | Changes which route answers in existing configurations, and does not help against dots and spaces. |
+| Refuse such paths everywhere | Breaks addresses that people use, such as `/wiki/Foo_Inc.`. |
+| Refuse them where another spelling needs another login | Nothing changes for sites without a login. Routes keep their meaning. |
+
+**Decision.** The last one in both tables.
+
+- Headers are compared without upper case, and everything but letters and digits counts as `-`.
+- If the routes of a site have different logins, each path is also read as the most tolerant backend could
+  read it: small letters, wide and similar characters as their usual ones, no dots and spaces at the end
+  of a name. If that leads to a route with a login that the real route does not ask, the answer is
+  status 400. If the real route asks a login and the other one is open, the login decides.
+- Characters in more bytes than UTF-8 allows (`%c0%af`) are refused on all routes that forward. Other bytes
+  stay possible, because old sites use Latin-1.
+- The check refuses routes of a site that only differ in such a spelling and have different logins.
+- The key of the cache begins with the number of the site. The cache is new with each configuration, so the
+  number always means the same.
+- Answers of protected routes are always `private`, whatever the backend or the site says.
+- A login cannot give headers of the request itself to the backend, such as `Authorization`. Because the
+  headers of a login are removed on every site, it would take them from all visitors.
+
+**Consequence.** Backends that expect names of users from a proxy in front of 3lisx do not get them any more. There
+are no trusted proxies yet, and nothing would tell them from a visitor. Configurations whose login names
+`Authorization`, `Proxy-Authorization`, `Content-Type`, `Content-Encoding` or `Set-Cookie` are refused with
+the reason. Backends can have rules that nobody here knows, for example short names of files in
+Windows (`ADMIN~1`). The safe way stays to protect the whole site and to open single paths with `public`.

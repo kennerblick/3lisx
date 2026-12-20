@@ -547,6 +547,14 @@ fn logins_that_are_not_the_same_stay_commented_out() {
     assert_eq!(import.active_sites, 0);
     let headers = "auth_request_set $user $upstream_http_remote_user;
         proxy_set_header Remote-User $user;";
+    // 3lisx would take the password of visitors from all other requests.
+    let password = headers
+        .replace("remote_user", "authorization")
+        .replace("Remote-User", "Authorization");
+    let password = format!(
+        "location / {{ auth_request /internal/authelia/authz; {password} proxy_pass http://app; }}"
+    );
+    assert_eq!(active(AUTHELIA, &password), 0);
     let without_question = format!("location / {{ {headers} proxy_pass http://app; }}");
     assert_eq!(active(AUTHELIA, &without_question), 0);
 

@@ -9,7 +9,7 @@ use http_body_util::{Either, Full};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::Incoming,
-    header::{CACHE_CONTROL, CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
+    header::{CONNECTION, HeaderValue, LOCATION, TRANSFER_ENCODING},
     http::uri::Authority,
 };
 use tokio::time::{Instant, sleep_until};
@@ -17,6 +17,7 @@ use tokio::time::{Instant, sleep_until};
 use crate::{
     activity::Activity,
     answer::{Body, Refusal, header_value},
+    cache_control::make_private,
     clients::{Admission, TooMany},
     delivery::{DeliveredBody, Deliveries},
     endpoint::Current,
@@ -124,6 +125,9 @@ pub async fn handle(
                 .await
                 .unwrap_or_else(|refusal| refusal.answer(&mut record, is_head));
             site.headers.apply(response.headers_mut());
+            if record.is_personal {
+                make_private(response.headers_mut());
+            }
             response
         }
         Err(refusal) => refusal.answer(&mut record, is_head),
@@ -197,6 +201,12 @@ async fn respond(
     check_rate(route.throttle.as_ref(), visit.origin.client)?;
     record.min_rate = route.min_rate;
     record.idle = route.idle;
+    record.is_personal = route.login.is_some();
+    if visit.site.routes.evades_login(&path, route) {
+        return Err(Refusal::bad_request(
+            "backends could read the path as one that needs a login",
+        ));
+    }
     if matches!(route.action, Action::Forward(_) | Action::Run(_)) && !path.is_unambiguous() {
         return Err(Refusal::bad_request(
             "backends could read the path differently",
@@ -213,7 +223,7 @@ async fn respond(
         Some(login) => Some(login.ask(visit, &request).await?),
         None => None,
     };
-    let mut response = match &route.action {
+    let response = match &route.action {
         Action::Redirect(target) => redirect(target, &visit.authority, &request)?,
         Action::Serve(files) => files.respond(&request, &path).await?,
         Action::Forward(upstream) => {
@@ -226,11 +236,6 @@ async fn respond(
             forward(visit, upstream, Some(script), request, identity, record).await?
         }
     };
-    if identity.is_some() {
-        // Caches between 3lisx and the client must not give the answer to others.
-        let headers = response.headers_mut().entry(CACHE_CONTROL);
-        headers.or_insert(HeaderValue::from_static("private"));
-    }
     Ok(response)
 }
 

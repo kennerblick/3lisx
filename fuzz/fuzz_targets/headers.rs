@@ -38,8 +38,10 @@ fuzz_target!(|data: &[u8]| {
     }
     for name in headers.keys().map(HeaderName::as_str) {
         assert!(!nominated.iter().any(|n| n == name), "{name}");
-        assert_ne!(name.replace('_', "-"), "x-forwarded-for");
-        assert_ne!(name.replace('_', "-"), "x-real-ip");
+        let plain = name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        assert_ne!(plain, "x-real-ip");
+        assert_ne!(plain, "remote-user");
+        assert!(!plain.starts_with("x-forwarded-"), "{name}");
         assert!(
             ![
                 "connection",

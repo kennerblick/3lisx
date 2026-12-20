@@ -1,4 +1,4 @@
-use elisx_config::Login;
+use elisx_config::{Login, check_login_header};
 
 use super::{Context, Place, known, proxy::address};
 use crate::{
@@ -38,6 +38,9 @@ pub fn convert(
     if !headers.iter().all(is_plain) {
         return Err(SAME_NAMES.into());
     }
+    headers
+        .iter()
+        .try_for_each(|name| check_login_header(name))?;
     let path = path.filter(|path| path.starts_with('/') && !path.contains(['{', '#']));
     let path = path.ok_or("it needs a fixed \"uri\"")?.to_owned();
 

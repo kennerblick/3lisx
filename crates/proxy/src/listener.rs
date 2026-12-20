@@ -92,7 +92,8 @@ pub fn build(
     let sites = config
         .sites
         .iter()
-        .map(|s| site(config, s, &shared).map(Arc::new))
+        .enumerate()
+        .map(|(i, s)| site(config, i, s, &shared).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
 
     let listeners = config
@@ -145,7 +146,12 @@ fn sites_of<'a>(
         .filter(move |(_, site)| site.listeners.iter().any(|name| name == listener))
 }
 
-fn site(config: &Config, site: &elisx_config::Site, shared: &Shared<'_>) -> Result<Site, String> {
+fn site(
+    config: &Config,
+    index: usize,
+    site: &elisx_config::Site,
+    shared: &Shared<'_>,
+) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
     let programs: Arc<[String]> = site.program_endings().into();
     let routes = site.routes.iter().map(|route| {
@@ -169,6 +175,7 @@ fn site(config: &Config, site: &elisx_config::Site, shared: &Shared<'_>) -> Resu
         })
     });
     Ok(Site {
+        index,
         name: site.hosts.first().cloned().unwrap_or_default(),
         log_query: site.log_query,
         throttle: site.limit.as_ref().map(Throttle::new),

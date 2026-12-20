@@ -118,6 +118,40 @@ async fn marked_answers_are_kept() {
     assert_ne!(number(&proxy, "/kept", "").await, first);
 }
 
+/// An internal and a public address often have the same port, but never the same site.
+#[tokio::test]
+async fn sites_for_the_same_host_share_no_answers() {
+    let site = |listener: &str, upstream: &str| {
+        format!(
+            "[[site]]\nhosts = [\"example.com\"]\nlisteners = [\"{listener}\"]\ncache = true\n\
+             [[site.route]]\npath = \"/\"\nupstream = \"{upstream}\"\n"
+        )
+    };
+    let part = |name: &str, backend: SocketAddr| {
+        format!(
+            "[[listener]]\nname = \"{name}\"\naddress = \"127.0.0.1:0\"\nprotocol = \"http\"\n\
+             [[upstream]]\nname = \"{name}\"\nservers = [\"http://{backend}\"]\n"
+        )
+    };
+    let internal = backend().await;
+    let config = [
+        "version = 1\n".into(),
+        part("internal", internal),
+        part("public", backend().await),
+        site("internal", "internal"),
+        site("public", "public"),
+    ];
+    let mut proxy = Proxy::start(&config.concat(), Limits::default());
+    // The backends number their answers. The internal one is ahead.
+    for path in ["/1", "/2", "/3"] {
+        number(&proxy, path, "").await;
+    }
+    assert_eq!(number(&proxy, "/kept", "").await, 3);
+    assert_eq!(number(&proxy, "/kept", "").await, 3);
+    proxy.addresses.swap(0, 1);
+    assert_eq!(number(&proxy, "/kept", "").await, 0);
+}
+
 #[tokio::test]
 async fn personal_and_unmarked_answers_are_not_kept() {
     let proxy = proxy(backend().await, "cache = true");

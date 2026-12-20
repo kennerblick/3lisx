@@ -285,9 +285,16 @@ the backend.
 - Files, redirects and WebSocket are protected as well. An open WebSocket connection stays open
   after a logout.
 - What clients send in the `headers` of any login is removed on every site, because a backend
-  may be reachable through several.
-- Answers of protected routes are never kept in the [cache](#cache) and get
-  `Cache-Control: private` if the backend sets nothing.
+  may be reachable through several. So are the [usual ones](#headers-for-backends), also without a
+  login. `headers` cannot contain headers of the request itself, such as `Authorization`,
+  `Content-Type` and `Set-Cookie`.
+- Answers of protected routes are never kept in the [cache](#cache) and always get
+  `Cache-Control: private`. `public` and `s-maxage` are removed, also if the site sets them.
+- A path that differs from a protected one only in its spelling gets status 400 if its own route
+  does not ask the same login: `/Admin`, `/admin./x`, `/admin%20/x`, or with another character that looks
+  like a slash. Some backends read all of them as `/admin`
+  ([ADR-0055](DECISIONS.md#adr-0055-what-backends-could-misread)). The check refuses two routes that
+  only differ like this and have different logins.
 - The questions do not count for the `limit` of a site, but for `max_requests` of the upstream
   with the login server ([Limits](#limits)). The wait counts for `timeout_seconds`.
 - The check refuses a login on `http` listeners.
@@ -304,8 +311,21 @@ before an open route leads to a target that always needed one.
 
 The backend receives the original `Host`, without the number of the usual port. `X-Forwarded-For`, `-Host` and `-Proto` are
 set by 3lisx, and so is `X-Real-IP` with the same address as `X-Forwarded-For`. Values sent by
-the client are dropped, as are `Forwarded` and headers in which some backends look for another path, such as
-`X-Original-URL` and `X-Rewrite-URL`. If 3lisx runs behind another proxy, backends
+the client are dropped, with or without a login in the configuration:
+
+- all other `X-Forwarded-*`, `Forwarded`, and addresses such as `X-Client-IP`, `True-Client-IP` and
+  `CF-Connecting-IP`
+- headers in which some backends look for another path or host: `X-Original-*`, `X-Rewrite-*`, `X-Host`
+- names of users and certificates: `Remote-*`, `X-Remote-*`, `X-Auth-Request-*`, `X-Auth-User*`,
+  `X-Authenticated-*`, `X-WebAuth-*`, `X-Authentik-*`, `X-SSL-Client-*`, `X-Client-Cert*` and those of some
+  cloud services
+
+Other spellings such as `Remote_User` and `Remote.User` count as the same. The complete list is in
+[headers.rs](../crates/proxy/src/headers.rs). Scripts get no headers with other characters than letters,
+digits and `-` in their names. If a backend knows users by another header, name it in the `headers` of a
+login or let the backend ignore it. Fields after a body (trailers) do not reach backends.
+
+If 3lisx runs behind another proxy, backends
 therefore see the address of that proxy; trusted proxies will become configurable.
 
 ### Headers for browsers

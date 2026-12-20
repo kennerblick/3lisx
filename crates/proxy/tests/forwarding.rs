@@ -4,7 +4,10 @@ mod common;
 
 use common::{BIG, Backend, Proxy, plain_config, read_all, status};
 use elisx_proxy::Limits;
-use tokio::{io::AsyncWriteExt, net::TcpListener};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
 
 #[tokio::test]
 async fn request_and_response_are_passed_on() {
@@ -32,6 +35,68 @@ async fn request_and_response_are_passed_on() {
     }
     assert!(!response.contains("6.6.6.6"));
     assert!(!response.contains("x-internal"));
+}
+
+/// Nothing in the configuration says that the backend believes these headers.
+#[tokio::test]
+async fn nobody_chooses_their_own_name_without_a_login() {
+    let backend = Backend::start().await;
+    let proxy = Proxy::plain(backend.address, Limits::default());
+    for name in [
+        "Remote-User",
+        "Remote_User",
+        "Remote.User",
+        "REMOTE-GROUPS",
+        "X-Remote-User",
+        "X-Auth-Request-User",
+        "X_Auth_Request_Email",
+        "X-Forwarded-User",
+        "X-Forwarded-Preferred-Username",
+        "X-Forwarded-Ssl",
+        "X-Forwarded-Server",
+        "X-WebAuth-User",
+        "X-Authentik-Username",
+        "X-Client-IP",
+        "True-Client-IP",
+        "CF-Connecting-IP",
+        "X-Original-Host",
+        "X-SSL-Client-Verify",
+    ] {
+        let request =
+            common::get("/").replace("Connection", &format!("{name}: forged\r\nConnection"));
+        let response = proxy.exchange(&request).await;
+        assert_eq!(status(&response), "200");
+        assert!(!response.contains("forged"), "{response}");
+    }
+    let request = common::get("/").replace("Connection", "X-Own: kept\r\nConnection");
+    assert!(proxy.exchange(&request).await.contains("x-own: kept\n"));
+}
+
+/// Fields after the body would come too late for every check.
+#[tokio::test]
+async fn trailers_do_not_reach_the_backend() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = Proxy::plain(listener.local_addr().unwrap(), Limits::default());
+    let request = "POST / HTTP/1.1\r\nHost: example.com\r\nTE: trailers\r\n\
+         Trailer: Remote-User, X-Late\r\nTransfer-Encoding: chunked\r\n\r\n\
+         5\r\nhello\r\n0\r\nRemote-User: forged\r\nX-Late: forged\r\n\r\n";
+    let backend = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"0\r\n\r\n") && !seen.ends_with(b"forged\r\n\r\n") {
+            assert_ne!(stream.read_buf(&mut seen).await.unwrap(), 0);
+        }
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        stream.write_all(answer).await.unwrap();
+        String::from_utf8(seen).unwrap().to_lowercase()
+    };
+    let (seen, response) = tokio::join!(backend, proxy.exchange(request));
+    assert_eq!(status(&response), "200");
+    assert!(seen.contains("5\r\nhello\r\n"), "{seen}");
+    assert!(
+        !seen.contains("forged") && !seen.contains("trailer"),
+        "{seen}"
+    );
 }
 
 #[tokio::test]

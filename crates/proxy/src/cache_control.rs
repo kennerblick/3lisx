@@ -1,4 +1,7 @@
-use hyper::{HeaderMap, header::CACHE_CONTROL};
+use hyper::{
+    HeaderMap,
+    header::{CACHE_CONTROL, HeaderValue},
+};
 
 /// The directives of all `Cache-Control` headers in lower case, empty without any. `None` if
 /// one is not readable, because it could forbid something.
@@ -28,11 +31,53 @@ impl Directives {
     }
 }
 
+/// Keeps caches between 3lisx and the client from giving an answer to others, whatever the
+/// backend allows. Other directives stay.
+pub fn make_private(headers: &mut HeaderMap) {
+    headers.remove("cdn-cache-control");
+    headers.remove("surrogate-control");
+    let directives = Directives::of(headers);
+    // A quoted value may contain commas. It is not worth a parser.
+    let readable = directives.filter(|directives| !directives.0.contains('"'));
+    let others = readable
+        .iter()
+        .flat_map(|directives| directives.0.split(','));
+    let mut kept: Vec<&str> = others
+        .map(str::trim)
+        .filter(|directive| {
+            let name = directive.split('=').next().unwrap_or_default().trim();
+            !["", "public", "private", "s-maxage"].contains(&name)
+        })
+        .collect();
+    kept.push("private");
+    let value = HeaderValue::from_str(&kept.join(", "));
+    let value = value.unwrap_or(HeaderValue::from_static("private"));
+    headers.insert(CACHE_CONTROL, value);
+}
+
 #[cfg(test)]
 mod tests {
-    use hyper::header::HeaderValue;
-
     use super::*;
+
+    #[test]
+    fn private_answers_stay_private() {
+        for (values, expected) in [
+            (&[][..], "private"),
+            (&["Public, max-age=60"], "max-age=60, private"),
+            (&["max-age=60", "s-maxage=60"], "max-age=60, private"),
+            (&["no-store"], "no-store, private"),
+            (&["private=\"a, b\", max-age=60"], "private"),
+        ] {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append(CACHE_CONTROL, HeaderValue::from_static(value));
+            }
+            headers.insert("cdn-cache-control", HeaderValue::from_static("public"));
+            make_private(&mut headers);
+            assert_eq!(headers.len(), 1);
+            assert_eq!(headers[CACHE_CONTROL], expected);
+        }
+    }
 
     #[test]
     fn directives_are_found_in_any_spelling() {
