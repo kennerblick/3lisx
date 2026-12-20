@@ -2,6 +2,7 @@
 !Cargo.toml
 !Cargo.lock
 !crates
+!packaging/3lisx.service
 !web
 web/dist
 web/node_modules

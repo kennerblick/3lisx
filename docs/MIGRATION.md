@@ -39,13 +39,16 @@ every note and asks before it writes the result:
 - to `/etc/3lisx/config.toml` if there is none yet,
 - otherwise to `/etc/3lisx/config.migrated.toml`, and the existing file stays as it is.
 
-It checks what it wrote. Up to here the old server keeps running. Traefik and servers in
+It checks the result before it writes it. One that 3lisx would refuse is only written to
+`config.migrated.toml`, for you to correct. Up to here the old server keeps running. Traefik and servers in
 containers are only reported: name their files with `3lisx-migrate import`.
 
 If the old server runs, it then offers a trial next to it. 3lisx starts as a temporary unit
-`3lisx-trial`, with the user of the service, its own state and every listener on its port
-plus 10000: 80 becomes 10080, 443 becomes 10443. It compares every host with the old server
-and shows the differences. Try the site in a browser, for example
+`3lisx-trial`, with the user and the restrictions of the service, its own state and every
+listener on its port plus 10000: 80 becomes 10080, 443 becomes 10443. Only this machine reaches
+it, unless you answer the question about other machines with yes. Then everybody who reaches the
+listeners of the configuration also reaches the trial, as far as the firewall lets them. It
+compares every host with the old server and shows the differences. Try the site in a browser, for example
 `https://example.com:10443/`, then press Enter: the trial stops and leaves nothing behind.
 Links and redirects to the usual ports lead back to the old server. Configurations with
 automatic certificates get no trial, because the CA only asks on port 80.
@@ -54,7 +57,9 @@ If it wrote `/etc/3lisx/config.toml` and the old server runs, it offers the swit
 
 1. It asks every host on this machine and notes the status of each answer.
 2. It records whether the old server and 3lisx are enabled and running, in
-   `/var/lib/3lisx/migration`.
+   `/var/lib/3lisx-migrate/record`. Only root can read and change it. A record that others could
+   have changed, or that names other services, is refused
+   ([ADR-0054](DECISIONS.md#adr-0054-what-the-migration-assistant-trusts)).
 3. It stops and disables the old server, then enables and starts 3lisx.
 4. It asks every host again, for up to ten seconds. If a host that answered before answers
    with another status or not at all, it switches back at once.

@@ -8,28 +8,35 @@ mod trial;
 
 use std::{
     fs,
-    io::{self, BufRead, Write},
+    io::{self, BufRead, ErrorKind, Write},
     path::Path,
     process::ExitCode,
 };
 
-use elisx_config::Config;
+use elisx_config::{Config, replace_file};
 use elisx_import::{Import, apache, caddy, haproxy, nginx};
 use elisx_tls::{Checked, examine};
 
 use self::{
     detect::{Found, Kind, listening, web_servers},
     switch::Before,
-    trial::SHIFT,
+    trial::{Reach, SHIFT},
 };
 
 const TARGET: &str = "/etc/3lisx/config.toml";
 /// Used when there is a configuration already, which stays untouched.
 const BESIDE: &str = "/etc/3lisx/config.migrated.toml";
+/// As the management writes it. The rights of the directory decide who can read it.
+const CONFIG_MODE: u32 = 0o644;
 
 pub fn run() -> ExitCode {
-    if let Some(before) = Before::recorded() {
-        return offer_back(&before);
+    match Before::recorded() {
+        Ok(Some(before)) => return offer_back(&before),
+        Ok(None) => {}
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
     }
     let servers = web_servers();
     let programs = listening();
@@ -66,28 +73,31 @@ pub fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let target = if Path::new(TARGET).exists() {
-        BESIDE
-    } else {
-        TARGET
-    };
-    if !confirm(&format!("Write the result to {target}?")) {
-        println!("Nothing was changed.");
-        return ExitCode::SUCCESS;
-    }
-    if let Err(e) = fs::write(target, &import.text) {
-        eprintln!("error: cannot write {target}: {e}");
-        return ExitCode::FAILURE;
-    }
     let (checked, problems) = examine(&import.text, true);
     for problem in &problems {
         println!("{problem}");
     }
     if checked.is_none() {
-        println!("\nWritten, but 3lisx would refuse it. Correct {target}, then `3lisx check`.");
+        println!("\n3lisx would refuse this. It can only be written for you to correct.");
+    }
+    let target = match checked.is_some() && !exists(Path::new(TARGET)) {
+        true => TARGET,
+        false => BESIDE,
+    };
+    if !confirm(&format!("Write the result to {target}?")) {
+        println!("Nothing was changed.");
+        return ExitCode::SUCCESS;
+    }
+    if target == TARGET && exists(Path::new(TARGET)) {
+        eprintln!("error: {TARGET} was created in the meantime, nothing was changed");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = replace_file(Path::new(target), import.text.as_bytes(), CONFIG_MODE) {
+        eprintln!("error: cannot write {target}: {e}");
         return ExitCode::FAILURE;
     }
     let Some(Checked { config, .. }) = checked else {
+        println!("\nWritten. Correct it, then run `3lisx check {target}`.");
         return ExitCode::FAILURE;
     };
     if server.running {
@@ -97,7 +107,7 @@ pub fn run() -> ExitCode {
         true => offer_switch(&server.unit, &config),
         false => {
             println!(
-                "\nWritten and checked. {} keeps running. Next steps: docs/MIGRATION.md, \"Afterwards\".",
+                "\nChecked and written. {} keeps running. Next steps: docs/MIGRATION.md, \"Afterwards\".",
                 server.unit
             );
             ExitCode::SUCCESS
@@ -105,22 +115,16 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// Also a link that leads nowhere, or something that cannot be looked at.
+fn exists(path: &Path) -> bool {
+    !matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
+}
+
 fn offer_trial(old: &str, text: &str, config: &Config) {
     if config.acme.is_some() {
         println!("\nA trial next to {old} cannot get automatic certificates, so there is none.");
         return;
     }
-    let trial = match trial::shifted(text) {
-        Ok(trial) => trial,
-        Err(message) => {
-            println!("\nNo trial: {message}");
-            return;
-        }
-    };
-    let (Some(checked), _) = examine(&trial, true) else {
-        println!("\nNo trial: 3lisx refuses the configuration with the moved ports.");
-        return;
-    };
     println!(
         "\nThe trial starts 3lisx next to {old}, on every port plus {SHIFT}: 80 becomes 10080, \
          443 becomes 10443. {old} stays as it is."
@@ -128,6 +132,25 @@ fn offer_trial(old: &str, text: &str, config: &Config) {
     if !confirm("Try it?") {
         return;
     }
+    let reach = match confirm("Should other machines reach it, too?") {
+        true => Reach::Everybody,
+        false => Reach::ThisMachine,
+    };
+    let trial = match trial::shifted(text, reach) {
+        Ok(trial) => trial,
+        Err(message) => {
+            println!("\nNo trial: {message}");
+            return;
+        }
+    };
+    let (checked, problems) = examine(&trial, true);
+    let Some(checked) = checked else {
+        println!("\nNo trial: 3lisx refuses the configuration with the moved addresses.");
+        for problem in &problems {
+            println!("{problem}");
+        }
+        return;
+    };
     let before = match probe::ask_all(config) {
         Ok(before) => before,
         Err(message) => {

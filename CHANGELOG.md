@@ -63,6 +63,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are removed after a year or if there are more than 100,000, and an account gets 100 in an hour for
   everything that changes nothing ([ADR-0046](docs/DECISIONS.md#adr-0046-what-the-audit-log-guarantees)).
 - `3lisx token create` needs no number of days any more and then uses 90. More lead to a warning.
+- **The trial of `3lisx-migrate` is only reachable from the same machine**, unless you answer a new question
+  with yes, and it has the same restrictions as the service
+  ([ADR-0054](docs/DECISIONS.md#adr-0054-what-the-migration-assistant-trusts)).
+- `3lisx-migrate` keeps its record in `/var/lib/3lisx-migrate`, only for root, and refuses one that it did
+  not write. It does not read records of earlier builds: switch back before the update, or by hand.
+- `3lisx-migrate` checks a configuration before it writes it. One that 3lisx would refuse no longer
+  becomes `/etc/3lisx/config.toml`.
 - A new password needs a code if there is a second factor, and removing the factor ends the other
   sessions.
 - The security check asks the own listeners and no longer follows DNS, so it does not find wrong DNS
@@ -104,6 +111,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
   needed 2.5 GiB, and systemd ends the service at 2 GiB. The buffers of each answer are smaller now
   ([measurements](docs/PERFORMANCE.md#memory-under-attack)).
+- Whoever controlled the service could make `3lisx-migrate` start any program as root, if an administrator
+  then agreed to switch back. It also followed links in `/etc/3lisx` when it wrote there.
 - Accounts with the role `operator` could get the rights of an administrator and publish private
   keys, by activating a site with the directory of the keys.
 - Passwords of the management could be guessed from many addresses without a limit, and users of the same
