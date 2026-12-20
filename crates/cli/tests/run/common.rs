@@ -1,20 +1,29 @@
 use std::{
     fs,
-    io::{self, BufRead, BufReader, Lines},
+    io::{BufRead, BufReader},
     net::TcpListener,
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, Stdio},
-    sync::atomic::{AtomicU16, Ordering},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicU16, Ordering},
+        mpsc::{Receiver, channel},
+    },
+    thread::spawn,
+    time::{Duration, Instant},
 };
 
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P384_SHA384};
 use serde_json::Value;
 
+/// Longer than 3lisx waits for a certificate authority.
+const PATIENCE: Duration = Duration::from_secs(120);
+
 /// A running 3lisx with its own directory. It trusts the certificate in the file
 /// `localhost` there.
 pub struct Running {
     pub process: Child,
-    pub log: Lines<BufReader<ChildStdout>>,
+    /// Ends with the process.
+    pub log: Receiver<String>,
     pub directory: PathBuf,
 }
 
@@ -33,7 +42,12 @@ impl Running {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let log = BufReader::new(process.stdout.take().unwrap()).lines();
+        let output = BufReader::new(process.stdout.take().unwrap());
+        let (sender, log) = channel();
+        spawn(move || {
+            let lines = output.lines().map_while(Result::ok);
+            lines.map(|line| sender.send(line)).all(|sent| sent.is_ok())
+        });
         let mut server = Self {
             process,
             log,
@@ -45,8 +59,15 @@ impl Running {
     }
 
     pub fn wait_for(&mut self, event: &str) {
-        let mut entries = self.log.by_ref().map(parse);
-        assert!(entries.any(|entry| entry["event"] == event), "{event}");
+        let end = Instant::now() + PATIENCE;
+        let mut seen = Vec::new();
+        while let Ok(line) = self.log.recv_timeout(end - Instant::now().min(end)) {
+            if parse(&line)["event"] == event {
+                return;
+            }
+            seen.push(line);
+        }
+        panic!("no {event:?}, but\n{}", seen.join("\n"));
     }
 
     pub fn signal(&self, name: &str) {
@@ -71,8 +92,8 @@ impl Drop for Running {
     }
 }
 
-pub fn parse(line: io::Result<String>) -> Value {
-    serde_json::from_str(&line.unwrap()).unwrap()
+pub fn parse(line: &str) -> Value {
+    serde_json::from_str(line).unwrap()
 }
 
 /// Never returns a port twice. Linux uses higher ones for outgoing connections, which
