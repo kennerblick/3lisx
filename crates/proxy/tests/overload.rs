@@ -474,3 +474,21 @@ async fn silence_of_the_backend_is_no_slow_client() {
     assert_eq!(answer.matches("event\n").count(), 4, "{answer}");
     assert_eq!(limited(&proxy, "slow_download").await, 0);
 }
+
+/// All of them have begun a handshake, so places for unfinished ones would be gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn unfinished_handshakes_keep_nobody_out() {
+    let backend = Backend::start().await;
+    let https = Https::start(backend.address, Limits::default());
+    let mut open = Vec::new();
+    for index in 0..1000 {
+        let address = format!("127.0.1.{}", 1 + index / 100);
+        let mut stream = connect_from(&address, &https.proxy).await;
+        // The head of a TLS record, whose content never comes.
+        stream.write_all(&[22, 3, 1, 2, 0]).await.unwrap();
+        open.push(stream);
+    }
+    let visitor = timeout(Duration::from_secs(5), handshake(&https.proxy, OTHER));
+    assert_eq!(visitor.await, Ok(true), "nobody else can connect");
+    drop(open);
+}

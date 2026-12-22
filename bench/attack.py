@@ -10,12 +10,16 @@ files that Linux can drop: the process, its sockets and the kernel.
 """
 
 import asyncio
+import base64
+import http.client
 import os
 import signal
+import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -56,6 +60,16 @@ root = "{directory}/www"
 
 [[site.route]]
 path = "/backend"
+upstream = "backend"
+
+[[site]]
+hosts = ["cached.localhost"]
+listeners = ["https"]
+certificate = "localhost"
+cache = true
+
+[[site.route]]
+path = "/"
 upstream = "backend"
 """
 
@@ -141,14 +155,18 @@ ATTACKS = {
 }
 # Files that nobody reads need requests, unfinished heads only connections.
 MIXED = ["unread-files-http2", "unfinished-heads"]
+# The same when the cache, the compressed files and the log need all the memory that they may have.
+FULL = "mixed-full"
+COMPRESSED = 14
+KEPT = 80
 
 
 def connections(name):
     """Address, protocol and text of each."""
-    parts = MIXED if name == "mixed" else [name]
+    parts = MIXED if name in ("mixed", FULL) else [name]
     addresses = [f"127.1.{i // 250}.{i % 250 + 1}" for i in range(CLIENTS)]
     for protocol, per_client, text in map(ATTACKS.get, parts):
-        if name == "mixed":
+        if len(parts) > 1:
             per_client = min(per_client, PER_CLIENT - 3)
         for _ in range(per_client):
             for address in addresses:
@@ -182,6 +200,10 @@ async def backend(reader, writer):
         head = await reader.readuntil(b"\r\n\r\n")
         if b"/silent" in head.split(b"\r\n")[0]:
             await asyncio.sleep(3600)
+        if b"/kept" in head.split(b"\r\n")[0]:
+            writer.write(b"HTTP/1.1 200 OK\r\nCache-Control: max-age=3600\r\n"
+                         b"Content-Length: 1000000\r\nConnection: close\r\n\r\n" + b"x" * 1000000)
+            return await writer.drain()
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\n\r\n")
         while True:
             writer.write(b"x" * 65536)
@@ -197,10 +219,13 @@ def prepare(directory):
     (directory / "www/small").write_text("small")
     with open(directory / "www/large", "wb") as file:
         file.truncate(100 << 20)
+    for index in range(COMPRESSED):
+        text = base64.b64encode(os.urandom(3 << 20))
+        (directory / f"www/{index}.txt").write_bytes(text)
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
          "-nodes", "-days", "7", "-subj", "/CN=localhost", "-addext",
-         "subjectAltName=DNS:localhost", "-keyout", directory / "key.pem",
+         "subjectAltName=DNS:localhost,DNS:cached.localhost", "-keyout", directory / "key.pem",
          "-out", directory / "cert.pem"],
         check=True, stderr=subprocess.DEVNULL,
     )
@@ -208,7 +233,7 @@ def prepare(directory):
     (directory / "config.toml").write_text(config)
 
 
-def start(program, directory):
+def start(program, directory, reads_log):
     # systemd has done this already, if it runs.
     (GROUP.parent / "cgroup.subtree_control").write_text("+memory")
     GROUP.mkdir(exist_ok=True)
@@ -219,7 +244,8 @@ def start(program, directory):
     (GROUP / "memory.max").write_text(MOST)
     return subprocess.Popen(
         [program, "run", directory / "config.toml"],
-        stdout=subprocess.DEVNULL,
+        # Nobody reads from the pipe.
+        stdout=subprocess.DEVNULL if reads_log else subprocess.PIPE,
         stderr=open(directory / "errors.log", "wb"),
         env={**os.environ, "STATE_DIRECTORY": str(directory), "RUNTIME_DIRECTORY": str(directory)},
         preexec_fn=lambda: (GROUP / "cgroup.procs").write_text(str(os.getpid())),
@@ -241,6 +267,37 @@ def ask(seconds):
     return subprocess.run(command, capture_output=True, text=True).stdout
 
 
+class Connection(http.client.HTTPSConnection):
+    """Names the host in TLS, without looking it up."""
+
+    def connect(self):
+        raw = socket.create_connection(("127.0.0.1", self.port), source_address=self.source_address)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def fill_up():
+    """Cache, compressed files and the lines that wait for a log that nobody reads."""
+    def send(address, host, paths):
+        connection = Connection(host, PORT, source_address=(address, 0),
+                                context=ssl._create_unverified_context())
+        for path in paths:
+            headers = {"Accept-Encoding": "gzip", "User-Agent": "x" * 4000}
+            connection.request("GET", path, headers=headers)
+            answer = connection.getresponse()
+            answer.read()
+            assert answer.status == 200, (host, path, answer.status)
+
+    send("127.9.9.8", "cached.localhost", [f"/kept/{index}" for index in range(KEPT)])
+    send("127.9.9.8", "localhost", [f"/{index}.txt" for index in range(COMPRESSED)])
+    lines = ["/small?" + "x" * 4000] * 2500
+    threads = [threading.Thread(target=send, args=(f"127.9.8.{i + 1}", "localhost", lines))
+               for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
 async def watch(highest):
     while True:
         now = memory()
@@ -253,11 +310,17 @@ async def measure(program, name):
     with tempfile.TemporaryDirectory() as place:
         directory = Path(place)
         prepare(directory)
-        server = start(program, directory)
+        server = start(program, directory, name != FULL)
         while not (await asyncio.to_thread(ask, 1)).startswith("200"):
             if server.poll() is not None:
                 sys.exit((directory / "errors.log").read_text())
             await asyncio.sleep(0.1)
+        if name == FULL:
+            try:
+                await asyncio.to_thread(fill_up)
+            except Exception:
+                server.kill()
+                raise
         before, highest = memory(), [0, 0, 0]
         watcher = asyncio.create_task(watch(highest))
         gate = asyncio.Semaphore(200)
@@ -296,4 +359,4 @@ async def main(program, output, names):
 
 if __name__ == "__main__":
     program, output, *names = sys.argv[1:]
-    asyncio.run(main(program, output, names or [*ATTACKS, "mixed"]))
+    asyncio.run(main(program, output, names or [*ATTACKS, "mixed", FULL]))

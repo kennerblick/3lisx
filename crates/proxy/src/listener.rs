@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use elisx_config::{Config, HostMap, Protocol, Scope, TlsProfile};
+use elisx_config::{Config, HostMap, Protocol, RequestLimit, Scope, TlsProfile};
 use elisx_tls::{LoadedCertificates, covers, server_config, validity};
 use hyper::header::HeaderName;
 use tokio_rustls::TlsAcceptor;
@@ -56,6 +56,8 @@ struct Shared<'a> {
     cache: &'a Arc<Cache>,
     compressor: Arc<Compressor>,
     limits: &'a Limits,
+    /// How many of them there are.
+    throttles: usize,
 }
 
 /// The listeners of a checked configuration, in its order, and what to look at for
@@ -88,6 +90,7 @@ pub fn build(
         cache,
         compressor: Arc::default(),
         limits,
+        throttles: count_throttles(config),
     };
     let sites = config
         .sites
@@ -135,6 +138,13 @@ pub fn build(
     Ok((listeners, configured))
 }
 
+fn count_throttles(config: &Config) -> usize {
+    let of_sites = config.sites.iter().map(|site| &site.limit);
+    let routes = config.sites.iter().flat_map(|site| &site.routes);
+    let limits = of_sites.chain(routes.map(|route| &route.limit));
+    limits.flatten().count()
+}
+
 fn sites_of<'a>(
     config: &'a Config,
     listener: &'a str,
@@ -153,6 +163,10 @@ fn site(
     shared: &Shared<'_>,
 ) -> Result<Site, String> {
     let in_site = |e: String| format!("site {:?}, {e}", site.hosts);
+    let throttle = |limit: &Option<RequestLimit>| {
+        let limit = limit.as_ref()?;
+        Some(Throttle::new(limit, shared.throttles))
+    };
     let programs: Arc<[String]> = config.program_endings(site).into();
     let routes = site.routes.iter().map(|route| {
         let action = action(route, shared, &programs)
@@ -164,7 +178,7 @@ fn site(
         Ok(Route {
             terms: Terms::of(config, site, route),
             scope: Scope::of(route),
-            throttle: route.limit.as_ref().map(Throttle::new),
+            throttle: throttle(&route.limit),
             min_rate: MinRate {
                 bytes_per_second: site.min_client_rate_of(route),
                 patience: shared.limits.client_patience,
@@ -178,7 +192,7 @@ fn site(
         index,
         name: site.hosts.first().cloned().unwrap_or_default(),
         log_query: site.log_query,
-        throttle: site.limit.as_ref().map(Throttle::new),
+        throttle: throttle(&site.limit),
         identity: shared.identity.clone(),
         max_body: site.max_body_bytes(),
         compress_backend: site.compress_backend,

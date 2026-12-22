@@ -12,6 +12,8 @@ use crate::clients::client;
 
 /// Needs about 3 MB, twice for each throttle.
 const MOST_CLIENTS: usize = 50_000;
+/// For all throttles of a configuration, about 60 MB.
+const MOST_CLIENTS_OF_ALL: usize = 10 * MOST_CLIENTS;
 
 /// Limits how often every client may do something.
 ///
@@ -20,6 +22,7 @@ const MOST_CLIENTS: usize = 50_000;
 pub struct Throttle {
     refill_one: Duration,
     refill_all: Duration,
+    most_clients: usize,
     supplies: Mutex<Supplies>,
 }
 
@@ -34,11 +37,13 @@ struct Supplies {
 }
 
 impl Throttle {
-    pub fn new(limit: &RequestLimit) -> Self {
+    /// `number` is how many throttles share the memory.
+    pub fn new(limit: &RequestLimit, number: usize) -> Self {
         let refill_one = Duration::from_secs(1) / limit.requests_per_second.max(1);
         Self {
             refill_one,
             refill_all: refill_one * limit.burst,
+            most_clients: MOST_CLIENTS.min(MOST_CLIENTS_OF_ALL / number.max(1)),
             supplies: Mutex::new(Supplies {
                 new: HashMap::new(),
                 old: HashMap::new(),
@@ -55,7 +60,7 @@ impl Throttle {
     fn admit_at(&self, address: IpAddr, now: Instant) -> bool {
         let client = client(address);
         let mut supplies = self.supplies.lock().unwrap_or_else(PoisonError::into_inner);
-        if now >= supplies.forget_at || supplies.new.len() >= MOST_CLIENTS {
+        if now >= supplies.forget_at || supplies.new.len() >= self.most_clients {
             supplies.old = mem::take(&mut supplies.new);
             supplies.forget_at = now + self.refill_all;
         }
@@ -83,10 +88,11 @@ mod tests {
     const CLIENT: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
 
     fn throttle(requests_per_second: u32, burst: u32) -> Throttle {
-        Throttle::new(&RequestLimit {
+        let limit = RequestLimit {
             requests_per_second,
             burst,
-        })
+        };
+        Throttle::new(&limit, 1)
     }
 
     fn admitted(throttle: &Throttle, now: Instant) -> usize {
@@ -155,5 +161,21 @@ mod tests {
         crowd(&throttle, 0, 3 * MOST_CLIENTS, now);
         assert!(known(&throttle) <= 2 * MOST_CLIENTS);
         assert_eq!(admitted(&throttle, now), 100);
+    }
+
+    #[test]
+    fn many_limits_share_the_memory() {
+        let limit = RequestLimit {
+            requests_per_second: 1,
+            burst: 100,
+        };
+        let throttles: Vec<_> = (0..100).map(|_| Throttle::new(&limit, 100)).collect();
+        let now = Instant::now();
+        for throttle in &throttles {
+            crowd(throttle, 0, 20_000, now);
+            assert_eq!(admitted(throttle, now), 100);
+        }
+        let clients: usize = throttles.iter().map(known).sum();
+        assert!(clients <= 2 * MOST_CLIENTS_OF_ALL, "{clients}");
     }
 }

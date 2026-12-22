@@ -11,6 +11,8 @@ const MINUTE: i64 = 60;
 const IDLE: i64 = 60 * MINUTE;
 /// Even with requests.
 const LONGEST: i64 = 12 * 60 * MINUTE;
+/// For each user.
+const MOST: u32 = 20;
 
 /// What is known about a session.
 pub struct Session {
@@ -27,7 +29,8 @@ pub struct Session {
 
 /// Sessions of users who have logged in. Only the hashes of their keys are stored.
 impl Database {
-    /// Returns the key of the new session.
+    /// Returns the key of the new session. Ends those that were not used for the longest if the
+    /// user has too many.
     pub fn create_session(&self, user: &str, client: &str) -> Result<String, String> {
         let key = new_key()?;
         let create = || {
@@ -40,6 +43,12 @@ impl Database {
                 "INSERT INTO session (hash, user, created, used, client)
                  VALUES (?1, ?2, ?3, ?3, ?4)",
                 (hash_key(&key), user, now(), client),
+            )?;
+            database.execute(
+                "DELETE FROM session WHERE rowid IN (
+                     SELECT rowid FROM session WHERE user = ?1
+                     ORDER BY used DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+                (user, MOST),
             )
         };
         create().map_err(|e| e.to_string())?;
@@ -148,6 +157,24 @@ mod tests {
         assert!(!database.end_session_of("kim", &list[0].id).unwrap());
         assert!(database.find_session(&second).unwrap().is_none());
         assert!(database.find_session(&first).unwrap().is_some());
+    }
+
+    #[test]
+    fn too_many_sessions_end_the_oldest_ones() {
+        let directory = Directory::new("session-flood");
+        let database = Database::open(&directory.0).unwrap();
+        for user in ["kim", "lou"] {
+            database.create_user(user, Role::Operator).unwrap();
+        }
+        let start = |user| database.create_session(user, "192.0.2.1").unwrap();
+        let other = start("lou");
+        let keys: Vec<_> = (0..MOST + 3).map(|_| start("kim")).collect();
+        let works = |key: &str| database.find_session(key).unwrap().is_some();
+        let working: Vec<_> = keys.iter().map(|key| works(key)).collect();
+        assert_eq!(working[..4], [false, false, false, true]);
+        assert!(working[3..].iter().all(|works| *works));
+        assert_eq!(database.sessions("kim", "").unwrap().len(), 20);
+        assert!(works(&other));
     }
 
     #[test]

@@ -236,6 +236,8 @@ by itself. Every finding states what was observed and how to fix it.
 - Wrong DNS entries, firewalls and routers are not noticed.
 - Only the start page is looked at, so a check without findings does not prove that a site
   is secure.
+- One check runs at a time. An account checks the same site at most every 30 seconds and empties the cache
+  at most every 10 seconds, so that it cannot keep the server or the backends busy.
 
 ## Review
 

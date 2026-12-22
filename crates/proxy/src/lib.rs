@@ -6,7 +6,8 @@
 //! (per second). `login` asks whether the request may pass. Then `files` reads from disk, or
 //! `forward` asks `cache` and `backend` and prepares both directions with `headers` and
 //! `compression`. `scripts` finds the file that a FastCGI backend may run. `blocking` keeps
-//! work with the disk away from everything else. `upload` and `delivery` carry the bodies,
+//! work with the disk away from everything else, and `processing` leaves processors free while
+//! others compute. `upload` and `delivery` carry the bodies,
 //! and `pace` measures whether the client is too slow.
 //!
 //! `answer` holds what every answer needs, also refusals. `websocket` takes over a
@@ -38,6 +39,7 @@ mod login;
 mod lru;
 mod metrics;
 mod pace;
+mod processing;
 mod routing;
 mod scripts;
 mod server;

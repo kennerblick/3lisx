@@ -5,7 +5,8 @@ use crate::answer::Refusal;
 
 /// A quarter of the threads that Tokio has for such work. Looking up host names needs some
 /// too, and must not wait for a slow disk.
-static PLACES: Semaphore = Semaphore::const_new(128);
+const MOST: u32 = 128;
+static PLACES: Semaphore = Semaphore::const_new(MOST as usize);
 
 /// Runs work that waits for the disk in another thread.
 pub async fn blocking<T: Send + 'static>(
@@ -19,6 +20,11 @@ pub async fn blocking<T: Send + 'static>(
         work()
     });
     done.await.map_err(|e| failure(e.to_string()))
+}
+
+#[cfg(test)]
+pub async fn all_places() -> tokio::sync::SemaphorePermit<'static> {
+    PLACES.acquire_many(MOST).await.unwrap()
 }
 
 #[cfg(test)]

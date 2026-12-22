@@ -55,10 +55,11 @@ impl Gate {
         let rate = limits.handshakes_per_client;
         let mut handshakes = lock(&self.handshakes);
         if handshakes.as_ref().is_none_or(|(known, _)| *known != rate) {
-            let throttle = Throttle::new(&RequestLimit {
+            let limit = RequestLimit {
                 requests_per_second: rate,
                 burst: rate.saturating_mul(HANDSHAKES_AT_ONCE),
-            });
+            };
+            let throttle = Throttle::new(&limit, 1);
             *handshakes = Some((rate, Arc::new(throttle)));
         }
     }

@@ -99,3 +99,23 @@ fn half_a_request_is_not_waited_for() {
     assert!(duration > Duration::from_secs(9), "{duration:?}");
     assert!(duration < Duration::from_secs(30), "{duration:?}");
 }
+
+#[test]
+fn operators_cannot_keep_the_server_busy() {
+    let management = Management::start("limits-cooldown");
+    let operator = &management.access("operator");
+    let administrator = &management.access("administrator");
+    let ask = |path: &str, access: &str| management.ask("POST", path, &[access], "");
+    let (base, text) = management.active(administrator);
+    let listeners = "listeners = [\"back\"]";
+    let named = text.replace(listeners, &format!("name = \"shop\"\n{listeners}"));
+    let activated = management.ask("PUT", "/config", &[administrator, &base], &named);
+    assert_eq!(activated.status, 200, "{}", activated.body);
+    for path in ["/cache/clear", "/sites/shop/scan"] {
+        assert_eq!(ask(path, operator).status, 200, "{path}");
+        let refused = ask(path, operator);
+        assert_eq!(refused.status, 429, "{path}: {}", refused.body);
+        assert!(refused.headers.contains("retry-after: "), "{path}");
+        assert_eq!(ask(path, administrator).status, 200, "{path}");
+    }
+}

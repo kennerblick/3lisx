@@ -16,6 +16,7 @@ mod caller;
 mod certificate;
 mod checks;
 mod config_file;
+mod cooldowns;
 mod core;
 mod database;
 mod edit;

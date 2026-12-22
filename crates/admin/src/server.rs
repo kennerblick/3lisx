@@ -50,6 +50,7 @@ pub async fn serve(
         database,
         file: Arc::new(ConfigFile::new(config.into())),
         scan: Arc::default(),
+        cooldowns: Arc::default(),
     };
     let certificate = load_or_create(state)?;
     let socket = TcpListener::bind(address)

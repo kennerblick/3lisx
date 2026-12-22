@@ -21,6 +21,9 @@ use crate::{
     tokens::Role,
 };
 
+/// For the next check of the same site by the same account. Each one asks the site itself.
+const PAUSE: Duration = Duration::from_secs(30);
+
 type Name = Result<Path<String>, PathRejection>;
 
 pub async fn list(caller: Caller) -> Answer {
@@ -83,6 +86,8 @@ pub async fn scan(State(app): State<App>, caller: Caller, name: Name) -> Answer 
         Problem::too_many(message, Duration::from_secs(10))
     })?;
     let site = &config.sites[index];
+    app.cooldowns
+        .start(&caller, &format!("scan {}", site.hosts.join(" ")), PAUSE)?;
     let report = elisx_scan::check(&config, site).await;
     let result = match &report {
         Ok(report) => format!("{} findings", report.findings.len()),
