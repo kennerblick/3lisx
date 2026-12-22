@@ -460,8 +460,13 @@ the reasons are in [ADR-0011 to ADR-0013](DECISIONS.md#adr-0011-acme-library).
   cover all hosts of its sites or does not fit the TLS profile. Until then, TLS handshakes for
   hosts without a usable certificate are refused
   ([ADR-0042](DECISIONS.md#adr-0042-certificates-in-force)).
-- A new certificate only replaces the old one if it is valid now, covers all hosts, fits its key
-  and the TLS profile, and its chain is in order. Otherwise, that counts as a failure.
+- A new certificate only replaces the old one if it is valid now, covers all hosts and names no
+  others, fits its key and the TLS profile, and its chain is in order and leads to a root of the
+  authority. Otherwise, that counts as a failure.
+- The roots are those of the system, or only those in the PEM file `roots` of `[acme]`, for the
+  staging environment of Let's Encrypt, Pebble or an internal CA
+  ([ADR-0058](DECISIONS.md#adr-0058-whom-automatic-certificates-must-come-from)). Others must not
+  be able to change this file.
 - It is renewed at the time that the authority suggests. Without a suggestion, after two
   thirds of its lifetime. In any case, before the last tenth of it. After a renewal in the first
   half of the lifetime, the next one waits for at least a third of the new lifetime.

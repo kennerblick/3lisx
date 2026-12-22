@@ -1,16 +1,18 @@
-use std::{error::Error, fs, path::Path};
+use std::{error::Error, fs, path::Path, time::SystemTime};
 
 use aws_lc_rs::digest::{SHA256, digest};
+use elisx_config::TlsProfile;
 use elisx_config::{create_file, read_private};
-use elisx_tls::{CertifiedKey, parse_certificate};
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
+use elisx_tls::{CertifiedKey, Trust, Uses, check_certificate, parse_certificate};
+use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use time::{Duration, OffsetDateTime};
 use zeroize::Zeroizing;
 
 const VALIDITY: Duration = Duration::days(3650);
 
 /// Loads the certificate of the management address. Without one, creates one that
-/// nobody has signed: people compare its fingerprint.
+/// nobody has signed: people compare its fingerprint. One that has expired or does not suit the
+/// management is refused, because a new one would make the fingerprint that people know useless.
 pub fn load_or_create(directory: &Path) -> Result<CertifiedKey, String> {
     let chain = directory.join("certificate.pem");
     let key = directory.join("key.pem");
@@ -19,14 +21,23 @@ pub fn load_or_create(directory: &Path) -> Result<CertifiedKey, String> {
     }
     let key_pem = read_private(&key).map_err(|e| format!("cannot use {key:?}: {e}"))?;
     let chain_pem = fs::read(&chain).map_err(|e| format!("cannot read {chain:?}: {e}"))?;
-    parse_certificate(&chain_pem, &key_pem).map_err(|e| format!("{chain:?} and {key:?}: {e}"))
+    let certificate = parse_certificate(&chain_pem, &key_pem)
+        .map_err(|e| format!("{chain:?} and {key:?}: {e}"))?;
+    let uses = Uses {
+        hosts: vec!["localhost".into()],
+        listeners: vec![("management".into(), TlsProfile::Modern)],
+    };
+    check_certificate(&certificate, &uses, Trust::Anybody, SystemTime::now()).map_err(|e| {
+        format!("{chain:?}: {e}; remove it and {key:?} to create a new one with a new fingerprint")
+    })?;
+    Ok(certificate)
 }
 
 /// A process that does the same at this moment, or that was interrupted after the first
 /// file, does no harm: the certificate always fits the key that is there.
 fn create(chain: &Path, key: &Path) -> Result<(), Box<dyn Error>> {
     if !key.exists() {
-        let new = Zeroizing::new(KeyPair::generate()?.serialize_pem());
+        let new = Zeroizing::new(KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?.serialize_pem());
         create_file(key, new.as_bytes(), 0o600)?;
     }
     let pem = read_private(key)?;
@@ -86,6 +97,29 @@ mod tests {
             assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
             assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
         }
+    }
+
+    #[test]
+    fn expired_or_foreign_certificates_are_refused() {
+        let directory = Directory::new("expired");
+        load_or_create(&directory.0).unwrap();
+        let key = fs::read_to_string(directory.0.join("key.pem")).unwrap();
+        let pair = KeyPair::from_pem(&key).unwrap();
+        let write = |params: CertificateParams| {
+            let pem = params.self_signed(&pair).unwrap().pem();
+            fs::write(directory.0.join("certificate.pem"), pem).unwrap();
+        };
+        let mut expired = CertificateParams::new(vec!["localhost".into()]).unwrap();
+        expired.not_after = OffsetDateTime::now_utc() - Duration::DAY;
+        write(expired);
+        let error = load_or_create(&directory.0).err().unwrap();
+        assert!(
+            error.contains("expired on") && error.contains("remove it"),
+            "{error}"
+        );
+        write(CertificateParams::new(vec!["other.example".into()]).unwrap());
+        let error = load_or_create(&directory.0).err().unwrap();
+        assert!(error.contains("does not cover host"), "{error}");
     }
 
     #[test]

@@ -93,11 +93,18 @@ impl Drop for Directory {
     }
 }
 
+/// Only the owner may read a key that a person keeps.
+fn private(file: &std::path::Path) {
+    #[cfg(unix)]
+    fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+}
+
 fn check_at(chain: &str, key: &str, root: &Pki, profile: &str, now: u64) -> Vec<Problem> {
     let directory = Directory::new();
     let (chain_file, key_file) = (directory.0.join("chain"), directory.0.join("key"));
     fs::write(&chain_file, chain).unwrap();
     fs::write(&key_file, key).unwrap();
+    private(&key_file);
     let config = elisx_config::parse(&format!(
         "version = 1
         [[listener]]
@@ -180,6 +187,14 @@ fn unreadable_contents() {
     let key = pki.key.serialize_pem();
     let chain = pki.leaf.pem() + &pki.intermediate.pem();
     expect_error(&check_at("", &key, &pki, "modern", NOW), "no PEM");
+    let huge = "x".repeat(1 << 20) + &key;
+    let found = check_at(&chain, &huge, &pki, "modern", NOW);
+    expect(
+        &found,
+        Severity::Error,
+        "certificate[0].key",
+        "larger than 1 MiB",
+    );
     let found = check_at(&chain, "nonsense", &pki, "modern", NOW);
     expect(
         &found,
@@ -305,6 +320,8 @@ fn key_types_per_profile() {
 struct Mixed {
     directory: Directory,
     config: elisx_config::Config,
+    /// The only one that automatic certificates may come from.
+    authority: (CertificateParams, KeyPair),
 }
 
 #[cfg(unix)]
@@ -312,12 +329,19 @@ impl Mixed {
     fn new() -> Self {
         let directory = Directory::new();
         let storage = &directory.0;
+        let mut authority = ca("Root");
+        authority.not_before = date_time_ymd(2000, 1, 1);
+        authority.not_after = date_time_ymd(4000, 1, 1);
+        let authority = (authority, key(&PKCS_ECDSA_P384_SHA384));
+        let roots = storage.join("roots.pem");
+        fs::write(&roots, authority.0.self_signed(&authority.1).unwrap().pem()).unwrap();
         let text = format!(
             "version = 1
             [acme]
             directory = \"https://ca.example/dir\"
             terms_of_service_agreed = true
             storage = {storage:?}
+            roots = {roots:?}
             [[certificate]]
             name = \"automatic\"
             acme = true
@@ -336,7 +360,11 @@ impl Mixed {
             storage.join("files")
         );
         let config = elisx_config::parse(&text).unwrap();
-        let mixed = Self { directory, config };
+        let mixed = Self {
+            directory,
+            config,
+            authority,
+        };
         fs::create_dir_all(mixed.automatic().parent().unwrap()).unwrap();
         mixed
     }
@@ -346,14 +374,15 @@ impl Mixed {
         acme.certificate_file("automatic").into()
     }
 
-    /// Stores a self-signed certificate that ends in this year.
+    /// Stores a certificate of the authority that ends in this year.
     fn write(&self, file: &std::path::Path, host: &str, end: i32) {
         use std::os::unix::fs::PermissionsExt;
         let key = key(&PKCS_ECDSA_P384_SHA384);
         let mut params = params("leaf", &[host]);
         params.not_before = date_time_ymd(2000, 1, 1);
         params.not_after = date_time_ymd(end, 1, 1);
-        let pem = key.serialize_pem() + &params.self_signed(&key).unwrap().pem();
+        let issuer = Issuer::from_params(&self.authority.0, &self.authority.1);
+        let pem = key.serialize_pem() + &params.signed_by(&key, &issuer).unwrap().pem();
         fs::write(file, pem).unwrap();
         fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
     }

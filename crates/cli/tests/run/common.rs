@@ -59,14 +59,24 @@ impl Running {
     }
 
     pub fn wait_for(&mut self, event: &str) {
+        self.wait_for_line(event);
+    }
+
+    /// Returns the line of the event.
+    pub fn wait_for_line(&mut self, event: &str) -> String {
         let end = Instant::now() + PATIENCE;
         let mut seen = Vec::new();
-        let mut found = false;
-        while !found && let Ok(line) = self.log.recv_timeout(end - Instant::now().min(end)) {
-            found = parse(&line)["event"] == event;
-            seen.push(line);
+        let mut found = None;
+        while found.is_none()
+            && let Ok(line) = self.log.recv_timeout(end - Instant::now().min(end))
+        {
+            match parse(&line)["event"] == event {
+                true => found = Some(line),
+                false => seen.push(line),
+            }
         }
-        assert!(found, "no {event:?}, but\n{}", seen.join("\n"));
+        assert!(found.is_some(), "no {event:?}, but\n{}", seen.join("\n"));
+        found.unwrap_or_default()
     }
 
     pub fn signal(&self, name: &str) {

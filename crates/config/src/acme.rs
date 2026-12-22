@@ -11,6 +11,9 @@ pub struct Acme {
     /// Directory for accounts, keys and certificates.
     #[serde(default = "default_storage")]
     pub storage: String,
+    /// PEM file with the roots that its certificates must lead to. Without it, those of the system.
+    #[serde(default)]
+    pub roots: Option<String>,
 }
 
 fn default_storage() -> String {
@@ -54,6 +57,7 @@ mod tests {
                 directory: directory.into(),
                 terms_of_service_agreed: true,
                 storage: "/s".into(),
+                roots: None,
             };
             acme.home()
         };

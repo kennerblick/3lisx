@@ -6,8 +6,8 @@ mod examine;
 mod loaded;
 mod policy;
 
-pub use certificate::{covers, parse_certificate, system_roots, validity};
-pub use check::{Uses, check_certificate, check_certificates};
+pub use certificate::{acme_roots, covers, parse_certificate, system_roots, validity};
+pub use check::{Trust, Uses, check_certificate, check_certificates};
 pub use examine::{Checked, examine};
 pub use loaded::LoadedCertificates;
 pub use policy::{client_config, management_config, server_config};

@@ -68,6 +68,9 @@ review by a person, and 3lisx has never been examined by outsiders.
 | TLS session of one site used for another | CVE-2025-23419, CVE-2025-23048 | Not accepted | `https.rs` |
 | Exchanging the files of a certificate between its check and its use, or before a renewal | | **Was possible**, now each file is read once, and only automatic certificates change at a renewal | `https.rs`, `tls/tests/certificates.rs` |
 | A certificate from the authority that is expired, for other hosts or with a weak key | | **Was possible except for other hosts**, now the old one stays | `certs/src/store.rs` |
+| A certificate from another authority or a self-signed one in the storage, one that names further hosts | | **Was possible**, now refused | `certs/src/store.rs`, `cli/tests/run/acme.rs` |
+| Exchanging the key of a certificate as a member of its group, a pipe or a huge file instead of a certificate | | **Was possible**, now refused | `config/src/files.rs`, `tls/tests/certificates.rs` |
+| An expired certificate of the management | | **Was used**, now the management does not start | `admin/src/certificate.rs` |
 | Reading or exchanging stored keys through a link or a directory of somebody else | | **Was possible for links and directories**, now refused | `certs/src/store.rs`, `acme.rs`, `config/src/files.rs` |
 | An authority that always suggests to renew at once | | **Was possible**, up to 100 orders during a lifetime, now 3 | `schedule.rs`, `acme.rs` |
 | Impersonating a client of TLS 1.2 with the triple handshake | CVE-2015-6112 | Clients without the extended master secret are refused | `tls/tests/openssl.rs` |
