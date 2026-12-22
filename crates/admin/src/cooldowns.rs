@@ -45,17 +45,18 @@ mod tests {
         let cooldowns = Cooldowns::default();
         let start = Instant::now();
         let pause = Duration::from_secs(10);
-        for (account, action, after, expected) in [
+        let cases = [
             ("kim", "scan a", 0, true),
             ("kim", "scan a", 9, false),
             ("kim", "scan b", 9, true),
             ("lou", "scan a", 9, true),
             ("kim", "scan a", 10, true),
             ("kim", "scan a", 19, false),
-        ] {
+        ];
+        for (case, (account, action, after, expected)) in cases.into_iter().enumerate() {
             let now = start + Duration::from_secs(after);
             let result = cooldowns.start_at(account, action, pause, now);
-            assert_eq!(result.is_ok(), expected, "{account} {action} {after}");
+            assert_eq!(result.is_ok(), expected, "case {case}");
         }
         let later = start + Duration::from_secs(60);
         assert!(cooldowns.start_at("kim", "scan a", pause, later).is_ok());
