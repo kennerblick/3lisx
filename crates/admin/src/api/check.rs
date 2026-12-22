@@ -67,13 +67,7 @@ pub async fn edit(State(app): State<App>, caller: Caller, body: Body) -> Answer 
     if edit.certificate.len() + edit.upstream.len() + edit.site.len() > MOST_CHANGES {
         return Err(bad(format!("more than {MOST_CHANGES} changes at once")));
     }
-    let examined = examine(&app, &caller, move |active| {
-        let mut text = active.to_owned();
-        apply::<Certificate>(&mut text, edit.certificate)?;
-        apply::<Upstream>(&mut text, edit.upstream)?;
-        apply::<Site>(&mut text, edit.site)?;
-        Ok(text)
-    });
+    let examined = examine(&app, &caller, move |active| edited(active, edit));
     let Examined {
         active,
         text,
@@ -103,12 +97,33 @@ async fn examine(
     change: impl FnOnce(&str) -> Result<String, Problem> + Send + 'static,
 ) -> Result<Examined, Problem> {
     let turn = app.checks.turn(&caller.account.name).await?;
+    let caller = caller.clone();
+    // Goes on if the client leaves, so that it is in the audit log, and the next check waits.
+    let examining = tokio::spawn(async move {
+        let _turn = turn;
+        let examined = examine_now(&caller, change).await;
+        if let Ok(examined) = &examined {
+            let detail = match examined.result["valid"] == true {
+                true => "valid",
+                false => "has errors",
+            };
+            caller.record(true, detail);
+        }
+        examined
+    });
+    examining
+        .await
+        .map_err(|e| Problem::internal(e.to_string()))?
+}
+
+async fn examine_now(
+    caller: &Caller,
+    change: impl FnOnce(&str) -> Result<String, Problem> + Send + 'static,
+) -> Result<Examined, Problem> {
     let active = Active::load().await?;
     let sees_files = is_administrator(caller);
     let old = active.text.clone();
     let work = spawn_blocking(move || {
-        // Goes on if the client leaves, so the next check has to wait.
-        let _turn = turn;
         let text = change(&old)?;
         let new = parse(&text).ok();
         if !sees_files {
@@ -129,11 +144,6 @@ async fn examine(
         problems.extend(warnings.iter().map(|warning| json!(warning)));
     }
     result["files_checked"] = sees_files.into();
-    let detail = match result["valid"] == true {
-        true => "valid",
-        false => "has errors",
-    };
-    caller.record(true, detail);
     Ok(Examined {
         active,
         text,
@@ -159,6 +169,28 @@ fn check_text(text: &str) -> Value {
 async fn check_with_files(text: String) -> Result<Value, Problem> {
     let checked = core::send(Request::post("/check"), text).await?;
     serde_json::from_str(checked.body()).map_err(|e| Problem::internal(e.to_string()))
+}
+
+fn edited(active: &str, edit: Edit) -> Result<String, Problem> {
+    let mut text = active.to_owned();
+    apply::<Certificate>(&mut text, edit.certificate)?;
+    apply::<Upstream>(&mut text, edit.upstream)?;
+    apply::<Site>(&mut text, edit.site)?;
+    Ok(text)
+}
+
+/// Applies changes in JSON that can contain anything. What comes out must still be TOML.
+#[cfg(fuzzing)]
+pub fn edit_fuzzed(active: &str, changes: &str) {
+    let Ok(edit) = serde_json::from_str(changes) else {
+        return;
+    };
+    if active.parse::<toml_edit::DocumentMut>().is_err() {
+        return;
+    }
+    if let Ok(text) = edited(active, edit) {
+        assert!(text.parse::<toml_edit::DocumentMut>().is_ok(), "{text}");
+    }
 }
 
 fn apply<T: Part>(text: &mut String, changes: Changes) -> Result<(), Problem> {

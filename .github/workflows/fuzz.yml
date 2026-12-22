@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [authority, certificate, config, headers, import_apache, import_caddy, import_files, import_haproxy, import_nginx, import_traefik, route_path]
+        target: [admin_edit, authority, certificate, config, fastcgi, headers, import_apache, import_caddy, import_files, import_haproxy, import_nginx, import_traefik, redact, route_path]
         include:
           - target: certificate
             seeds: fuzz/seeds/certificate

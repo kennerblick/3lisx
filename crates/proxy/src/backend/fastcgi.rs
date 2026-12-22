@@ -16,6 +16,8 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(fuzzing)]
+pub use self::answer::read_fuzzed;
 pub use self::{
     answer::ScriptBody,
     params::{remove_ambiguous, request_head},

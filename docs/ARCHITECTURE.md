@@ -571,6 +571,9 @@ file = "/var/log/3lisx/error.log"
   only in logs without `hosts`.
 - A file ends with `.log`, its directory exists, and no route delivers it to visitors. The
   service may write to `/var/log/3lisx`, where members of the group `adm` can read the files.
+- A log must be a regular file of the user of the service, not a link or a pipe. Otherwise, the
+  configuration is refused, or the old file stays in use after `SIGUSR1`. Rights beyond `640` are
+  taken away when the file is opened.
 - [`3lisx.logrotate`](../packaging/3lisx.logrotate) keeps 14 days. After files were renamed,
   `SIGUSR1` opens them again. `SIGHUP` and `3lisx reload` do so as well, but also activate the
   configuration file.
@@ -594,15 +597,18 @@ in `detail`. `combined` writes status 499 if the client left before there was an
 `combined` and `errors` use the time zone of the system.
 
 **Secrets and personal data.** Queries show attacks, but can contain secrets. Values of
-parameters are replaced by `***` if their name contains `token`, `secret`, `passw`,
-`signature`, `apikey`, `api_key`, `credential`, `sessi` or `samlresponse`, or is `assertion`,
-`auth`, `code`, `jwt`, `key`, `otp`, `pass`, `pwd`, `sid` or `ticket`. This also applies to the
-referring page and to an address inside of a parameter. Secrets with other names, and those in
-paths, are logged. `log_query = false` in a site leaves out every query. Addresses, browsers and
+parameters are replaced by `***` if their name contains `token`, `bearer`, `refresh`, `csrf`,
+`xsrf`, `nonce`, `private_key`, `privatekey`, `secret`, `passw`, `signature`, `apikey`, `api_key`,
+`credential`, `sessi` or `samlresponse`, or is `assertion`, `auth`, `code`, `jwt`, `key`, `otp`,
+`pass`, `pwd`, `sid`, `sig`, `state` or `ticket`. Names count as backends read them, so `%74oken`
+is `token`. This also applies to the referring page and to an address inside of a parameter, encoded
+once. Secrets with other names, and those in paths, such as `/reset/<token>`, are logged: no list of
+names can find them. Leave out the queries of such a site with `log_query = false`, and keep the
+logs short. `log_query = false` in a site leaves out every query. Addresses, browsers and
 pages are personal data, so keep logs only as long as you need them.
 
 **No waiting.** Lines are written by a thread of their own. If the disk or the reader of the
-standard output is too slow, up to 16 MiB wait for each output. Further lines are lost, counted in
+standard output is too slow, up to 16 MiB wait for each output, and 64 MiB for all of them together. Further lines are lost, counted in
 `elisx_log_lines_lost_total` and mentioned in the standard output once a minute at most. Longer
 texts are cut off and end with `...`: path and query after 4096 bytes, other headers after 1024.
 Requests that are not HTTP at all end the connection without a line.
@@ -896,6 +902,10 @@ Everything in this section exists, except for what is marked as planned.
   requests that a role does not allow, up to 100 of them for an account in an hour; the rest is
   counted ([ADR-0046](DECISIONS.md#adr-0046-what-the-audit-log-guarantees)). `GET /audit` returns the
   newest 100 entries, `?before=<id>` the ones before. Entries stay for a year, at most 100,000.
+- Emptying the cache is written before it happens. Checks and security checks are finished and
+  written down even if the client leaves before the answer.
+- The log of the process gets the same entries, and those that are only counted if they are
+  refusals. Read configurations and other requests that were allowed are always in it.
 - Errors of the system, such as paths of files, only appear in the log of the process.
 - `management_exposed` in `GET /status` and a warning in the GUI tell that the management does not
   listen on a loopback address. Under a name of its own it sends `Strict-Transport-Security`.
@@ -931,7 +941,8 @@ Everything in this section exists, except for what is marked as planned.
 
 - Errors follow RFC 9457 (Problem Details) and include the list of problems with
   their position in the configuration.
-- Private keys can never be read. Uploading them is planned.
+- No endpoint returns private keys, and uploading them is planned. An administrator can still let
+  the server deliver every file that it can read, also keys ([threat model](SECURITY.md#threat-model)).
 - Browsers use a session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`). Requests that
   change something also need an `Origin` that fits `Host`. Automation uses tokens, which are stored only as hashes and
   carry a role and an expiry date.

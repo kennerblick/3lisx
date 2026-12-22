@@ -71,6 +71,13 @@ review by a person, and 3lisx has never been examined by outsiders.
 | A certificate from another authority or a self-signed one in the storage, one that names further hosts | | **Was possible**, now refused | `certs/src/store.rs`, `cli/tests/run/acme.rs` |
 | Exchanging the key of a certificate as a member of its group, a pipe or a huge file instead of a certificate | | **Was possible**, now refused | `config/src/files.rs`, `tls/tests/certificates.rs` |
 | An expired certificate of the management | | **Was used**, now the management does not start | `admin/src/certificate.rs` |
+| A secret in the log behind an encoded name such as `%74oken`, or with a name such as `state` or `_csrf` | | **Was possible**, now hidden | `log/redact.rs` |
+| A link or a pipe in place of a log, or a log that others can read | | **Was possible**, now refused or closed | `log/writer.rs` |
+| Many slow logs that use up the memory together | | **Was possible**, 16 MiB each, now 64 MiB for all | `log/writer.rs` |
+| A pipe in place of a file while the importer reads it, many long names through links | | **Was possible**, now refused or ended at 64 MiB of names | `import/src/budget.rs`, `disk.rs` |
+| Leaving the management before the answer, so that a security check is not in the audit log | | **Was possible**, now it is written | `cli/tests/run/management_limits.rs` |
+| Filling the journal with refused requests to the management | | **Was possible**, now beyond 100 an hour only counted | `cli/tests/run/management_limits.rs` |
+| A `PATH` of the caller that chooses which `systemctl` the assistant runs as root | | **Was possible**, now the paths of the system | `migrate/src/assistant.rs` |
 | Reading or exchanging stored keys through a link or a directory of somebody else | | **Was possible for links and directories**, now refused | `certs/src/store.rs`, `acme.rs`, `config/src/files.rs` |
 | An authority that always suggests to renew at once | | **Was possible**, up to 100 orders during a lifetime, now 3 | `schedule.rs`, `acme.rs` |
 | Impersonating a client of TLS 1.2 with the triple handshake | CVE-2015-6112 | Clients without the extended master secret are refused | `tls/tests/openssl.rs` |

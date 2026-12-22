@@ -38,4 +38,10 @@ pub use database::Database;
 pub use problem::Problem;
 pub use rollback::roll_back;
 pub use server::serve;
+
+/// For the targets in `fuzz/`, which only see public items.
+#[cfg(fuzzing)]
+pub mod fuzzing {
+    pub use crate::api::edit_fuzzed;
+}
 pub use tokens::{Account, RECOMMENDED_DAYS, Role, Token};

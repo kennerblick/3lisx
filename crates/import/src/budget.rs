@@ -1,7 +1,9 @@
 //! How much an import reads. Files can include each other many times, and the assistant runs
 //! as root, so neither a mistake nor somebody else's file must use up the memory.
 
-use std::{cell::Cell, fs::File, io::Read, path::Path};
+use std::{cell::Cell, io::Read, path::Path};
+
+use elisx_config::open_regular;
 
 const LARGEST_FILE: usize = 16 << 20;
 /// Of all files together. One that is included twice counts twice.
@@ -26,11 +28,7 @@ impl Budget {
     pub fn read(&self, path: &Path) -> Result<String, String> {
         let name = path.display();
         let failed = |e| format!("cannot read {name}: {e}");
-        // Before it is opened, because opening a pipe waits for somebody who writes.
-        if !path.metadata().map_err(failed)?.is_file() {
-            return Err(format!("cannot read {name}: it is not a regular file"));
-        }
-        let file = File::open(path).map_err(failed)?;
+        let (file, _) = open_regular(path).map_err(failed)?;
         let mut content = Vec::new();
         // Whatever the size says: files in /proc have none and never end.
         let mut file = file.take(LARGEST_FILE as u64 + 1);
@@ -55,6 +53,70 @@ impl Budget {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        process::Command,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering::Relaxed},
+            mpsc,
+        },
+        thread,
+        time::Duration,
+    };
+
+    use super::Budget;
+
+    /// Somebody exchanges a file and a pipe all the time while it is read.
+    #[test]
+    fn a_pipe_in_place_of_a_file_stops_nothing() {
+        let directory = std::env::temp_dir().join(format!("elisx-swap-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let (file, pipe, place) = (
+            directory.join("file"),
+            directory.join("pipe"),
+            directory.join("place"),
+        );
+        fs::write(&file, "x").unwrap();
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let stop = Arc::new(AtomicBool::new(false));
+        let swapping = {
+            let (stop, place, temporary) = (stop.clone(), place.clone(), directory.join("new"));
+            thread::spawn(move || {
+                for target in [&file, &pipe].into_iter().cycle() {
+                    if stop.load(Relaxed) {
+                        break;
+                    }
+                    let _ = fs::remove_file(&temporary);
+                    symlink(target, &temporary).unwrap();
+                    fs::rename(&temporary, &place).unwrap();
+                }
+            })
+        };
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            for _ in 0..5_000 {
+                let _ = Budget::default().read(&place);
+            }
+            let _ = done.send(());
+        });
+        let result = finished.recv_timeout(Duration::from_secs(30));
+        stop.store(true, Relaxed);
+        swapping.join().unwrap();
+        fs::remove_dir_all(&directory).unwrap();
+        assert!(result.is_ok(), "reading waits for a writer of the pipe");
     }
 }
 

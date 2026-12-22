@@ -1,10 +1,19 @@
 //! Keeps secrets of visitors out of the log. Names decide, so this is no guarantee.
 
+use percent_encoding::percent_decode_str;
+
 const HIDDEN: &str = "***";
 
 /// Secret if the name of a parameter contains one of these.
-const PARTS: [&str; 9] = [
+const PARTS: [&str; 16] = [
     "token",
+    "bearer",
+    "refresh",
+    "csrf",
+    "xsrf",
+    "nonce",
+    "private_key",
+    "privatekey",
     "secret",
     "passw",
     "signature",
@@ -14,7 +23,7 @@ const PARTS: [&str; 9] = [
     "sessi",
     "samlresponse",
 ];
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 12] = [
     "assertion",
     "auth",
     "code",
@@ -24,6 +33,8 @@ const NAMES: [&str; 10] = [
     "pass",
     "pwd",
     "sid",
+    "sig",
+    "state",
     "ticket",
 ];
 
@@ -52,20 +63,21 @@ pub fn redact_address(address: &str) -> String {
     }
 }
 
+/// Backends decode names, so `%74oken` is `token` for them.
 fn is_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase().replace(['-', '.'], "_");
+    let name = decoded(name).to_ascii_lowercase().replace(['-', '.'], "_");
     NAMES.contains(&name.as_str()) || PARTS.iter().any(|part| name.contains(part))
 }
 
 /// Whether the value is itself an address with such a parameter, as for login pages.
 fn contains_secret(value: &str) -> bool {
-    let value = value.to_ascii_lowercase();
-    let value = ["%3f", "%26", "?"]
-        .iter()
-        .fold(value, |value, separator| value.replace(separator, "&"));
-    let value = value.replace("%3d", "=");
+    let value = decoded(value).replace('?', "&");
     let mut parameters = value.split('&').filter_map(|p| p.split_once('='));
     parameters.any(|(name, _)| is_secret(name))
+}
+
+fn decoded(text: &str) -> String {
+    percent_decode_str(text).decode_utf8_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -88,6 +100,20 @@ mod tests {
             ),
             ("rd=https%3A%2F%2Fa%2F%3Fb%3D1%26token%3Dx", "rd=***"),
             ("rd=https://a/?token=x", "rd=***"),
+            (
+                "%74oken=x&access%5Ftoken=y",
+                "%74oken=***&access%5Ftoken=***",
+            ),
+            ("Pass%77ord=x&a=b+c", "Pass%77ord=***&a=b+c"),
+            ("rd=%2F%3Fa%3D1%26to%6Ben%3Dx", "rd=***"),
+            (
+                "private_key=a&privateKey=b&sig=c&_csrf=d&nonce=e&state=f",
+                "private_key=***&privateKey=***&sig=***&_csrf=***&nonce=***&state=***",
+            ),
+            (
+                "bearer=a&refresh=b&statement=1",
+                "bearer=***&refresh=***&statement=1",
+            ),
             (
                 "rd=https%3A%2F%2Fa%2F%3Fb%3D1",
                 "rd=https%3A%2F%2Fa%2F%3Fb%3D1",

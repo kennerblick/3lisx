@@ -12,5 +12,10 @@ if [ "$1" = configure ]; then
         "" | "root elisx-admin 775")
             install --directory --mode 750 --owner elisx-admin --group elisx /etc/3lisx ;;
     esac
+    # Others could read keys of backends in it. Changing it here could lock out what reads it.
+    rights=$(stat --format '%a' /etc/3lisx)
+    case "$rights" in
+        *[1-7]) echo "warning: others may use /etc/3lisx (rights $rights), run: chmod o-rwx /etc/3lisx" >&2 ;;
+    esac
     systemctl daemon-reload
 fi

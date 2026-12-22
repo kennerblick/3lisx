@@ -618,6 +618,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "mime_guess",
+ "percent-encoding",
  "prometheus-client",
  "rcgen",
  "regex",

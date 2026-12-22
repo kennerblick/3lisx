@@ -17,7 +17,9 @@ mod validate;
 mod write;
 
 pub use acme::Acme;
-pub use files::{check_directory, check_files, check_private, read_file, read_private};
+pub use files::{
+    check_directory, check_files, check_private, open_regular, read_file, read_private,
+};
 pub use host_map::HostMap;
 pub use log::{Log, LogFormat};
 pub use model::*;

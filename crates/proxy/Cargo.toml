@@ -21,6 +21,7 @@ httpdate = "1"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1"] }
 mime_guess = { version = "2", default-features = false }
+percent-encoding = "2"
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 prometheus-client = "0.26"
 serde = { version = "1", features = ["derive"] }

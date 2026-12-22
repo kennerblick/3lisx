@@ -31,6 +31,10 @@ expect "an update closes the directory" "elisx-admin elisx 750" "$(owner)"
 eventually answers / 200
 expect "an update keeps the configuration" same \
     "$(cmp --silent config.toml /etc/3lisx/config.toml && echo same)"
+chmod 755 /etc/3lisx
+warned=$(apt-get install --yes --quiet --reinstall "$package" 2>&1 > /dev/null | grep --count "others may use /etc/3lisx" || true)
+expect "open rights are named" 1 "$warned"
+chmod 750 /etc/3lisx
 
 apt-get remove --yes --quiet 3lisx > /dev/null
 expect "stopped on removal" inactive "$(systemctl is-active 3lisx || true)"

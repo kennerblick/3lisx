@@ -25,6 +25,11 @@ A survey cannot see rules inside the configuration, such as address rules, regul
 expressions or `.htaccess`, nor internal backends. The import of the configuration, below,
 is the reliable part. Only survey sites that you run.
 
+The survey looks up the name of the site for each request. If its DNS entry changes meanwhile, it
+can ask another machine, also one in your own network, and report what that one answers
+(DNS rebinding). It sends nothing but ordinary requests for pages and reads no secrets, but run it
+where internal services do not trust every request from that machine.
+
 ## With the assistant
 
 ```console

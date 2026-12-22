@@ -58,7 +58,9 @@ pub use server::Server;
 #[cfg(fuzzing)]
 pub mod fuzzing {
     pub use crate::{
+        backend::read_fuzzed as read_fastcgi_answer,
         headers::prepare_for_backend,
+        log::redact::redact,
         routing::{RoutePath, requested_authority},
     };
 }

@@ -134,6 +134,7 @@ either. The same rules apply to its findings:
 | Hidden files and source code behind links or in another site, named pipes, endless messages of scripts, foreign sockets | [#93](https://github.com/kennerblick/3lisx/pull/93) |
 | TLS handshakes and compression that keep visitors waiting, threads for large files, operators without pause, sessions without end | [#94](https://github.com/kennerblick/3lisx/pull/94) |
 | Certificates of the authority without a trusted root or with further names, keys that the group can change, an expired certificate of the management | [#95](https://github.com/kennerblick/3lisx/pull/95) |
+| Encoded secrets in the log, links and pipes as logs, importer and assistant, audit log when the client leaves, documents | [#96](https://github.com/kennerblick/3lisx/pull/96) |
 
 ### From the external review
 

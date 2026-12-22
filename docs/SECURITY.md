@@ -62,7 +62,7 @@ access and the backends.
 | | Reaching internal systems with a [security check](#security-checks-for-users) | Only names of the active configuration and ports of own listeners; no contents in the result; one check at a time |
 | Local user | Reading keys, using the control socket | File permissions: keys are checked at the start, the [socket](ARCHITECTURE.md#control-socket) is created for its owner, and one group if set up so |
 | Compromised service or management | Gaining root through the migration assistant | Its record is only for root and can only name known web servers; files are replaced, links not followed ([ADR-0054](DECISIONS.md#adr-0054-what-the-migration-assistant-trusts)) |
-| Supply chain | Malicious or vulnerable dependency | `cargo-deny` for vulnerable, unmaintained, withdrawn and duplicate crates; locked versions, no scripts of npm packages, CI actions pinned to commits, few dependencies; a [list of everything](DECISIONS.md#adr-0033-software-bill-of-materials) in image and build, also of the C code of `aws-lc` and SQLite as versions of `aws-lc-sys` and `libsqlite3-sys` |
+| Supply chain | Malicious or vulnerable dependency | `cargo-deny` for vulnerable, unmaintained, withdrawn and duplicate crates; locked versions, no scripts of npm packages, CI actions pinned to commits, few dependencies; a [list](DECISIONS.md#adr-0033-software-bill-of-materials) of everything in the image and of the crates and npm packages of the build, without toolchain and base images, also of the C code of `aws-lc` and SQLite as versions of `aws-lc-sys` and `libsqlite3-sys` |
 | | Exchanged package or installer | [Attestations](DECISIONS.md#adr-0049-what-the-installer-promises) of the build, which `get.sh` insists on |
 | Files of other servers | Using up the memory or never ending, while the migration runs as root | Limits for size, number and settings, only regular files |
 
@@ -86,7 +86,9 @@ and volumetric attacks that saturate the network link.
 - On `127.0.0.1`, all users of the machine look alike. One of them can occupy the 16 connections of this
   address, but not stop the sites or the command line.
 - Nothing is activated without an entry in the audit log, and no account can fill the disk with
-  entries ([ADR-0046](DECISIONS.md#adr-0046-what-the-audit-log-guarantees)).
+  entries of the audit log ([ADR-0046](DECISIONS.md#adr-0046-what-the-audit-log-guarantees)). The
+  [history](ARCHITECTURE.md#history) keeps every activated version without a limit, so an
+  administrator can fill the disk with activations.
 - The server only listens to root, its own user and `elisx-admin` on the control socket, whoever else
   is in the group ([ADR-0047](DECISIONS.md#adr-0047-who-may-use-the-control-socket)).
 - Only administrators can activate a configuration. Give this role only to those who may read the

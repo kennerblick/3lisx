@@ -4,7 +4,7 @@
 
 mod format;
 mod logs;
-mod redact;
+pub(crate) mod redact;
 #[cfg(test)]
 pub mod tests;
 mod writer;
