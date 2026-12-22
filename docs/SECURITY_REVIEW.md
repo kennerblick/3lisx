@@ -133,6 +133,7 @@ either. The same rules apply to its findings:
 | Names of users from clients without a login or with a dot, other spellings of protected paths, answers of one site in the cache of another | [#92](https://github.com/kennerblick/3lisx/pull/92) |
 | Hidden files and source code behind links or in another site, named pipes, endless messages of scripts, foreign sockets | [#93](https://github.com/kennerblick/3lisx/pull/93) |
 | TLS handshakes and compression that keep visitors waiting, threads for large files, operators without pause, sessions without end | [#94](https://github.com/kennerblick/3lisx/pull/94) |
+| Certificates of the authority without a trusted root or with further names, keys that the group can change, an expired certificate of the management | [#95](https://github.com/kennerblick/3lisx/pull/95) |
 
 ### From the external review
 

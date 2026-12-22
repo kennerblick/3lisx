@@ -7,6 +7,10 @@ version = 1
 # https://acme-staging-v02.api.letsencrypt.org/directory
 [acme]
 directory = "https://acme-v02.api.letsencrypt.org/directory"
+# Its certificates must lead to a root that this system trusts. The staging environment
+# and internal authorities need a PEM file with their roots, see
+# https://letsencrypt.org/docs/staging-environment/
+# roots = "/etc/3lisx/staging-roots.pem"
 # Set this to true once you have read and accepted the terms of the authority:
 # https://letsencrypt.org/repository/
 terms_of_service_agreed = true

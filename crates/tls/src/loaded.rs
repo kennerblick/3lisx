@@ -3,7 +3,9 @@ use std::{collections::HashMap, sync::Arc, time::SystemTime};
 use elisx_config::{Config, Problem};
 use rustls::sign::CertifiedKey;
 
-use crate::{Uses, check::check_some, check_certificate, system_roots};
+use rustls::RootCertStore;
+
+use crate::{Trust, Uses, acme_roots, check::check_some, check_certificate, system_roots};
 
 /// The certificates of a configuration by name, as they were when they were checked. Their
 /// files are not read again, so nobody can exchange them between the check and the use.
@@ -38,6 +40,8 @@ impl LoadedCertificates {
     pub fn renewed(&self, config: &Config) -> (Self, Vec<Problem>) {
         let now = SystemTime::now();
         let (fresh, problems) = check_some(config, |c| c.acme, &system_roots(), now);
+        let roots = config.acme.as_ref().and_then(|acme| acme_roots(acme).ok());
+        let roots = roots.unwrap_or_else(RootCertStore::empty);
         let mut result = self.clone();
         for certificate in config.certificates.iter().filter(|c| c.acme) {
             let name = &certificate.name;
@@ -45,7 +49,8 @@ impl LoadedCertificates {
                 continue;
             };
             let uses = Uses::of(config, certificate);
-            let is_flawless = check_certificate(&new.certificate, &uses, now).is_ok();
+            let is_flawless =
+                check_certificate(&new.certificate, &uses, Trust::Required(&roots), now).is_ok();
             if is_flawless || self.usable(name).is_none() {
                 result.insert(name, new.clone());
             }

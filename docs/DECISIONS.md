@@ -1692,3 +1692,31 @@ security check without pause, and every login added a session that stayed for up
 A page that is compressed and sends many small parts arrives in pieces every 100 ms. A configuration with
 many limits forgets addresses earlier, so a client with many addresses gets its burst again sooner.
 Scripts that empty the cache after each step of a deployment get status 429 with `Retry-After`.
+
+## ADR-0058: Whom automatic certificates must come from
+
+**Status:** accepted, 2026-12-22
+
+**Context.** A certificate that 3lisx obtained only had to cover the hosts and to have a chain in
+order. Whoever could answer in place of the authority, or write into the storage, could give it a
+self-signed certificate or one with further names. A chain that led to no trusted root only caused a
+warning, because certificates from files may come from an internal CA. For certificates that 3lisx
+orders itself, it knows whom to expect.
+
+| Which roots count | Assessment |
+| --- | --- |
+| Only those of the system | The staging environment of Let's Encrypt, Pebble and internal authorities could not be used. |
+| Those of the system, with a switch to turn the check off | A switch that is set once for a test stays set in production, and nobody sees it. |
+| Those of the system, or only those of a PEM file in `[acme]` | Each authority can be used, and none is trusted beyond its own roots. |
+
+**Decision.**
+
+- A certificate that 3lisx obtains must lead to a root, and its names must be exactly the ordered
+  hosts. Otherwise, the old one stays and the attempt counts as a failure.
+- The roots are those of the system. `roots` in `[acme]` replaces them by the certificates of a PEM
+  file. The file must not be writable by others, and all certificates in it must be readable.
+- Certificates from files keep the warning, because a person chose them.
+- The certificate of the management is not checked against roots, but must be valid and fit its key.
+
+**Consequence.** Configurations for the staging environment or an internal authority without `roots`
+get no certificate until `roots` is added; the log says so. Earlier versions refuse `roots`.

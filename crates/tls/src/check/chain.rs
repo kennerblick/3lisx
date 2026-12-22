@@ -2,14 +2,18 @@ use std::time::Duration;
 
 use elisx_config::Severity;
 use rustls::{
-    RootCertStore,
     crypto::aws_lc_rs::default_provider,
     pki_types::{CertificateDer, TrustAnchor, UnixTime},
 };
 use webpki::{EndEntityCert, KeyUsage, anchor_from_trusted_cert};
 use x509_parser::{certificate::X509Certificate, parse_x509_certificate};
 
-use super::{Finding, Uses, error, key::check_key, names::check_names, warning};
+use super::{
+    Finding, Trust, Uses, error,
+    key::check_key,
+    names::{check_names, extra_names},
+    warning,
+};
 
 /// Warn when less than this part of the lifetime is left. A fixed number of days
 /// does not suit lifetimes between 6 days and several years.
@@ -24,7 +28,7 @@ pub(super) struct Found {
 pub(super) fn check_chain(
     chain: &[CertificateDer<'_>],
     uses: &Uses,
-    roots: &RootCertStore,
+    trust: Trust<'_>,
     now: Duration,
 ) -> Found {
     let broken = |message: String| Found {
@@ -49,10 +53,13 @@ pub(super) fn check_chain(
     let names = check_names(leaf, &uses.hosts);
     findings.extend(check_key(leaf, &uses.listeners));
     findings.extend(check_order(&parsed));
+    if let Trust::Required(_) = trust {
+        findings.extend(extra_names(leaf, &uses.hosts));
+    }
 
     // A broken or expired chain fails here too; one message for it is enough.
     if !findings.iter().any(|f| f.0 == Severity::Error) {
-        let found = check_signatures(chain, roots, now);
+        let found = check_signatures(chain, trust, now);
         findings.extend(found.filter(|f| f.0 == Severity::Error || names.is_empty()));
     }
     Found {
@@ -112,7 +119,7 @@ fn check_validity(index: usize, certificate: &X509Certificate, now: Duration) ->
 /// Verifies all signatures in the chain and looks for a trusted root.
 fn check_signatures(
     chain: &[CertificateDer<'_>],
-    roots: &RootCertStore,
+    trust: Trust<'_>,
     now: Duration,
 ) -> Option<Finding> {
     let verify = |anchors: &[TrustAnchor<'_>]| -> Result<(), webpki::Error> {
@@ -134,10 +141,18 @@ fn check_signatures(
     {
         return Some(error(format!("the chain is not valid: {e}")));
     }
-    verify(&roots.roots).err().map(|_| {
-        warning(
-            "does not lead to a root trusted by this system: self-signed, issued by an \
-             internal CA, or intermediate certificates are missing",
-        )
-    })
+    match trust {
+        Trust::Required(roots) => verify(&roots.roots).err().map(|e| {
+            error(format!(
+                "does not lead to a root of the authority ({e}), see roots in [acme]"
+            ))
+        }),
+        Trust::Expected(roots) => verify(&roots.roots).err().map(|_| {
+            warning(
+                "does not lead to a root trusted by this system: self-signed, issued by an \
+                 internal CA, or intermediate certificates are missing",
+            )
+        }),
+        Trust::Anybody => None,
+    }
 }

@@ -1,7 +1,7 @@
 use std::{fs::DirBuilder, io::ErrorKind, path::Path, time::SystemTime};
 
 use elisx_config::{Acme, check_directory, read_private, replace_file};
-use elisx_tls::{CertifiedKey, Uses, check_certificate, parse_certificate};
+use elisx_tls::{CertifiedKey, Trust, Uses, acme_roots, check_certificate, parse_certificate};
 use zeroize::Zeroizing;
 
 const PRIVATE: u32 = 0o600;
@@ -45,7 +45,7 @@ impl Store {
     /// The stored certificate, if it can be used for all of this.
     pub fn certificate(&self, name: &str, uses: &Uses) -> Option<CertifiedKey> {
         let pem = read_private(Path::new(&self.acme.certificate_file(name))).ok()?;
-        usable(&pem, uses).ok()
+        usable(&self.acme, &pem, uses).ok()
     }
 
     /// Replaces the stored certificate, but only by one that can be used.
@@ -55,7 +55,7 @@ impl Store {
         uses: &Uses,
         pem: &str,
     ) -> Result<CertifiedKey, String> {
-        let certificate = usable(pem.as_bytes(), uses)
+        let certificate = usable(&self.acme, pem.as_bytes(), uses)
             .map_err(|e| format!("the new certificate is of no use: {e}"))?;
         let path = self.acme.certificate_file(name);
         replace_file(Path::new(&path), pem.as_bytes(), PRIVATE)
@@ -64,9 +64,16 @@ impl Store {
     }
 }
 
-fn usable(pem: &[u8], uses: &Uses) -> Result<CertifiedKey, String> {
+/// Read again for each one, so that a change of the file counts at once.
+fn usable(acme: &Acme, pem: &[u8], uses: &Uses) -> Result<CertifiedKey, String> {
     let certificate = parse_certificate(pem, pem)?;
-    check_certificate(&certificate, uses, SystemTime::now())?;
+    let roots = acme_roots(acme)?;
+    check_certificate(
+        &certificate,
+        uses,
+        Trust::Required(&roots),
+        SystemTime::now(),
+    )?;
     Ok(certificate)
 }
 
@@ -88,29 +95,56 @@ mod tests {
 
     use elisx_config::TlsProfile;
     use rcgen::{
-        CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384,
-        SignatureAlgorithm, date_time_ymd,
+        BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
+        PKCS_ECDSA_P384_SHA384, SignatureAlgorithm, date_time_ymd,
     };
 
     use super::*;
 
-    /// Removes its directory at the end.
+    /// Removes its directory at the end. Trusts the roots of `authority()`.
     struct Storage(Acme);
 
     impl Storage {
         fn new(name: &str) -> Self {
             let path = std::env::temp_dir().join(format!("elisx-{name}-{}", std::process::id()));
+            let roots = format!("{}.roots", path.display());
+            fs::write(&roots, authority().0.pem()).unwrap();
             Self(Acme {
                 directory: "https://ca.example/dir".into(),
                 terms_of_service_agreed: true,
                 storage: path.to_str().unwrap().into(),
+                roots: Some(roots),
             })
         }
+    }
+
+    /// The same for each call, as an authority is.
+    fn authority() -> (rcgen::Certificate, Issuer<'static, KeyPair>) {
+        authority_named("authority")
+    }
+
+    fn authority_named(name: &str) -> (rcgen::Certificate, Issuer<'static, KeyPair>) {
+        use std::{collections::HashMap, sync::Mutex};
+        static KEYS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+        let mut keys = KEYS.lock().unwrap();
+        let keys = keys.get_or_insert_default();
+        let pem = keys.entry(name.into()).or_insert_with(|| {
+            KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)
+                .unwrap()
+                .serialize_pem()
+        });
+        let key = KeyPair::from_pem(pem).unwrap();
+        let mut params = CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.distinguished_name.push(DnType::CommonName, name);
+        let certificate = params.self_signed(&key).unwrap();
+        (certificate, Issuer::new(params, key))
     }
 
     impl Drop for Storage {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0.storage);
+            let _ = fs::remove_file(self.0.roots.as_ref().unwrap());
         }
     }
 
@@ -126,8 +160,31 @@ mod tests {
     }
 
     fn pem_with(params: CertificateParams, algorithm: &'static SignatureAlgorithm) -> String {
+        signed_by(params, algorithm, &authority().1)
+    }
+
+    fn signed_by(
+        params: CertificateParams,
+        algorithm: &'static SignatureAlgorithm,
+        issuer: &Issuer<'_, KeyPair>,
+    ) -> String {
         let key = KeyPair::generate_for(algorithm).unwrap();
-        key.serialize_pem() + &params.self_signed(&key).unwrap().pem()
+        key.serialize_pem() + &params.signed_by(&key, issuer).unwrap().pem()
+    }
+
+    /// Has the name of the authority, but may not issue certificates.
+    fn named_like_the_authority() -> String {
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let mut params = CertificateParams::new(Vec::new()).unwrap();
+        params
+            .distinguished_name
+            .push(DnType::CommonName, "authority");
+        params.self_signed(&key).unwrap().pem()
+    }
+
+    fn self_signed(host: &str) -> String {
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        key.serialize_pem() + &params(host).self_signed(&key).unwrap().pem()
     }
 
     fn pem(host: &str) -> String {
@@ -156,6 +213,25 @@ mod tests {
         let other_key = KeyPair::generate().unwrap().serialize_pem();
         for (bad, reason) in [
             (pem("b.example"), "does not cover host"),
+            (
+                self_signed("a.example"),
+                "does not lead to a root of the authority",
+            ),
+            (
+                signed_by(
+                    params("a.example"),
+                    &PKCS_ECDSA_P384_SHA384,
+                    &authority_named("other").1,
+                ),
+                "does not lead to a root of the authority",
+            ),
+            (
+                pem_with(
+                    CertificateParams::new(vec!["a.example".into(), "b.example".into()]).unwrap(),
+                    &PKCS_ECDSA_P384_SHA384,
+                ),
+                "also names b.example, which was not ordered",
+            ),
             (pem_with(expired, &PKCS_ECDSA_P384_SHA384), "expired on"),
             (
                 pem_with(future, &PKCS_ECDSA_P384_SHA384),
@@ -165,7 +241,10 @@ mod tests {
                 pem_with(params("a.example"), &PKCS_ECDSA_P256_SHA256),
                 "not allowed by TLS profile",
             ),
-            (good.clone() + &pem("c.example"), "is not a CA certificate"),
+            (
+                good.clone() + &named_like_the_authority(),
+                "is not a CA certificate",
+            ),
             (other_key + without_key, "does not belong"),
             (String::new(), "no PEM certificate"),
         ] {
@@ -176,6 +255,17 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), good);
         assert!(store.certificate("site", &a).is_some());
         assert!(store.certificate("site", &b).is_none());
+    }
+
+    #[test]
+    fn roots_that_others_can_change_are_not_trusted() {
+        let storage = Storage::new("roots");
+        let store = Store::new(&storage.0);
+        store.create().unwrap();
+        let roots = storage.0.roots.clone().unwrap();
+        fs::set_permissions(&roots, Permissions::from_mode(0o664)).unwrap();
+        let error = store.save_certificate("site", &uses("a.example"), &pem("a.example"));
+        assert!(error.unwrap_err().contains("allow too much"));
     }
 
     #[test]

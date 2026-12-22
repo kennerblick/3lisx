@@ -8,6 +8,9 @@ use zeroize::Zeroizing;
 
 use crate::{Config, Problem, problem::Report};
 
+/// Certificates, keys and lists of roots are much smaller. Larger files would only fill the memory.
+pub const LARGEST_FILE: u64 = 1 << 20;
+
 /// Checks that referenced files exist and that private keys are not exposed to
 /// other users. Contents are not inspected.
 pub fn check_files(config: &Config) -> Vec<Problem> {
@@ -54,6 +57,10 @@ fn check_file(report: &mut Report, at: String, path: &str, private: bool) {
             at,
             format!("private key {path:?} is accessible to all users, run chmod o= on it"),
         ),
+        Ok(meta) if private && mode(&meta) & 0o020 != 0 => report.error(
+            at,
+            format!("private key {path:?} can be changed by its group, run chmod g-w on it"),
+        ),
         Ok(_) => {}
     }
 }
@@ -87,15 +94,46 @@ fn check_stored_file(report: &mut Report, at: String, path: &str) {
 /// Reads a file that only its owner may access, as all keys that 3lisx writes itself.
 pub fn read_private(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
     let expected = check_private(path)?;
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let meta = file.metadata()?;
     if identity(&meta) != identity(&expected) {
         return Err(io::Error::other("it was replaced at this moment"));
     }
+    read_small(file, &meta)
+}
+
+/// Reads a file of the configuration, such as a certificate, that must neither be a pipe nor large.
+/// `forbidden` are the rights that it must not have.
+#[cfg(unix)]
+pub fn read_file(path: &Path, forbidden: u32) -> io::Result<Zeroizing<Vec<u8>>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Opening a pipe would wait for a writer.
+    let nonblocking = rustix::fs::OFlags::NONBLOCK.bits().cast_signed();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nonblocking)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::other("it is no regular file"));
+    }
+    let rights = mode(&meta) & 0o777;
+    if rights & forbidden != 0 {
+        let allowed = 0o777 & !forbidden;
+        let message = format!("its rights {rights:o} allow too much, at most {allowed:o}");
+        return Err(io::Error::new(ErrorKind::PermissionDenied, message));
+    }
+    read_small(file, &meta)
+}
+
+fn read_small(file: File, meta: &Metadata) -> io::Result<Zeroizing<Vec<u8>>> {
+    if meta.len() > LARGEST_FILE {
+        return Err(io::Error::other("it is larger than 1 MiB"));
+    }
     let size = usize::try_from(meta.len()).unwrap_or_default();
     // One more byte, so that the buffer never grows and leaves a copy behind.
     let mut content = Zeroizing::new(Vec::with_capacity(size + 1));
-    file.read_to_end(&mut content)?;
+    file.take(LARGEST_FILE).read_to_end(&mut content)?;
     Ok(content)
 }
 
@@ -209,9 +247,54 @@ mod tests {
             check_file(&mut report, "key".into(), path.to_str().unwrap(), true);
             report.0.len()
         };
-        let counts = [count(0o640), count(0o644)];
+        let counts = [count(0o640), count(0o644), count(0o660)];
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(counts, [0, 1]);
+        assert_eq!(counts, [0, 1, 1]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_of_the_configuration_are_small_regular_and_not_changed_by_others() {
+        use std::{os::unix::fs::PermissionsExt, process::Command, time::Instant};
+        let directory = std::env::temp_dir().join(format!("elisx-small-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let (file, pipe) = (directory.join("file"), directory.join("pipe"));
+        let allow = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        fs::write(&file, "certificate").unwrap();
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        allow(0o640);
+        assert_eq!(read_file(&file, 0o027).unwrap().as_slice(), b"certificate");
+        allow(0o660);
+        let error = read_file(&file, 0o027).unwrap_err().to_string();
+        assert!(error.contains("660 allow too much, at most 750"), "{error}");
+        assert!(read_file(&file, 0).is_ok());
+        let start = Instant::now();
+        assert!(read_file(&pipe, 0).is_err());
+        assert!(start.elapsed().as_secs() < 5);
+        fs::write(&file, vec![b'x'; 1 << 20]).unwrap();
+        assert!(read_file(&file, 0).is_ok());
+        fs::write(&file, vec![b'x'; (1 << 20) + 1]).unwrap();
+        assert!(
+            read_file(&file, 0)
+                .unwrap_err()
+                .to_string()
+                .contains("1 MiB")
+        );
+        allow(0o600);
+        assert!(
+            read_private(&file)
+                .unwrap_err()
+                .to_string()
+                .contains("1 MiB")
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[cfg(unix)]

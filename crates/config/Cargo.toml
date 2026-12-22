@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [lints]
 workspace = true

@@ -157,7 +157,8 @@ Notes:
   enables it, and the configuration checker already warns about this profile.
 - Hybrid key exchange adds about 1.2 kB to the first client message. Some old
   network devices fail on this. Such clients appear in the log as `tls handshake failed`, or not at all.
-- Connections to HTTPS backends use the algorithms of `modern`.
+- Connections to HTTPS backends and certificate authorities use the algorithms of `modern`, always
+  send the name of the server, resume up to 256 sessions from memory and send no early data.
 - Session resumption stays in server memory, 4,096 sessions for each listener. Each activation
   starts without any. Stateless tickets remain off until automatic key rotation exists.
 - The server chooses the cipher, in the order of the table. Data before the end of the handshake
@@ -172,8 +173,8 @@ it with OpenSSL and make sure that others are refused.
 
 `3lisx check` verifies the following. Starting and reloading use the same checks:
 
-- Certificate and key exist, are readable and belong together.
-- The key is not accessible to all users.
+- Certificate and key exist, are readable, belong together, are regular files and have at most 1 MiB.
+- The key may be read by its group, but neither changed by it nor read by others.
 - The chain is complete and in the right order.
 - All certificates of the chain are valid now. A warning is given when less than a
   fifth of the lifetime is left.
@@ -184,8 +185,8 @@ it with OpenSSL and make sure that others are refused.
 - Key type and size of the server certificate fit the profile. Keys of CA
   certificates are not judged, because the CA chooses them.
 
-A chain that does not lead to a root trusted by the system produces a warning, not
-an error. Internal CAs are a supported use case, and they cannot be told apart from
+A certificate from files whose chain does not lead to a root trusted by the system produces a
+warning, not an error. Internal CAs are a supported use case, and they cannot be told apart from
 a missing intermediate certificate. Revocation is not checked.
 
 ML-DSA certificates also produce a warning, because most clients do not accept them
@@ -194,7 +195,13 @@ yet.
 Problems of an automatic certificate are only warnings, because a new one is requested. Until
 then, it is not used if it has expired or does not fit the profile: handshakes for its hosts are
 refused ([ADR-0042](DECISIONS.md#adr-0042-certificates-in-force)). A new one has to pass the same
-checks before it replaces the old one.
+checks before it replaces the old one. An automatic certificate must also lead to a root of the
+authority and name no host that was not ordered, otherwise it is not used
+([ADR-0058](DECISIONS.md#adr-0058-whom-automatic-certificates-must-come-from)).
+
+The management creates its own certificate for `localhost` with a P-256 key. People compare its
+fingerprint, so nobody has to sign it. If it has expired or does not fit its key, the management does
+not start and names the files to remove for a new one.
 
 The directories and files of automatic certificates must belong to the user that runs 3lisx, must
 not be links, and others must not have access. Private keys are erased from memory after they were

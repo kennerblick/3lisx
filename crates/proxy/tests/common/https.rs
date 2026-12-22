@@ -106,6 +106,12 @@ fn write_certificate(
     );
     fs::write(&chain_file, certificate.pem()).unwrap();
     fs::write(&key_file, key.serialize_pem()).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(
+        &key_file,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .unwrap();
     (chain_file, key_file)
 }
 

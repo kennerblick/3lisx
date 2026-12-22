@@ -75,6 +75,20 @@ impl Pebble {
         }
     }
 
+    /// Its root becomes the only one that 3lisx trusts. Pebble has a new one at each start.
+    fn trust(&self, directory: &Path) {
+        let output = Command::new("curl")
+            .args(["--silent", "--fail", "--insecure"])
+            .arg(format!(
+                "https://localhost:{}/roots/0",
+                self.management_port
+            ))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        fs::write(directory.join("roots.pem"), output.stdout).unwrap();
+    }
+
     /// From now on, the authority advises to renew this certificate at once.
     fn advise_renewal(&self, certificate: &str) {
         let window = r#"{"suggestedWindow":
@@ -108,6 +122,8 @@ impl Site {
         let (http, https) = (free_port(), free_port());
         let server = Running::start(&format!("acme-{http}"), |directory| {
             create_certificate(directory, "localhost");
+            // Not the root of Pebble, until a test trusts it.
+            fs::copy(directory.join("localhost"), directory.join("roots.pem")).unwrap();
             config(&directory.join("storage"), authority, http, https)
         });
         Self {
@@ -145,6 +161,7 @@ fn config(storage: &Path, authority: u16, http: u16, https: u16) -> String {
         directory = "https://localhost:{authority}/dir"
         terms_of_service_agreed = true
         storage = {storage:?}
+        roots = "{}/roots.pem"
         [[certificate]]
         name = "site"
         acme = true
@@ -164,7 +181,8 @@ fn config(storage: &Path, authority: u16, http: u16, https: u16) -> String {
         [[site.route]]
         path = "/"
         redirect = "https://example.com/"
-        "#
+        "#,
+        storage.parent().unwrap().display()
     )
 }
 
@@ -205,6 +223,7 @@ fn certificate_is_obtained_renewed_and_kept() {
     site.server.wait_for("certificate failed");
     let directory = site.server.directory.clone();
     let pebble = Pebble::start(&directory, authority, site.http, 24);
+    pebble.trust(&directory);
 
     // A reload does not wait for the next attempt.
     site.server.signal("HUP");
@@ -229,6 +248,7 @@ fn advice_of_the_authority_is_followed() {
     site.server.wait_for("certificate failed");
     let directory = site.server.directory.clone();
     let pebble = Pebble::start(&directory, authority, site.http, 90 * DAY);
+    pebble.trust(&directory);
     site.server.signal("HUP");
     site.server.wait_for("certificates activated");
 
@@ -262,7 +282,8 @@ fn reload_does_not_interrupt_an_order() {
     site.server.wait_for("certificate failed");
     let directory = site.server.directory.clone();
     let settings = [("PEBBLE_VA_SLEEPTIME", "4"), ("PEBBLE_AUTHZREUSE", "0")];
-    let _pebble = Pebble::start_with(&directory, authority, site.http, 90 * DAY, &settings);
+    let pebble = Pebble::start_with(&directory, authority, site.http, 90 * DAY, &settings);
+    pebble.trust(&directory);
 
     let is_obtained = (0..15).any(|_| {
         site.server.signal("HUP");
@@ -270,6 +291,42 @@ fn reload_does_not_interrupt_an_order() {
         site.certificate().is_some()
     });
     assert!(is_obtained);
+}
+
+#[test]
+fn certificates_of_another_authority_are_refused() {
+    let authority = free_port();
+    let mut site = Site::start(authority);
+    site.server.wait_for("certificate failed");
+    let directory = site.server.directory.clone();
+    let _pebble = Pebble::start(&directory, authority, site.http, 90 * DAY);
+    site.server.signal("HUP");
+    let refused = site.server.wait_for_line("certificate failed");
+    assert!(
+        refused.contains("does not lead to a root of the authority"),
+        "{refused}"
+    );
+    assert_eq!(site.certificate(), None);
+}
+
+#[test]
+fn self_signed_certificate_is_not_shown_to_visitors() {
+    let (http, https) = (free_port(), free_port());
+    let server = Running::start(&format!("acme-{http}"), |directory| {
+        create_certificate(directory, "localhost");
+        fs::copy(directory.join("localhost"), directory.join("roots.pem")).unwrap();
+        let config = config(&directory.join("storage"), free_port(), http, https);
+        store(directory, &config, |_| {});
+        config
+    });
+    let mut site = Site {
+        server,
+        http,
+        https,
+    };
+    site.server.wait_for("certificate failed");
+    assert!(site.http_works());
+    assert_eq!(site.certificate(), None);
 }
 
 /// Where the certificate for a configuration is stored.
@@ -300,6 +357,7 @@ fn expired_certificate_is_not_shown_to_visitors() {
     let (http, https) = (free_port(), free_port());
     let server = Running::start(&format!("acme-{http}"), |directory| {
         create_certificate(directory, "localhost");
+        fs::copy(directory.join("localhost"), directory.join("roots.pem")).unwrap();
         let config = config(&directory.join("storage"), free_port(), http, https);
         store(directory, &config, |params| {
             params.not_after = date_time_ymd(2020, 1, 1);
@@ -323,6 +381,8 @@ fn storage_that_others_can_change_is_refused() {
     fs::create_dir(&directory).unwrap();
     let storage = directory.join("storage");
     let config = config(&storage, free_port(), http, https);
+    create_certificate(&directory, "localhost");
+    fs::copy(directory.join("localhost"), directory.join("roots.pem")).unwrap();
     store(&directory, &config, |_| {});
     fs::set_permissions(&storage, fs::Permissions::from_mode(0o777)).unwrap();
     fs::write(directory.join("config.toml"), config).unwrap();

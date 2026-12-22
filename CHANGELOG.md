@@ -48,6 +48,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `roots` in `[acme]` names the roots that certificates of the authority must lead to. Earlier
+  versions refuse a configuration with it.
+- Connections to backends and authorities set resumption, the name of the server and early data
+  themselves instead of taking the defaults of the library. Nothing changes for them.
 - **Only administrators can activate configurations** with the API and the GUI
   ([ADR-0041](docs/DECISIONS.md#adr-0041-only-administrators-activate)). Operators still empty the
   cache and start security checks, and can prepare changes and save them for an administrator.
@@ -132,6 +136,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   backend pauses, at most every 100 ms.
 - Large files could take all threads for the disk, long addresses in the cache counted only when the answer
   was complete, and many limits for requests per second could each remember 100,000 addresses.
+- A certificate from the authority was used even if it led to no trusted root or named further hosts.
+  Now both refuse it, the old one stays
+  ([ADR-0058](docs/DECISIONS.md#adr-0058-whom-automatic-certificates-must-come-from)).
+- Keys of certificates from files could be changed by their group, and every file of a certificate could
+  be a pipe or of any size. Now 3lisx refuses such files and those larger than 1 MiB.
+- An expired or foreign certificate of the management was shown to browsers. Now the management does
+  not start and says which files to remove.
 - An operator could empty the cache or start security checks without pause. Now each account waits 10 or
   30 seconds, and gets status 429 before. A user has at most 20 sessions.
 - **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
@@ -210,6 +221,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   like this.
 - The key of the management (`key.pem`) must not be a link either, and must belong to the owner of
   its directory.
+- **Authorities with their own roots**, such as the staging environment of Let's Encrypt, Pebble or an
+  internal CA, need `roots` in `[acme]`: a PEM file with their roots. Without it, their certificates are
+  refused, and the log says `certificate failed` with `see roots in [acme]`.
+- **Keys of certificates from files must not be writable by their group**: `chmod g-w` on them.
 - Containers: add `--ulimit core=0` to `docker run`. For the management, `sudo chown 65533:65532 /etc/3lisx`
   and `sudo chmod 750 /etc/3lisx`.
 - Use `sudo` for `3lisx status` and to read the configuration, also in scripts and for monitoring.

@@ -9,14 +9,16 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use elisx_config::{Certificate, Config, Problem, Protocol, Severity, TlsProfile, read_private};
+use elisx_config::{
+    Certificate, Config, Problem, Protocol, Severity, TlsProfile, read_file, read_private,
+};
 use rustls::{RootCertStore, sign::CertifiedKey};
 use zeroize::Zeroizing;
 
 use self::chain::check_chain;
 use crate::{
     LoadedCertificates,
-    certificate::{parse_chain, with_key},
+    certificate::{acme_roots, parse_chain, with_key},
     loaded::Loaded,
 };
 
@@ -39,10 +41,24 @@ pub(crate) fn check_some(
     let now = since_epoch(now);
     let mut certificates = LoadedCertificates::default();
     let mut problems = Vec::new();
+    let acme = config.acme.as_ref().map(acme_roots).transpose();
+    let acme = acme.unwrap_or_else(|message| {
+        problems.push(Problem {
+            severity: Severity::Error,
+            at: "acme.roots".into(),
+            message,
+        });
+        Some(RootCertStore::empty())
+    });
+    let acme = acme.unwrap_or_else(RootCertStore::empty);
     let all = config.certificates.iter().enumerate();
     for (i, certificate) in all.filter(|(_, certificate)| is_wanted(certificate)) {
         let mut findings = Findings::default();
-        let loaded = load(config, certificate, roots, now, &mut findings);
+        let trust = match certificate.acme {
+            true => Trust::Required(&acme),
+            false => Trust::Expected(roots),
+        };
+        let loaded = load(config, certificate, trust, now, &mut findings);
         let is_usable = loaded.as_ref().is_some_and(|loaded| loaded.is_usable);
         problems.extend(findings.0.into_iter().map(|(field, finding)| {
             let (severity, message) = match certificate.acme {
@@ -62,19 +78,27 @@ pub(crate) fn check_some(
     (certificates, problems)
 }
 
+/// Who may have signed a certificate.
+#[derive(Clone, Copy)]
+pub enum Trust<'a> {
+    /// One of these roots, and the names are exactly the hosts. For certificates that 3lisx
+    /// obtains itself.
+    Required(&'a RootCertStore),
+    /// Anybody, with a warning if it is none of these roots.
+    Expected(&'a RootCertStore),
+    /// Anybody, such as the certificate of the management, whose fingerprint people compare.
+    Anybody,
+}
+
 /// Whether a certificate can be used for all of this. Gives the first reason against it.
 pub fn check_certificate(
     certificate: &CertifiedKey,
     uses: &Uses,
+    trust: Trust<'_>,
     now: SystemTime,
 ) -> Result<(), String> {
-    let found = check_chain(
-        &certificate.cert,
-        uses,
-        &RootCertStore::empty(),
-        since_epoch(now),
-    );
-    let mut all = found.chain.into_iter().chain(found.names);
+    let found = check_chain(&certificate.cert, uses, trust, since_epoch(now));
+    let mut all = found.names.into_iter().chain(found.chain);
     match all.find(|(severity, _)| *severity == Severity::Error) {
         Some((_, message)) => Err(message),
         None => Ok(()),
@@ -89,23 +113,28 @@ pub fn check_fuzzed(certificate: &[u8]) {
         listeners: vec![("https".into(), TlsProfile::Strict)],
     };
     let now = since_epoch(SystemTime::now());
-    let _ = check_chain(&[certificate.into()], &uses, &RootCertStore::empty(), now);
+    let roots = RootCertStore::empty();
+    let _ = check_chain(&[certificate.into()], &uses, Trust::Required(&roots), now);
 }
 
 /// Every file is read once, so that what was checked is what is used.
 fn load(
     config: &Config,
     certificate: &Certificate,
-    roots: &RootCertStore,
+    trust: Trust<'_>,
     now: Duration,
     findings: &mut Findings,
 ) -> Option<Loaded> {
     let files = config.files_of(certificate)?;
-    let chain_pem = findings.unless_error("chain", read(&files.chain, certificate.acme)?)?;
+    let chain_kind = match files.key == files.chain {
+        true => Kind::of_key(certificate),
+        false => Kind::Public,
+    };
+    let chain_pem = findings.unless_error("chain", read(&files.chain, chain_kind)?)?;
     let chain = parse_chain(&chain_pem).map_err(|e| format!("{:?}: {e}", files.chain));
     let chain = findings.unless_error("chain", chain)?;
 
-    let found = check_chain(&chain, &Uses::of(config, certificate), roots, now);
+    let found = check_chain(&chain, &Uses::of(config, certificate), trust, now);
     let is_usable = !found.chain.iter().any(|f| f.0 == Severity::Error);
     for finding in found.chain.into_iter().chain(found.names) {
         findings.0.push(("chain", finding));
@@ -113,7 +142,7 @@ fn load(
 
     let key_pem = match files.key == files.chain {
         true => chain_pem,
-        false => findings.unless_error("key", read(&files.key, certificate.acme)?)?,
+        false => findings.unless_error("key", read(&files.key, Kind::of_key(certificate))?)?,
     };
     let certificate = with_key(chain, &key_pem).map_err(|e| format!("{:?}: {e}", files.key));
     Some(Loaded {
@@ -122,12 +151,32 @@ fn load(
     })
 }
 
+/// What a file contains, which decides who may have access.
+#[derive(Clone, Copy)]
+enum Kind {
+    Public,
+    /// A key that a person keeps. Its group may read it, as the group `ssl-cert` of Debian.
+    Key,
+    /// Written by 3lisx, only for itself.
+    Stored,
+}
+
+impl Kind {
+    fn of_key(certificate: &Certificate) -> Self {
+        match certificate.acme {
+            true => Self::Stored,
+            false => Self::Key,
+        }
+    }
+}
+
 /// `None` if there is no such file.
-fn read(path: &str, is_private: bool) -> Option<Result<Zeroizing<Vec<u8>>, String>> {
+fn read(path: &str, kind: Kind) -> Option<Result<Zeroizing<Vec<u8>>, String>> {
     let file = Path::new(path);
-    let content = file.is_file().then(|| match is_private {
-        true => read_private(file),
-        false => fs::read(file).map(Zeroizing::new),
+    let content = fs::symlink_metadata(file).is_ok().then(|| match kind {
+        Kind::Public => read_file(file, 0),
+        Kind::Key => read_file(file, 0o027),
+        Kind::Stored => read_private(file),
     })?;
     Some(content.map_err(|e| format!("cannot read {path:?}: {e}")))
 }

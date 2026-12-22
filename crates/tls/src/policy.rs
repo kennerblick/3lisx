@@ -4,6 +4,7 @@ use elisx_config::{HostMap, TlsProfile};
 use rustls::{
     ClientConfig, Error, RootCertStore, ServerConfig, SupportedCipherSuite,
     SupportedProtocolVersion,
+    client::Resumption,
     crypto::{
         CryptoProvider, SupportedKxGroup,
         aws_lc_rs::{cipher_suite as suite, default_provider, kx_group},
@@ -15,9 +16,14 @@ use rustls::{
 
 /// Each visitor leaves two. With more visitors at a time, the oldest are forgotten.
 const SESSIONS: usize = 4096;
+const SESSIONS_PER_VISITOR: usize = 2;
+/// For backends and the authority. The same as without a setting.
+const SESSIONS_AS_CLIENT: usize = 256;
 
-// Every list is complete. Nothing is taken over from the library defaults, so an update of
-// rustls cannot change what is allowed. Ciphers are in order of preference. The order of groups
+// Every list of algorithms is complete, so an update of rustls cannot change what is allowed.
+// The other settings are written down below, also where they equal those of rustls. Only the
+// ticketer cannot be named: rustls does not make it public, it is off unless somebody switches it
+// on, and a test makes sure of it. Ciphers are in order of preference. The order of groups
 // only counts for connections to backends: as a server, rustls prefers hybrid groups, then P-384.
 
 const STRICT_GROUPS: &[&dyn SupportedKxGroup] =
@@ -100,6 +106,7 @@ pub fn management_config(certificate: CertifiedKey) -> Result<ServerConfig, Erro
 /// itself. The ticketer, which would put them into the hands of clients, stays off.
 fn with_options(mut config: ServerConfig) -> ServerConfig {
     config.session_storage = ServerSessionMemoryCache::new(SESSIONS);
+    config.send_tls13_tickets = SESSIONS_PER_VISITOR;
     config.ignore_client_order = true;
     config.require_ems = true;
     config.max_early_data_size = 0;
@@ -114,7 +121,15 @@ pub fn client_config(roots: RootCertStore) -> Result<ClientConfig, Error> {
         .with_protocol_versions(&[&TLS13])?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    Ok(config)
+    Ok(client_options(config))
+}
+
+/// Early data could be sent again by an attacker, so it stays off.
+fn client_options(mut config: ClientConfig) -> ClientConfig {
+    config.resumption = Resumption::in_memory_sessions(SESSIONS_AS_CLIENT);
+    config.enable_sni = true;
+    config.enable_early_data = false;
+    config
 }
 
 fn provider(
