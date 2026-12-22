@@ -65,6 +65,7 @@ not rewritten; a new one replaces them.
 | [0054](#adr-0054-what-the-migration-assistant-trusts) | `3lisx-migrate` only trusts its own record, the trial has the restrictions of the service | Accepted |
 | [0055](#adr-0055-what-backends-could-misread) | Usual headers with names of users always removed, spellings of protected paths refused, sites share no cached answers | Accepted |
 | [0056](#adr-0056-files-behind-links) | Links, other sites and foreign sockets show no hidden files, source code or requests | Accepted |
+| [0057](#adr-0057-limits-for-processors-and-operators) | Limits for processors and operators | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1651,3 +1652,43 @@ one for a single script, and not from other sites with the same directory.
 **Consequence.** Without `/proc`, files get status 404 or 500. A site that delivers files with the ending of one of its
 single scripts as text no longer does so; the check warns about it. Hard links stay possible, because
 nothing tells them from the original. Reserving one user for each web application limits who can create them.
+
+## ADR-0057: Limits for processors and operators
+
+**Status:** accepted, 2026-12-22
+
+**Context.** TLS handshakes and compressing the answers of backends compute in the threads that serve
+all requests. A flood of handshakes from many addresses kept visitors with an open connection waiting.
+A backend that sent single bytes caused a compressed piece for each. Large files were read in threads
+without the limit that other work with the disk has. An operator could empty the cache or start a
+security check without pause, and every login added a session that stayed for up to 12 hours.
+
+| How to limit handshakes | Assessment |
+| --- | --- |
+| A number of handshakes at a time, for example 512 | Whoever opens 512 connections and stays silent keeps everybody else out for 10 seconds, again and again. |
+| A share of the processors, held only while computing | Silent clients hold nothing. Visitors and handshakes take turns. |
+
+| When to flush compressed data | Assessment |
+| --- | --- |
+| After every piece of the backend | A page that is built while it is sent arrives at once. Single bytes cost a flush each. |
+| Only after 4 to 8 KiB | Few flushes. A page that sends its beginning and then waits for its database reaches nobody. |
+| When the backend pauses, at most every 100 ms | The beginning arrives at once, single bytes are collected. |
+
+**Decision.**
+
+- Handshakes and compressing answers of backends use half of the processors, rounded up, and only
+  while they compute. Further ones wait for a place in the order of their arrival.
+- The compressed data of an answer is flushed when the backend pauses, at most every 100 ms.
+- Large files are read with the same 128 threads as everything else on the disk.
+- Answers that arrive for the cache count with the key, and requests with more than 8 KiB of address and
+  `Accept-Encoding` do not use the cache.
+- All limits for requests per second of a configuration share the memory for 500,000 addresses. Each
+  remembers at most 50,000, with more than ten limits fewer.
+- An account empties the cache at most every 10 seconds and checks the same site at most every 30
+  seconds. Others are not affected.
+- A user has at most 20 sessions. A new one ends those that were not used for the longest time.
+
+**Consequence.** On a machine with one processor, a handshake waits until the current one is done.
+A page that is compressed and sends many small parts arrives in pieces every 100 ms. A configuration with
+many limits forgets addresses earlier, so a client with many addresses gets its burst again sooner.
+Scripts that empty the cache after each step of a deployment get status 429 with `Retry-After`.

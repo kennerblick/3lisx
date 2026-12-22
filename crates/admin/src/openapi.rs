@@ -66,6 +66,7 @@ mod tests {
         let database = Arc::new(database);
         let api = routes(App {
             scan: Arc::default(),
+            cooldowns: Arc::default(),
             checks: Arc::default(),
             login: Arc::new(Login::new(database.clone())),
             audit: Arc::new(Audit::new(database.clone())),

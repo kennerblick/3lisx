@@ -32,6 +32,9 @@ const LARGEST_TOTAL: usize = 64 << 20;
 const LARGEST_ANSWER: usize = 1 << 20;
 /// All answers together that are still arriving.
 const LARGEST_RECORDING: usize = 16 << 20;
+/// Address and `Accept-Encoding`. Requests with longer ones do not use the cache, because each
+/// that waits has a copy.
+const LONGEST_KEY: usize = 8 << 10;
 /// How long a request waits for the same answer that another one is getting. A client that
 /// reads slowly must not delay the others for long.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -99,8 +102,7 @@ impl Cache {
     }
 
     fn insert(&self, key: Key, entry: Entry, cleared: u64) {
-        // The request of the entry contains the text of the key again.
-        let size = 2 * key.len() + entry.head.size + entry.body.len();
+        let size = size_of_head(&key, &entry.head) + entry.body.len();
         let mut kept = self.lock();
         if kept.cleared == cleared {
             kept.entries.insert(key, Arc::new(entry), size);
@@ -110,6 +112,11 @@ impl Cache {
     fn lock(&self) -> MutexGuard<'_, Kept> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// The request in the head contains the text of the key again.
+fn size_of_head(key: &Key, head: &Head) -> usize {
+    2 * key.len() + head.size
 }
 
 /// What decides whether a kept answer fits a request.
@@ -160,6 +167,10 @@ impl Lookup {
             key.extend_from_slice(&codings);
             let codings = HeaderValue::from_bytes(&codings).ok()?;
             view.headers_mut().insert(ACCEPT_ENCODING, codings);
+        }
+
+        if key.len() > LONGEST_KEY {
+            return None;
         }
 
         let directives = Directives::of(headers)?;

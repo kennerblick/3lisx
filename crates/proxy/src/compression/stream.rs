@@ -4,12 +4,19 @@ use std::{
     mem,
     pin::Pin,
     task::{Context, Poll, ready},
+    time::Duration,
 };
 
 use flate2::{Compression, write::GzEncoder};
 use hyper::body::{Body, Bytes, Frame};
+use tokio::time::{Instant, Sleep, sleep};
 
 use super::{AnswerBody, Coding};
+use crate::processing::Turn;
+
+/// Each flush costs time and makes the result larger, so a backend that sends single bytes
+/// must not cause one for each of them.
+const BETWEEN_FLUSHES: Duration = Duration::from_millis(100);
 
 /// The answer of a backend, compressed while it arrives.
 pub struct CompressedBody {
@@ -17,6 +24,11 @@ pub struct CompressedBody {
     encoder: Option<Encoder>,
     /// Trailers wait until the end of the compressed data has been sent.
     trailers: Option<Frame<Bytes>>,
+    turn: Turn,
+    /// Whether the encoder keeps something back.
+    is_waiting: bool,
+    /// Over when the next flush is allowed.
+    pause: Pin<Box<Sleep>>,
 }
 
 impl CompressedBody {
@@ -25,6 +37,9 @@ impl CompressedBody {
             inner,
             encoder: Some(Encoder::new(coding)),
             trailers: None,
+            turn: Turn::default(),
+            is_waiting: false,
+            pause: Box::pin(sleep(Duration::ZERO)),
         }
     }
 
@@ -46,16 +61,28 @@ impl Body for CompressedBody {
             let Some(encoder) = &mut this.encoder else {
                 return Poll::Ready(this.trailers.take().map(Ok));
             };
-            let frame = match ready!(Pin::new(&mut this.inner).poll_frame(context)) {
-                Some(Ok(frame)) => frame,
-                Some(Err(error)) => return Poll::Ready(Some(Err(error))),
-                None => return Poll::Ready(this.finish().map(data)),
+            let _place = ready!(this.turn.poll(context));
+            let frame = match Pin::new(&mut this.inner).poll_frame(context) {
+                Poll::Ready(Some(Ok(frame))) => frame,
+                Poll::Ready(Some(Err(error))) => return Poll::Ready(Some(Err(error))),
+                Poll::Ready(None) => return Poll::Ready(this.finish().map(data)),
+                // A page that is built while it is sent reaches the client without waiting.
+                Poll::Pending if this.is_waiting => {
+                    ready!(this.pause.as_mut().poll(context));
+                    this.pause.as_mut().reset(Instant::now() + BETWEEN_FLUSHES);
+                    this.is_waiting = false;
+                    return Poll::Ready(Some(data(encoder.flush())));
+                }
+                Poll::Pending => return Poll::Pending,
             };
             match frame.into_data() {
-                Ok(input) => match encoder.write(&input) {
-                    Ok(output) if output.is_empty() => {}
-                    output => return Poll::Ready(Some(data(output))),
-                },
+                Ok(input) => {
+                    this.is_waiting |= !input.is_empty();
+                    match encoder.write(&input) {
+                        Ok(output) if output.is_empty() => {}
+                        output => return Poll::Ready(Some(data(output))),
+                    }
+                }
                 Err(trailers) => {
                     this.trailers = Some(trailers);
                     return Poll::Ready(this.finish().map(data));
@@ -92,17 +119,29 @@ impl Encoder {
         }
     }
 
-    /// What is compressed so far. Each part is flushed, so that answers which arrive slowly,
-    /// such as a page that is built while it is sent, reach the client without waiting.
+    /// What is ready so far, often nothing.
     pub fn write(&mut self, input: &[u8]) -> io::Result<Bytes> {
         let output = match self {
             Self::Brotli(writer) => {
                 writer.write_all(input)?;
-                writer.flush()?;
                 writer.get_mut()
             }
             Self::Gzip(writer) => {
                 writer.write_all(input)?;
+                writer.get_mut()
+            }
+        };
+        Ok(mem::take(output).into())
+    }
+
+    /// The rest of what was written.
+    fn flush(&mut self) -> io::Result<Bytes> {
+        let output = match self {
+            Self::Brotli(writer) => {
+                writer.flush()?;
+                writer.get_mut()
+            }
+            Self::Gzip(writer) => {
                 writer.flush()?;
                 writer.get_mut()
             }

@@ -60,7 +60,8 @@ all sessions of the user. It has at least 12 characters and at most 1000 bytes. 
 it also needs `"code"`.
 
 `GET /sessions` lists where you are logged in, with the address, the start and the last use.
-`DELETE /sessions/{id}` ends one of these sessions.
+`DELETE /sessions/{id}` ends one of these sessions. A user has at most 20, a new one ends those that were not
+used for the longest time.
 
 After five failed attempts, the answer is 429 for 15 minutes. From the same machine, and for the same
 user from anywhere, the answer takes longer instead, up to 30 seconds.

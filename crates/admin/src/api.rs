@@ -8,7 +8,7 @@ mod sites;
 use active::Active;
 pub use session::Client;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -34,6 +34,7 @@ use crate::{
     caller::Caller,
     checks::Checks,
     config_file::{Change, ConfigFile},
+    cooldowns::Cooldowns,
     core,
     database::Database,
     entries::Entry,
@@ -45,6 +46,8 @@ use crate::{
 };
 
 const LARGEST_BODY: usize = 1024 * 1024;
+/// Afterwards every page is asked from the backends again.
+const PAUSE_AFTER_CLEARING: Duration = Duration::from_secs(10);
 const JSON: &str = "application/json";
 const TOML: &str = "application/toml";
 
@@ -64,6 +67,7 @@ pub struct App {
     pub checks: Arc<Checks>,
     /// Held during a security check, so that there is only one at a time.
     pub scan: Arc<Mutex<()>>,
+    pub cooldowns: Arc<Cooldowns>,
 }
 
 /// Each handler names the role it needs. Described in `openapi.json`.
@@ -213,8 +217,10 @@ async fn change(
     Ok(answer(JSON, result?))
 }
 
-async fn clear_cache(caller: Caller) -> Answer {
+async fn clear_cache(State(app): State<App>, caller: Caller) -> Answer {
     caller.needs(Role::Operator)?;
+    app.cooldowns
+        .start(&caller, "clear the cache", PAUSE_AFTER_CLEARING)?;
     let result = core::send(Request::post("/cache/clear"), String::new()).await;
     caller.record(result.is_ok(), "");
     Ok(answer(JSON, result?))

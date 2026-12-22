@@ -1,0 +1,19 @@
+build,round,flood,p50_ms,p99_ms,p999_ms,requests_per_second
+before,1,none,2.11,4.05,28.05,100
+before,1,1000 clients,148.9,2786.79,2786.79,3
+before,1,handshakes,3015.47,6187.23,6324.79,337
+after,1,none,2.29,4.25,26.44,100
+after,1,1000 clients,3.01,26.39,65.01,100
+after,1,handshakes,3796.57,4940.88,5042.03,283
+before,2,none,2.5,4.24,5.9,100
+before,2,1000 clients,121.31,1052.74,1052.74,5
+before,2,handshakes,2344.21,4127.61,4344.46,421
+after,2,none,2.22,3.97,5.16,100
+after,2,1000 clients,2.68,16.95,22.99,100
+after,2,handshakes,3355.93,3992.13,4088.9,335
+before,3,none,1.99,3.92,20.6,100
+before,3,1000 clients,149.37,2571.63,2571.63,4
+before,3,handshakes,2484.61,4927.61,5185.37,408
+after,3,none,2.23,3.96,11.42,100
+after,3,1000 clients,2.66,33.05,73.5,100
+after,3,handshakes,4496.27,5137.35,5219.87,283

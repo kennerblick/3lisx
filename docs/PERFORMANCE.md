@@ -216,11 +216,45 @@ its sockets and the kernel, at the highest moment. The service may use 2,048 MiB
   buffers, and Linux kept several MiB for a connection. Now there are limits for each of them.
 - The limits protect the memory, not the availability. Who has enough addresses for 10,000 connections
   or 5,000 requests keeps visitors out, until silent clients are disconnected after about a minute.
-- The largest value leaves 17 % of `MemoryMax`. The cache (64 MiB), compressed files (32 MiB) and waiting
-  log lines were empty in these attacks and come in addition. Machines with less than 3 GiB of memory
-  should have lower [limits](ARCHITECTURE.md#limits) for `requests`.
+- The largest value leaves 17 % of `MemoryMax`. The cache, compressed files and waiting log lines were
+  empty in these attacks, see the next section for them. Machines with less than 3 GiB of memory should
+  have lower [limits](ARCHITECTURE.md#limits) for `requests`.
 - Single runs of one attack differ: `files, HTTP/2` of the build before needed 1,809 MiB in one run
   and 2,238 in another.
+
+### With a full cache and log
+
+On 2026-12-22, `mixed-full` first filled the cache (80 answers of 1 MB), the compressed files (14 text files
+of 4 MiB) and the lines for a log that nobody reads, then attacked as in the last line of the table. Two
+runs of each build, raw data in [`2026-12-22-limits`](../bench/results/2026-12-22-limits/attacks.csv):
+
+| Attack | Before the attack, MiB | Highest, MiB | An ordinary visitor meanwhile |
+| --- | ---: | ---: | --- |
+| HTTP/2 files and unfinished headers, empty | 1 | 1,356–1,407 | **Status 503** |
+| The same with a full cache and log | 138–143 | 1,495–1,540 | **Status 503** |
+
+- The full cache, files and log need about 140 MiB, and the highest value grows by about as much. It leaves
+  25 % of `MemoryMax`, so the default of `requests` needs no change for the service.
+- The same attack without them reached 1,703 MiB on 2026-12-20 and 1,356 to 1,407 MiB now. Runs differ that
+  much, so the numbers say how far the limit is, not which build needs less.
+- Several `[[log]]` files each have their own 16 MiB for waiting lines. Only one log was measured.
+
+## TLS handshakes from many clients
+
+[`bench/handshakes.sh`](../bench/handshakes.sh) lets a visitor ask for a small file 100 times a second over an
+open connection, while 1,000 clients start new TLS connections without end. The server has two processors,
+as in the other measurements. Three rounds, raw data in
+[`2026-12-22-limits`](../bench/results/2026-12-22-limits/handshakes.csv):
+
+| Build | Visitor alone, median | Visitor during the flood, median | 99 % of the visitor's answers within | Answers to the visitor per second | Handshakes per second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 2.0–2.5 ms | 121–149 ms | 1.1–2.8 s | 3–5 of 100 | 337–421 |
+| Now | 2.2–2.3 ms | 2.7–3.0 ms | 17–33 ms | 100 of 100 | 283–335 |
+
+- Handshakes computed in the threads that serve everybody, so the visitor waited behind hundreds of them.
+  Now half of the processors compute handshakes, the others stay for the rest
+  ([ADR-0057](DECISIONS.md#adr-0057-limits-for-processors-and-operators)).
+- The price is about a fifth fewer handshakes per second on this machine with two processors.
 
 ## Where the time goes
 

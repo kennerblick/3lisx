@@ -172,7 +172,15 @@ root, so use a machine for tests:
 sudo bench/attack.py target/release/3lisx results.csv
 ```
 
-The results are in [PERFORMANCE.md](PERFORMANCE.md#memory-under-attack).
+The results are in [PERFORMANCE.md](PERFORMANCE.md#memory-under-attack). `mixed-full` repeats the worst
+attack with a full cache, full compressed files and a log that nobody reads.
+
+[`bench/handshakes.sh`](../bench/handshakes.sh) measures how long a visitor with an open connection waits
+while 1,000 clients start TLS handshakes. It needs `oha` and compares several builds:
+
+```sh
+bench/handshakes.sh results.csv before=old/3lisx now=target/release/3lisx
+```
 
 ## CI
 

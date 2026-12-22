@@ -9,6 +9,7 @@ use hyper::body::{Body, Bytes, Frame, SizeHint};
 use super::{
     Cache, Key, LARGEST_ANSWER, LARGEST_RECORDING,
     entry::{Entry, Head},
+    size_of_head,
     turns::Turn,
 };
 
@@ -39,7 +40,7 @@ impl Recording {
         turn: Option<Turn>,
     ) -> Option<Self> {
         let mut reserved = Reserved { cache, bytes: 0 };
-        reserved.grow(head.size).then_some(Self {
+        reserved.grow(size_of_head(&key, &head)).then_some(Self {
             head,
             key,
             body: Vec::new(),
@@ -165,6 +166,36 @@ mod tests {
     use hyper::{Request, Response};
 
     use super::*;
+    use crate::cache::Lookup;
+
+    #[test]
+    fn very_long_addresses_are_not_kept() {
+        let authority = "example.com".parse().unwrap();
+        let lookup = |length: usize| {
+            let request = Request::get(format!("/{}", "x".repeat(length)));
+            let request = request.body(http_body_util::Empty::<Bytes>::new());
+            Lookup::new(&request.unwrap(), 0, "https", &authority).is_some()
+        };
+        assert!(lookup(7000));
+        assert!(!lookup(9000));
+    }
+
+    #[test]
+    fn long_addresses_count_while_the_answer_arrives() {
+        let cache = Arc::new(Cache::default());
+        let request = Request::get("/").body(()).unwrap();
+        let response = Response::builder().header("cache-control", "max-age=60");
+        let response = response.body(()).unwrap();
+        let recordings: Vec<_> = (0..5000)
+            .filter_map(|_| {
+                let head = Head::of(&request, &response)?;
+                Recording::new(cache.clone(), head, Key::from([b'x'; 8000]), 0, None)
+            })
+            .collect();
+        let keys = recordings.len() * 2 * 8000;
+        assert!(keys > LARGEST_RECORDING / 2, "{keys}");
+        assert!(keys <= LARGEST_RECORDING, "{keys}");
+    }
 
     #[test]
     fn answers_that_arrive_have_a_common_limit() {

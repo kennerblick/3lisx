@@ -24,6 +24,7 @@ use crate::{
     handler::{Origin, Place, handle},
     limits::Limits,
     log::{HandshakeFailure, Tls},
+    processing::in_turns,
     websocket::Tunnel,
 };
 
@@ -55,7 +56,8 @@ impl Connection {
         let Some(acceptor) = self.current.get().tls.clone() else {
             return self.serve_http1(stream, Session::default()).await;
         };
-        let handshake = timeout(self.limits.tls_handshake, acceptor.accept(stream));
+        let handshake = in_turns(acceptor.accept(stream));
+        let handshake = timeout(self.limits.tls_handshake, handshake);
         let mut stream = match handshake.await {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => return self.log_failure(&HandshakeFailure::from(&error)),

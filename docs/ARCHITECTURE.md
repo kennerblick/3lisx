@@ -215,7 +215,9 @@ browser accepts it ([ADR-0031](DECISIONS.md#adr-0031-compression)). Not compress
 answers with another status than 200, parts, answers that are compressed already, smaller
 than 1 KiB, marked with `Cache-Control: no-transform`, and events (`text/event-stream`). Answers
 for one visitor are not compressed either: with `private`, `no-store` or `Set-Cookie`, or behind a
-[login](#login). An `ETag` becomes weak, because the bytes differ.
+[login](#login). An `ETag` becomes weak, because the bytes differ. The compressed data is sent when the
+backend pauses, at most every 100 ms, so a page that is built while it is sent still arrives early
+([ADR-0057](DECISIONS.md#adr-0057-limits-for-processors-and-operators)).
 
 It is off by default: an answer that contains a secret, such as a token, together with text
 that a visitor sent, can reveal the secret through its compressed size (BREACH). Only switch
@@ -243,6 +245,7 @@ rules of a shared cache:
 - When many visitors ask for the same page at once, one request goes to the backend. The others wait
   for its answer, but no longer than 2 seconds.
 - A reload, every other new configuration and `3lisx cache clear` empty it.
+- Requests with more than 8 KiB of address and `Accept-Encoding` do not use it.
 
 Check the backend before: a personal page with `Cache-Control: max-age=60` and without
 `private` would reach other visitors. The log shows `"cache": "hit"` or `"miss"`.
@@ -615,7 +618,7 @@ Requests that are not HTTP at all end the connection without a line.
 | Request body that is forwarded | 100 MiB, configurable for each site; larger ones get status 413 |
 | Request header | 64 KiB, 100 fields, 30 seconds |
 | Requests at a time per HTTP/2 connection | 32; clients keep further ones until then |
-| TLS handshake | 10 seconds |
+| TLS handshake | 10 seconds; computed by at most half of the processors at a time, the others wait |
 | Connecting to a backend | 5 seconds |
 | Silence of a backend before its response | 60 seconds, including attempts with other servers |
 | Answer to a backend check | 5 seconds |
@@ -916,7 +919,8 @@ Everything in this section exists, except for what is marked as planned.
 | `GET /listeners`, `GET /upstreams`, `GET /logins`, `GET /certificates` | Parts of the active configuration, certificates with their validity. The state of backends is planned | read-only |
 | `POST /certificates`, `POST /certificates/{name}/renew` | Planned: import, renew | administrator |
 | `GET /stats` | Planned: figures by site, upstream and period | read-only |
-| `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site | operator |
+| `POST /sites/{name}/scan` | [Security check](SECURITY.md#security-checks-for-users) of a site; each account every 30 seconds for the same site | operator |
+| `POST /cache/clear` | Empty the [cache](#cache); each account every 10 seconds | operator |
 | `GET /audit` | Audit log | administrator |
 | `/users`, `/tokens` | Planned: accounts, until then on the command line | administrator |
 

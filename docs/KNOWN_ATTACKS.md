@@ -48,7 +48,14 @@ review by a person, and 3lisx has never been examined by outsiders.
 | Many requests at a time over many HTTP/2 connections | | **Was possible**, now limited for each client and in total | `overload.rs` |
 | Sending or reading a few bytes now and then (Slowloris, R.U.D.Y., slow read), also next to other requests on an HTTP/2 connection | CVE-2007-6750 | **Was possible for bodies**, now the client needs 500 bytes per second on average | `overload.rs`, `pace.rs` |
 | Starting TLS handshakes without end | | **Was possible**, now limited for each client before any cryptography | `overload.rs` |
-| Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit | `throttle.rs` |
+| Using up memory and time with many client addresses, because each limit remembers them | | **Was possible**, now at most 100,000 for each limit, and 1,000,000 for all of them | `throttle.rs` |
+| Keeping visitors waiting with TLS handshakes from many addresses | | **Was possible**, now handshakes use half of the processors at most | `processing.rs`, `bench/handshakes.sh` |
+| Keeping all places for handshakes with silent connections | | Handshakes have no places, only the computing has | `overload.rs` |
+| A backend that sends single bytes, so that each is compressed and flushed | | **Was possible**, now flushed at most every 100 ms | `compression.rs` |
+| Taking all threads for the disk with large files | | **Was possible**, now limited like other work with the disk | `files/body.rs` |
+| Using up memory with very long addresses for the cache | | **Was possible while answers arrive**, now counted, and longer than 8 KiB never kept | `cache/recording.rs` |
+| Keeping the server and its backends busy as an operator, by emptying the cache or checking sites without pause | | **Was possible**, now 10 or 30 seconds for each account | `cli/tests/run/management_limits.rs`, `admin/src/cooldowns.rs` |
+| Collecting sessions without end by logging in again and again | | **Was possible** for 12 hours each, now 20 for each user | `admin/src/sessions.rs` |
 | Using up memory with large headers, many small answers or many answers at a time in the cache | | **Was possible**, now everything counts | `cache_memory.rs`, `cache/recording.rs` |
 | Using up memory by asking for large files and never reading them | CVE-2019-9517 | **Was possible**: 5,000 requests needed 2.5 GiB, more than the service may use. Now small buffers for each answer | `unread.rs`, `bench/attack.py` |
 | Overloading a backend at the moment when a popular page expires, or delaying others by going first and reading slowly | | **Was possible**, now one request goes to the backend, and others wait for 2 seconds at most | `cache.rs` |
@@ -123,5 +130,5 @@ lists belong in the tests.
   or the address is closed. Only WebSocket connections end at once.
 - 10,000 connections from 100 addresses, or 5,000 requests for files that nobody reads, keep other
   visitors out for about a minute, longer if the attacker goes on. The memory stays below the limit of the
-  service ([measurements](PERFORMANCE.md#memory-under-attack)), with 17 % left in the worst attack. A
-  firewall or fail2ban has to block the addresses.
+  service ([measurements](PERFORMANCE.md#memory-under-attack)), with 17 % left in the worst attack, and 25 % if
+  the cache and the log are full. A firewall or fail2ban has to block the addresses.

@@ -125,6 +125,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- A flood of TLS handshakes kept visitors with an open connection waiting. Handshakes and compressing the
+  answers of backends now use half of the processors at most
+  ([ADR-0057](docs/DECISIONS.md#adr-0057-limits-for-processors-and-operators)).
+- A backend that sends single bytes caused a compressed piece for each of them. Now the data is sent when the
+  backend pauses, at most every 100 ms.
+- Large files could take all threads for the disk, long addresses in the cache counted only when the answer
+  was complete, and many limits for requests per second could each remember 100,000 addresses.
+- An operator could empty the cache or start security checks without pause. Now each account waits 10 or
+  30 seconds, and gets status 429 before. A user has at most 20 sessions.
 - **Clients that ask for large files and never read them could stop the server.** 5,000 such requests
   needed 2.5 GiB, and systemd ends the service at 2 GiB. The buffers of each answer are smaller now
   ([measurements](docs/PERFORMANCE.md#memory-under-attack)).

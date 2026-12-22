@@ -3,13 +3,14 @@
 
 mod common;
 
-use std::{io::Read, net::SocketAddr};
+use std::{io::Read, net::SocketAddr, time::Duration};
 
 use common::{Proxy, plain_config};
 use elisx_proxy::Limits;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    time::{Instant, sleep},
 };
 
 const PAGE: &str = "<p>a paragraph of a page that repeats</p>\n";
@@ -133,4 +134,57 @@ async fn backends_are_not_compressed_without_the_setting() {
     let (head, body) = ask(&proxy, "/page", "gzip, br").await;
     assert!(!head.contains("content-encoding"), "{head}");
     assert_eq!(body, PAGE.repeat(50).as_bytes());
+}
+
+/// Sends a beginning, pauses, then 2,000 single pieces.
+async fn dribbling_backend() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.read(&mut [0; 4096]).await.unwrap();
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n";
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(PAGE.as_bytes()).await.unwrap();
+        sleep(Duration::from_secs(2)).await;
+        stream.set_nodelay(true).unwrap();
+        for _ in 0..2000 {
+            stream.write_all(PAGE.as_bytes()).await.unwrap();
+            sleep(Duration::from_micros(100)).await;
+        }
+    });
+    address
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_small_pieces_are_compressed_together_but_arrive_early() {
+    for (encoding, most) in [("br", 2_000), ("gzip", 4_000)] {
+        let proxy = proxy(dribbling_backend().await, true);
+        let start = Instant::now();
+        let mut stream = proxy.connect().await;
+        let request =
+            format!("GET / HTTP/1.0\r\nHost: example.com\r\nAccept-Encoding: {encoding}\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        let body_at = |response: &[u8]| {
+            let end = response.windows(4).position(|w| w == b"\r\n\r\n")?;
+            (response.len() > end + 4).then_some(end + 4)
+        };
+        while body_at(&response).is_none() {
+            assert_ne!(stream.read_buf(&mut response).await.unwrap(), 0);
+        }
+        assert!(start.elapsed() < Duration::from_secs(1), "{encoding}");
+        stream.read_to_end(&mut response).await.unwrap();
+
+        let body = &response[body_at(&response).unwrap()..];
+        println!("{encoding}: {} bytes", body.len());
+        assert!(body.len() < most, "{encoding}: {} bytes", body.len());
+        let mut page = String::new();
+        let unpacked = match encoding {
+            "br" => brotli::Decompressor::new(body, 4096).read_to_string(&mut page),
+            _ => flate2::read::GzDecoder::new(body).read_to_string(&mut page),
+        };
+        unpacked.unwrap();
+        assert_eq!(page, PAGE.repeat(2001), "{encoding}");
+    }
 }
