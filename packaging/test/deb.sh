@@ -32,7 +32,7 @@ eventually answers / 200
 expect "an update keeps the configuration" same \
     "$(cmp --silent config.toml /etc/3lisx/config.toml && echo same)"
 chmod 755 /etc/3lisx
-warned=$(apt-get install --yes --quiet --reinstall "$package" 2>&1 > /dev/null | grep --count "others may use /etc/3lisx" || true)
+warned=$(apt-get install --yes --quiet --reinstall "$package" 2>&1 | grep --count "others may use /etc/3lisx" || true)
 expect "open rights are named" 1 "$warned"
 chmod 750 /etc/3lisx
 
