@@ -236,7 +236,7 @@ fn checks_are_limited_and_logged() {
 fn consequences_of_a_role_are_named() {
     let management = Management::start("roles-notes");
     for (role, note) in [
-        ("read-only", ""),
+        ("read-only", "whole configuration"),
         ("operator", "cannot activate"),
         ("administrator", "private keys"),
     ] {
@@ -250,7 +250,7 @@ fn consequences_of_a_role_are_named() {
             let output = management.command(command, args);
             let shown = String::from_utf8(output.stderr).unwrap();
             assert!(shown.contains(note), "{role}: {shown}");
-            assert_eq!(shown.contains("note: "), !note.is_empty(), "{shown}");
+            assert!(shown.contains("note: "), "{shown}");
             let secret = String::from_utf8(output.stdout).unwrap();
             assert_eq!(secret.lines().count(), 1, "only the secret");
         }

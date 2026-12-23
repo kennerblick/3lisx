@@ -1,9 +1,8 @@
 //! Finds web servers on this machine. Only reads.
 
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::path::{Path, PathBuf};
+
+use super::system;
 
 /// A kind of web server that the assistant knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +75,7 @@ pub fn web_servers() -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     for kind in Kind::ALL {
         for unit in kind.units() {
-            let output = Command::new("systemctl")
+            let output = system("systemctl")
                 .args([
                     "show",
                     "--property=Id,LoadState,ActiveState,UnitFileState,ExecStart",
@@ -136,7 +135,7 @@ fn argument<'a>(exec_start: &'a str, option: &str) -> Option<&'a str> {
 
 /// Programs that listen on ports 80 and 443, by port.
 pub fn listening() -> Vec<(u16, String)> {
-    let output = Command::new("ss")
+    let output = system("ss")
         .args(["-Hltnp", "sport = :80 or sport = :443"])
         .output();
     output.map_or_else(

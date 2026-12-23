@@ -5,12 +5,11 @@ use std::{
     fs::{self, DirBuilder},
     io::ErrorKind,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use elisx_config::{check_directory, read_private, replace_file};
 
-use super::detect::Kind;
+use super::{detect::Kind, system};
 
 const OURS: &str = "3lisx.service";
 /// Only for root. The service must not decide which units root starts (ADR-0054).
@@ -157,7 +156,7 @@ fn parse(text: &str) -> Option<Before> {
 }
 
 fn systemctl(arguments: &[&str]) -> Result<(), String> {
-    let status = Command::new("systemctl").args(arguments).status();
+    let status = system("systemctl").args(arguments).status();
     match status {
         Ok(status) if status.success() => Ok(()),
         Ok(_) => Err(format!("systemctl {} failed", arguments.join(" "))),

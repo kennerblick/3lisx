@@ -10,7 +10,7 @@ use std::{
     fs,
     io::{self, BufRead, ErrorKind, Write},
     path::Path,
-    process::ExitCode,
+    process::{Command, ExitCode},
 };
 
 use elisx_config::{Config, replace_file};
@@ -28,6 +28,16 @@ const TARGET: &str = "/etc/3lisx/config.toml";
 const BESIDE: &str = "/etc/3lisx/config.migrated.toml";
 /// As the management writes it. The rights of the directory decide who can read it.
 const CONFIG_MODE: u32 = 0o644;
+/// Where the programs of the system are. The assistant runs as root, so a `PATH` of the caller
+/// must not decide which `systemctl` runs.
+const SYSTEM_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// A program of the system.
+fn system(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command.env("PATH", SYSTEM_PATH);
+    command
+}
 
 pub fn run() -> ExitCode {
     match Before::recorded() {
@@ -312,4 +322,21 @@ fn ask(question: &str) -> Option<String> {
     let mut answer = String::new();
     let read = io::stdin().lock().read_line(&mut answer).ok()?;
     (read > 0).then_some(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::{SYSTEM_PATH, system};
+
+    #[test]
+    fn programs_of_the_system_do_not_depend_on_the_caller() {
+        let command = system("systemctl");
+        let path = command.get_envs().find(|(name, _)| *name == "PATH");
+        assert_eq!(
+            path,
+            Some((OsStr::new("PATH"), Some(OsStr::new(SYSTEM_PATH))))
+        );
+    }
 }

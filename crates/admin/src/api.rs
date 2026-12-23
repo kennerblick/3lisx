@@ -1,5 +1,7 @@
 mod active;
 mod check;
+#[cfg(fuzzing)]
+pub use check::edit_fuzzed;
 mod parts;
 mod second_factor;
 mod session;
@@ -221,8 +223,9 @@ async fn clear_cache(State(app): State<App>, caller: Caller) -> Answer {
     caller.needs(Role::Operator)?;
     app.cooldowns
         .start(&caller, "clear the cache", PAUSE_AFTER_CLEARING)?;
+    let change = caller.begin()?;
     let result = core::send(Request::post("/cache/clear"), String::new()).await;
-    caller.record(result.is_ok(), "");
+    change.finish(&result, "");
     Ok(answer(JSON, result?))
 }
 

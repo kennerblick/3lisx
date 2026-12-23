@@ -255,7 +255,7 @@ async fn special_files_are_refused() {
         proxy
             .activate(&config)
             .unwrap_err()
-            .contains("not a regular file")
+            .contains("it is a link")
     );
     assert_eq!(status(&proxy.get("/").await), "200");
 }

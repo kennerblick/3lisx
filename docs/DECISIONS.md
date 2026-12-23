@@ -1332,6 +1332,11 @@ but not its activations, and the log of the process contains them. What needs to
 should be collected from there. `3lisx reload` and `3lisx rollback` talk to the server without the
 management, so they are in the [history](ARCHITECTURE.md#control-socket) and not in this log.
 
+**Change on 2026-12-22.** Emptying the cache is written before it happens, like an activation.
+Checks and security checks go on when the client leaves, so they are always written down. Refusals
+beyond the 100 of an hour are only counted in the log of the process as well, because an account
+could otherwise fill the journal with them. Allowed requests remain in the log of the process.
+
 ## ADR-0047: Who may use the control socket
 
 **Context.** The rights of the file decided who could connect, so every member of the group

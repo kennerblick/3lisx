@@ -44,7 +44,7 @@ fn nothing_is_activated_without_the_audit_log() {
 
 #[test]
 fn refused_requests_do_not_fill_the_disk() {
-    let management = Management::start("limits-flood");
+    let mut management = Management::start("limits-flood");
     let reader = &management.access("read-only");
     for i in 0..120 {
         let path = format!("/sites/{i}");
@@ -55,6 +55,20 @@ fn refused_requests_do_not_fill_the_disk() {
         .query_row(count, (), |row| row.get(0))
         .unwrap();
     assert_eq!(written, 100);
+
+    let operator = &management.access("operator");
+    assert_eq!(
+        management.ask("DELETE", "/sites/x", &[operator], "").status,
+        403
+    );
+    let lines = management.log.by_ref().map(|line| line.unwrap());
+    let before: Vec<String> = lines
+        .take_while(|line| !line.contains("operator: "))
+        .collect();
+    let logged = before
+        .iter()
+        .filter(|line| line.contains("read-only: DELETE"));
+    assert_eq!(logged.count(), 100);
 }
 
 #[test]
@@ -118,4 +132,50 @@ fn operators_cannot_keep_the_server_busy() {
         assert!(refused.headers.contains("retry-after: "), "{path}");
         assert_eq!(ask(path, administrator).status, 200, "{path}");
     }
+}
+
+/// The client leaves while a backend keeps the check waiting.
+#[test]
+fn security_checks_are_in_the_audit_log_although_the_client_left() {
+    let management = Management::start("limits-left");
+    let administrator = &management.access("administrator");
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    std::thread::spawn(move || silent.incoming().map_while(Result::ok).collect::<Vec<_>>());
+    let (base, text) = management.active(administrator);
+    let backend = text
+        .lines()
+        .find(|line| line.contains("servers = "))
+        .unwrap();
+    let named = text
+        .replace(
+            backend,
+            &format!("servers = [\"https://localhost:{port}\"]"),
+        )
+        .replace(
+            "listeners = [\"front\"]",
+            "name = \"slow\"\nlisteners = [\"front\"]",
+        );
+    let answer = management.ask("PUT", "/config", &[administrator, &base], &named);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+
+    let operator = management.access("operator");
+    let left = Command::new("curl")
+        .args(["--silent", "--max-time", "1", "--request", "POST"])
+        .arg("--cacert")
+        .arg(management.state.join("certificate.pem"))
+        .args(["--header", &operator])
+        .arg(format!(
+            "https://127.0.0.1:{}/api/v1/sites/slow/scan",
+            management.port
+        ))
+        .status()
+        .unwrap();
+    assert_eq!(left.code(), Some(28), "curl gave up waiting");
+    let is_written = (0..60).any(|_| {
+        std::thread::sleep(Duration::from_millis(500));
+        let log = management.ask("GET", "/audit", &[administrator], "").body;
+        log.contains("POST /sites/slow/scan")
+    });
+    assert!(is_written, "the check is missing in the audit log");
 }

@@ -10,6 +10,9 @@ use crate::{
 
 /// More files than this in a website are not looked at.
 const MOST_ENTRIES: usize = 1_000_000;
+/// Of all their names together. Links that lead to the same directories again and again make
+/// them many and long.
+const LONGEST_NAMES: usize = 64 << 20;
 
 /// Where files are looked for.
 #[derive(Clone, Copy)]
@@ -103,6 +106,7 @@ impl Disk<'_> {
             Self::Real(_) if Path::new(directory).is_file() => result.push(String::new()),
             Self::Real(_) => {
                 let mut open = vec![String::new()];
+                let mut length = 0;
                 while let Some(inner) = open.pop() {
                     let path = format!("{directory}/{inner}");
                     let failed = |e| format!("cannot read {path}: {e}");
@@ -115,9 +119,14 @@ impl Disk<'_> {
                             name.push('/');
                             open.push(name.clone());
                         }
+                        length += name.len();
                         result.push(name);
                         if result.len() > MOST_ENTRIES {
                             return Err(format!("{directory} contains too many files"));
+                        }
+                        if length > LONGEST_NAMES {
+                            let message = "the names below it are too long together, perhaps links lead to the same directories";
+                            return Err(format!("{directory}: {message}"));
                         }
                     }
                 }
@@ -156,5 +165,30 @@ mod tests {
         fs::remove_dir_all(&directory).unwrap();
         let expected = "a/ a/b/ a/b/c a/up broken link/ link/b/ link/b/c link/up";
         assert_eq!(found.unwrap().join(" "), expected);
+    }
+
+    /// Each of seven directories has ten links with long names to the next one, so the last
+    /// one is reached a million times.
+    #[test]
+    fn links_to_the_same_directories_end_soon() {
+        let directory = std::env::temp_dir().join(format!("elisx-stairs-{}", std::process::id()));
+        for level in 0..7 {
+            fs::create_dir_all(directory.join(level.to_string())).unwrap();
+        }
+        for level in 0..6 {
+            for i in 0..10 {
+                let name = format!("{i}{}", "x".repeat(240));
+                let next = directory.join((level + 1).to_string());
+                symlink(next, directory.join(level.to_string()).join(name)).unwrap();
+            }
+        }
+        let found =
+            Disk::Real(&Budget::default()).below(&directory.join("0").display().to_string());
+        fs::remove_dir_all(&directory).unwrap();
+        let found = found.map(|found| found.len());
+        assert!(
+            format!("{found:?}").contains("too long together"),
+            "{found:?}"
+        );
     }
 }

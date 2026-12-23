@@ -81,20 +81,25 @@ pub async fn scan(State(app): State<App>, caller: Caller, name: Name) -> Answer 
     let name = plain(name);
     let config = Active::load().await?.config()?;
     let index = find::<Site>(&config, &name).ok_or_else(|| unknown::<Site>(&name))?;
-    let _only_one = app.scan.try_lock().map_err(|_| {
+    let only_one = app.scan.clone().try_lock_owned().map_err(|_| {
         let message = "another security check is running";
         Problem::too_many(message, Duration::from_secs(10))
     })?;
-    let site = &config.sites[index];
+    let hosts = config.sites[index].hosts.join(" ");
     app.cooldowns
-        .start(&caller, &format!("scan {}", site.hosts.join(" ")), PAUSE)?;
-    let report = elisx_scan::check(&config, site).await;
-    let result = match &report {
-        Ok(report) => format!("{} findings", report.findings.len()),
-        Err(message) => message.clone(),
-    };
-    let detail = format!("{}: {result}", site.hosts.join(" "));
-    caller.record(report.is_ok(), &detail);
+        .start(&caller, &format!("scan {hosts}"), PAUSE)?;
+    // Goes on if the client leaves, so that it is in the audit log, and the next one waits.
+    let checking = tokio::spawn(async move {
+        let _only_one = only_one;
+        let report = elisx_scan::check(&config, &config.sites[index]).await;
+        let result = match &report {
+            Ok(report) => format!("{} findings", report.findings.len()),
+            Err(message) => message.clone(),
+        };
+        caller.record(report.is_ok(), &format!("{hosts}: {result}"));
+        report
+    });
+    let report = checking.await.map_err(failure)?;
     Ok(json_answer(&json!(report.map_err(failure)?)))
 }
 

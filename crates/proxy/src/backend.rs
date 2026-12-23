@@ -2,6 +2,8 @@ mod body;
 mod check;
 mod client;
 mod fastcgi;
+#[cfg(fuzzing)]
+pub use fastcgi::read_fuzzed;
 mod servers;
 mod slots;
 

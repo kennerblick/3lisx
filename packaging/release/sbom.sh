@@ -1,6 +1,7 @@
 #!/bin/bash
 # Writes the bills of materials (ADR-0033): what the image contains, what the GUI in it contains,
-# and all that takes part in building them, such as compilers of JavaScript and build scripts.
+# and everything in Cargo.lock and package-lock.json, so also compilers of JavaScript and build
+# scripts. Not in them: the Rust toolchain, the base images and the tools of CI.
 # Usage: packaging/release/sbom.sh <syft> <image> <output directory>
 set -euo pipefail
 syft=$(realpath "$1")

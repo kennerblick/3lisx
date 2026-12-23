@@ -6,12 +6,11 @@ use std::{
     env, fs,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     path::Path,
-    process::Command,
 };
 
 use elisx_config::replace_file;
 
-use super::CONFIG_MODE;
+use super::{CONFIG_MODE, system};
 
 pub const FILE: &str = "/etc/3lisx/config.trial.toml";
 const UNIT: &str = "3lisx-trial";
@@ -98,7 +97,7 @@ pub fn start(text: &str) -> Result<(), String> {
     let program = env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name("3lisx");
-    let status = Command::new("systemd-run")
+    let status = system("systemd-run")
         .args([
             "--quiet",
             "--collect",
@@ -120,7 +119,7 @@ pub fn start(text: &str) -> Result<(), String> {
 
 /// Removes everything of the trial, also after a failed start.
 pub fn stop() {
-    let _ = Command::new("systemctl").args(["stop", UNIT]).status();
+    let _ = system("systemctl").args(["stop", UNIT]).status();
     let _ = fs::remove_file(FILE);
     let _ = fs::remove_dir_all(STATE);
 }

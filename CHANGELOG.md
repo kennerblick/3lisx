@@ -136,6 +136,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   backend pauses, at most every 100 ms.
 - Large files could take all threads for the disk, long addresses in the cache counted only when the answer
   was complete, and many limits for requests per second could each remember 100,000 addresses.
+- Secrets in queries were logged if their name was encoded, such as `%74oken`, or was `state`,
+  `nonce`, `sig`, `_csrf`, `private_key`, `bearer` or `refresh`. Now they are hidden.
+- A log could be a link or a pipe, and others could read it. Now 3lisx refuses links, pipes and files
+  of other users, and takes rights beyond `640` away. All logs together keep at most 64 MiB waiting.
+- The importer could wait for ever if somebody put a pipe in place of a file at the right moment, and
+  links could make the names of a directory take gigabytes. Now it reads no pipe and stops at 64 MiB
+  of names.
+- A security check, a check or emptying the cache was not in the audit log if the client left before
+  the answer. Now it is. Refusals beyond the limit no longer fill the log of the process either.
+- The assistant ran `systemctl` and `ss` from the `PATH` of the caller. Now from the paths of the
+  system.
+- The package warns if others may use `/etc/3lisx`, and `3lisx user create` and `3lisx token create`
+  say that read-only accounts see the whole configuration.
 - A certificate from the authority was used even if it led to no trusted root or named further hosts.
   Now both refuse it, the old one stays
   ([ADR-0058](docs/DECISIONS.md#adr-0058-whom-automatic-certificates-must-come-from)).
@@ -225,6 +238,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   internal CA, need `roots` in `[acme]`: a PEM file with their roots. Without it, their certificates are
   refused, and the log says `certificate failed` with `see roots in [acme]`.
 - **Keys of certificates from files must not be writable by their group**: `chmod g-w` on them.
+- **Logs must belong to the user of the service** and must not be links. Rights beyond `640` are
+  taken away.
 - Containers: add `--ulimit core=0` to `docker run`. For the management, `sudo chown 65533:65532 /etc/3lisx`
   and `sudo chmod 750 /etc/3lisx`.
 - Use `sudo` for `3lisx status` and to read the configuration, also in scripts and for monitoring.

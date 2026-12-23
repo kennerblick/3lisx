@@ -12,7 +12,8 @@ use crate::{database::Database, problem::Problem};
 const MOST: u32 = 100;
 const PERIOD: Duration = Duration::from_secs(3600);
 
-/// Decides what gets into the audit log (ADR-0046). The log of the process gets everything.
+/// Decides what gets into the audit log (ADR-0046). The log of the process gets everything else
+/// as well, but refusals beyond the limit are only counted there, too.
 pub struct Audit {
     database: Arc<Database>,
     accounts: Mutex<HashMap<String, Recent>>,
@@ -43,8 +44,11 @@ impl Audit {
     /// For everything that does no harm without an entry. Too many of one account are only
     /// counted, otherwise it could fill the disk.
     pub fn record(&self, who: &str, action: &str, done: bool, detail: &str) {
-        log(who, action, done, detail);
-        if self.has_room(who) {
+        let has_room = self.has_room(who);
+        if has_room || done {
+            log(who, action, done, detail);
+        }
+        if has_room {
             self.write(who, action, done, detail);
         }
     }
@@ -79,7 +83,8 @@ impl Audit {
     fn write_omitted(&self, accounts: Vec<(String, Recent)>) {
         for (who, Recent { omitted, .. }) in accounts {
             if omitted > 0 {
-                let detail = format!("{omitted} in an hour, see the log of the process");
+                let detail = format!("{omitted} in an hour, refusals among them only counted");
+                log(&who, "further requests", true, &detail);
                 self.write(&who, "further requests", true, &detail);
             }
         }

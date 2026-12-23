@@ -114,9 +114,7 @@ pub fn delete_user(name: &str) -> ExitCode {
 }
 
 fn show_note(role: Role) {
-    if let Some(note) = role.note() {
-        eprintln!("note: the role {role} {note}");
-    }
+    eprintln!("note: the role {role} {}", role.note());
 }
 
 fn show_password(password: &str) {

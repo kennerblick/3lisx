@@ -20,6 +20,7 @@ use crate::{
 pub const COOKIE_NAME: &str = "__Host-3lisx";
 
 /// Whoever sent a valid token or has a session, and what they want to do.
+#[derive(Clone)]
 pub struct Caller {
     pub account: Account,
     /// The key of the session, `None` with a token.

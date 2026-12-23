@@ -9,6 +9,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+elisx-admin = { path = "../crates/admin" }
 elisx-config = { path = "../crates/config" }
 elisx-import = { path = "../crates/import" }
 elisx-proxy = { path = "../crates/proxy" }
@@ -95,3 +96,24 @@ bench = false
 
 # Separate from the main workspace, because it needs a nightly compiler.
 [workspace]
+
+[[bin]]
+name = "admin_edit"
+path = "fuzz_targets/admin_edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fastcgi"
+path = "fuzz_targets/fastcgi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redact"
+path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+bench = false

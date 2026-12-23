@@ -88,6 +88,30 @@ fn headers(output: &[u8]) -> Result<Option<(usize, HeaderMap)>, Refusal> {
     Ok(Some((length, headers)))
 }
 
+/// Reads an answer of a backend that can contain anything, as far as 3lisx would.
+#[cfg(fuzzing)]
+pub fn read_fuzzed(answer: &[u8]) {
+    use std::task::{Context, Poll, Waker};
+
+    use super::record::{Record, Records};
+
+    let mut records = Records::new(answer);
+    let mut context = Context::from_waker(Waker::noop());
+    let mut output = Vec::new();
+    while let Poll::Ready(Ok(record)) = records.poll_next(&mut context) {
+        match record {
+            Record::Output(data) => output.extend(data),
+            Record::Errors(_) => {}
+            Record::End => break,
+        }
+    }
+    if let Ok(Some((length, mut headers))) = headers(&output) {
+        assert!(length <= output.len());
+        let _ = take_status(&mut headers);
+        let _ = content_length(&headers);
+    }
+}
+
 /// `Status: 404 Not Found` is the way of CGI to name the status.
 fn take_status(headers: &mut HeaderMap) -> Result<StatusCode, Refusal> {
     let mut values = headers.get_all(STATUS).iter();

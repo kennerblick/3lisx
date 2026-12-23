@@ -2,10 +2,10 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Lines},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Child, ChildStdout, Command, Output, Stdio},
 };
 
 use serde_json::Value;
@@ -23,6 +23,8 @@ pub struct Management {
     pub port: u16,
     pub state: PathBuf,
     process: Child,
+    /// The log of the process.
+    pub log: Lines<BufReader<ChildStdout>>,
 }
 
 pub struct Answer {
@@ -52,15 +54,15 @@ impl Management {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let log = BufReader::new(process.stdout.take().unwrap());
-        let mut entries = log.lines().map(|line| parse(&line.unwrap()));
-        assert!(entries.any(|entry| entry["event"] == "listening"));
+        let mut log = BufReader::new(process.stdout.take().unwrap()).lines();
+        assert!(log.any(|line| parse(&line.unwrap())["event"] == "listening"));
         Self {
             server,
             front,
             port,
             state,
             process,
+            log,
         }
     }
 

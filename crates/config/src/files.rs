@@ -106,17 +106,7 @@ pub fn read_private(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
 /// `forbidden` are the rights that it must not have.
 #[cfg(unix)]
 pub fn read_file(path: &Path, forbidden: u32) -> io::Result<Zeroizing<Vec<u8>>> {
-    use std::os::unix::fs::OpenOptionsExt;
-    // Opening a pipe would wait for a writer.
-    let nonblocking = rustix::fs::OFlags::NONBLOCK.bits().cast_signed();
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nonblocking)
-        .open(path)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Err(io::Error::other("it is no regular file"));
-    }
+    let (file, meta) = open_regular(path)?;
     let rights = mode(&meta) & 0o777;
     if rights & forbidden != 0 {
         let allowed = 0o777 & !forbidden;
@@ -124,6 +114,24 @@ pub fn read_file(path: &Path, forbidden: u32) -> io::Result<Zeroizing<Vec<u8>>> 
         return Err(io::Error::new(ErrorKind::PermissionDenied, message));
     }
     read_small(file, &meta)
+}
+
+/// Opens a file to read it, unless it is a pipe or a device. Links are followed.
+pub fn open_regular(path: &Path) -> io::Result<(File, Metadata)> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    // Opening a pipe would wait for a writer. What is checked is what was opened.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        rustix::fs::OFlags::NONBLOCK.bits().cast_signed(),
+    );
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    Ok((file, meta))
 }
 
 fn read_small(file: File, meta: &Metadata) -> io::Result<Zeroizing<Vec<u8>>> {
