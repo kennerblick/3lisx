@@ -1,7 +1,7 @@
 # Build from the root of the repository:
 #   docker build --file packaging/Dockerfile --tag 3lisx .
 
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /web
 COPY web ./
 # Without scripts of packages, see .npmrc.
