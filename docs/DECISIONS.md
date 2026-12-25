@@ -66,6 +66,8 @@ not rewritten; a new one replaces them.
 | [0055](#adr-0055-what-backends-could-misread) | Usual headers with names of users always removed, spellings of protected paths refused, sites share no cached answers | Accepted |
 | [0056](#adr-0056-files-behind-links) | Links, other sites and foreign sockets show no hidden files, source code or requests | Accepted |
 | [0057](#adr-0057-limits-for-processors-and-operators) | Limits for processors and operators | Accepted |
+| [0058](#adr-0058-whom-automatic-certificates-must-come-from) | Automatic certificates only from roots of the system or of `roots` | Accepted |
+| [0059](#adr-0059-importers-as-features) | Importers of Caddy, HAProxy and Traefik as features, all in releases | Accepted |
 
 ## ADR-0001: Rust
 
@@ -1725,3 +1727,28 @@ orders itself, it knows whom to expect.
 
 **Consequence.** Configurations for the staging environment or an internal authority without `roots`
 get no certificate until `roots` is added; the log says so. Earlier versions refuse `roots`.
+
+## ADR-0059: Importers as features
+
+**Status:** accepted, 2026-12-25
+
+**Context.** The importers of Caddy, HAProxy and Traefik are about half of the code of `elisx-import`,
+about 9,400 lines with their tests, and Traefik brings a parser for YAML. Who moves from NGINX or Apache
+needs none of them. The server `3lisx` contains no importer, only `3lisx-migrate` does.
+
+| How to separate them | Assessment |
+| --- | --- |
+| Remove them | Commands that people use would be gone. ADR-0027 and ADR-0028 decided to have them. |
+| A crate for each, over a crate for what they share | Hard borders, but about twelve shared modules would become public, and four crates more to maintain. |
+| Features of `elisx-import`, passed on by `3lisx-migrate` | Few lines, the shared code stays private. A build can leave each one out. |
+
+**Decision.**
+
+- `caddy`, `haproxy` and `traefik` are features of `elisx-import` and `elisx-migrate`, all on by
+  default. Releases contain all of them.
+- A build without one refuses its command with "this build of 3lisx-migrate has no importer for …",
+  it does not treat the program as unknown.
+- CI also checks a build without any of them, so that they do not grow together again.
+
+**Consequence.** `cargo build --release -p elisx-migrate --no-default-features --features caddy` builds
+a tool with the importers of NGINX, Apache and Caddy only. Nothing changes for releases and their users.

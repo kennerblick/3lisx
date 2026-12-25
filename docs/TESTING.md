@@ -9,6 +9,8 @@ not skipped to get a green build.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo clippy -p elisx-migrate --all-targets --no-default-features -- -D warnings
+cargo test -p elisx-import --no-default-features
 cargo deny check        # needs: cargo install cargo-deny
 ```
 

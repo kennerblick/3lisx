@@ -44,6 +44,7 @@ impl Directive {
         1 + self.arguments.len() + inner.sum::<usize>()
     }
 
+    #[cfg(feature = "caddy")]
     pub fn last_word(&self) -> &str {
         self.arguments.last().unwrap_or(&self.name)
     }

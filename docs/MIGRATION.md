@@ -386,6 +386,9 @@ Go back at once if pages with a login are visible without one, if ordinary visit
 
 ## From Traefik
 
+Releases contain the importers of Traefik, Caddy and HAProxy. A tool built without one of them refuses
+its command ([ADR-0059](DECISIONS.md#adr-0059-importers-as-features)).
+
 ```console
 3lisx-migrate import traefik traefik.yml dynamic.yml compose.yml > config.toml
 ```
