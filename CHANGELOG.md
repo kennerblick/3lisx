@@ -48,6 +48,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The importers of Caddy, HAProxy and Traefik are features of `3lisx-migrate`, on in releases. A build
+  without one refuses its command ([ADR-0059](docs/DECISIONS.md#adr-0059-importers-as-features)).
 - `roots` in `[acme]` names the roots that certificates of the authority must lead to. Earlier
   versions refuse a configuration with it.
 - Connections to backends and authorities set resumption, the name of the server and early data

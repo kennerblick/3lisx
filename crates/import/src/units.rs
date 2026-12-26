@@ -27,6 +27,7 @@ pub fn seconds(text: &str) -> Option<f64> {
     (!text.is_empty()).then_some(sum)
 }
 
+#[cfg(feature = "caddy")]
 /// `10MB`, `10MiB` and similar. Without the `i`, a kilobyte has 1000 bytes.
 pub fn bytes(text: &str) -> Option<u64> {
     let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == ' ');
